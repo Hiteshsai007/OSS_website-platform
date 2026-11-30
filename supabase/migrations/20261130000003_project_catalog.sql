@@ -32,11 +32,11 @@ create table public.projects (
   featured boolean not null default false,
   display_order integer not null default 0,
   search_document tsvector generated always as (
-    setweight(to_tsvector('simple', coalesce(title, '')), 'A')
-    || setweight(to_tsvector('simple', coalesce(summary, '')), 'B')
-    || setweight(to_tsvector('simple', coalesce(description, '')), 'C')
-    || setweight(to_tsvector('simple', coalesce(category, '')), 'B')
-    || setweight(to_tsvector('simple', array_to_string(technologies, ' ')), 'B')
+    setweight(to_tsvector('simple'::regconfig, coalesce(title, '')), 'A')
+    || setweight(to_tsvector('simple'::regconfig, coalesce(summary, '')), 'B')
+    || setweight(to_tsvector('simple'::regconfig, coalesce(description, '')), 'C')
+    || setweight(to_tsvector('simple'::regconfig, coalesce(category, '')), 'B')
+    || setweight(to_tsvector('simple'::regconfig, array_to_string(technologies, ' ')), 'B')
   ) stored,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
