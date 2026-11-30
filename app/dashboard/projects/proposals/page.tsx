@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/layout/site-header";
+import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
 import { projectProposalStatusLabel } from "@/lib/project-proposal-schema";
 import { listProjectProposals } from "@/lib/project-proposals";
 
@@ -10,6 +11,7 @@ type ProposalListPageProps = {
 };
 
 export default async function ProjectProposalsPage({ searchParams }: ProposalListPageProps) {
+  await requireVerifiedUser();
   const [{ saved }, proposals] = await Promise.all([
     searchParams,
     listProjectProposals(),

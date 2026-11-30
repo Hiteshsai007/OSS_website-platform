@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/layout/site-header";
+import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
 import {
   projectProposalStatusLabel,
   type ProjectProposal,
@@ -14,6 +15,7 @@ type ProjectProposalPageProps = {
 };
 
 export default async function ProjectProposalPage({ params, searchParams }: ProjectProposalPageProps) {
+  await requireVerifiedUser();
   const [{ id }, { saved }] = await Promise.all([params, searchParams]);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
     notFound();
