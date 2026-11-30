@@ -401,17 +401,18 @@ jobs:
           # Roadmap MVP acceptance criterion: "No secrets in client bundle".
           # NEXT_PUBLIC_* values are shipped to the browser by design; anything
           # else that looks like a credential in the client output is a bug.
-          target=".next"
+          # Scan browser-served assets, not server-side chunks and source maps.
+          target=".next/static"
           if [ ! -d "$target" ]; then
-            echo "::notice::No .next/ output directory — nothing to scan."
-            exit 0
+            echo "::error::No .next/static browser build output to scan."
+            exit 1
           fi
           patterns='SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_SECRET|service_role|-----BEGIN [A-Z ]*PRIVATE KEY|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|sk_live_'
           if grep -rEl "$patterns" "$target" 2>/dev/null | head -20 | grep .; then
             echo "::error::Credential material found in the client build output. Server-only secrets must never be imported into a Client Component or a public route."
             exit 1
           fi
-          echo "Client bundle is free of credential material."
+          echo "Browser bundle is free of credential material."
 
       # .next/cache is the webpack/SWC build cache. Lighthouse only needs the
       # server output, and the cache grows to hundreds of megabytes as the app
