@@ -6,6 +6,7 @@ import {
 } from "@/lib/github-webhooks";
 
 const maxWebhookBodyBytes = 1_000_000;
+const githubActivityEvents = new Set(["issues", "pull_request", "pull_request_review"]);
 
 export async function POST(request: NextRequest) {
   const secret = process.env.GITHUB_APP_WEBHOOK_SECRET;
@@ -55,6 +56,27 @@ export async function POST(request: NextRequest) {
   if (eventName === "repository" && (!parsedPayload.data.action || !parsedPayload.data.repository)) {
     return NextResponse.json({ error: "Repository event is missing required data." }, { status: 400 });
   }
+  if (
+    eventName === "issues" &&
+    (!parsedPayload.data.action || !parsedPayload.data.repository || !parsedPayload.data.issue)
+  ) {
+    return NextResponse.json({ error: "Issue event is missing required data." }, { status: 400 });
+  }
+  if (
+    eventName === "pull_request" &&
+    (!parsedPayload.data.action || !parsedPayload.data.repository || !parsedPayload.data.pull_request)
+  ) {
+    return NextResponse.json({ error: "Pull request event is missing required data." }, { status: 400 });
+  }
+  if (
+    eventName === "pull_request_review" &&
+    (!parsedPayload.data.action ||
+      !parsedPayload.data.repository ||
+      !parsedPayload.data.pull_request ||
+      !parsedPayload.data.review)
+  ) {
+    return NextResponse.json({ error: "Pull request review event is missing required data." }, { status: 400 });
+  }
 
   const supabase = createClient(supabaseUrl, supabaseSecretKey, {
     auth: {
@@ -63,12 +85,23 @@ export async function POST(request: NextRequest) {
       persistSession: false,
     },
   });
-  const { data, error } = await supabase.rpc("process_github_webhook_delivery", {
-    p_delivery_id: deliveryId,
-    p_event_name: eventName,
-    p_action: parsedPayload.data.action ?? null,
-    p_repository: parsedPayload.data.repository ?? null,
-  });
+  const result = githubActivityEvents.has(eventName)
+    ? await supabase.rpc("process_github_activity_delivery", {
+        p_delivery_id: deliveryId,
+        p_event_name: eventName,
+        p_action: parsedPayload.data.action ?? null,
+        p_repository: parsedPayload.data.repository ?? null,
+        p_issue: parsedPayload.data.issue ?? null,
+        p_pull_request: parsedPayload.data.pull_request ?? null,
+        p_review: parsedPayload.data.review ?? null,
+      })
+    : await supabase.rpc("process_github_webhook_delivery", {
+        p_delivery_id: deliveryId,
+        p_event_name: eventName,
+        p_action: parsedPayload.data.action ?? null,
+        p_repository: parsedPayload.data.repository ?? null,
+      });
+  const { data, error } = result;
 
   if (error) {
     console.error("Unable to persist GitHub webhook delivery:", error.message);

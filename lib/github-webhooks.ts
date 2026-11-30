@@ -2,6 +2,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
 const httpsUrlSchema = z.url().refine((value) => new URL(value).protocol === "https:");
+const githubActorSchema = z.object({ login: z.string().min(1) }).nullable().optional();
+const githubLabelSchema = z.object({ name: z.string().min(1) }).passthrough();
 
 export const githubRepositoryWebhookSchema = z.object({
   id: z.number().safe().int().positive(),
@@ -20,9 +22,39 @@ export const githubRepositoryWebhookSchema = z.object({
   owner: z.object({ login: z.string().min(1) }),
 }).passthrough();
 
+const githubItemWebhookSchema = z.object({
+  id: z.number().safe().int().positive(),
+  number: z.number().safe().int().positive(),
+  title: z.string().min(1).max(500),
+  html_url: httpsUrlSchema,
+  state: z.enum(["open", "closed"]),
+  user: githubActorSchema,
+  labels: z.array(githubLabelSchema).optional(),
+  created_at: z.iso.datetime({ offset: true }),
+  updated_at: z.iso.datetime({ offset: true }),
+  closed_at: z.iso.datetime({ offset: true }).nullable().optional(),
+}).passthrough();
+
+export const githubIssueWebhookSchema = githubItemWebhookSchema;
+
+export const githubPullRequestWebhookSchema = githubItemWebhookSchema.extend({
+  draft: z.boolean(),
+  merged: z.boolean(),
+  merged_at: z.iso.datetime({ offset: true }).nullable(),
+});
+
+export const githubPullRequestReviewWebhookSchema = z.object({
+  state: z.enum(["approved", "changes_requested", "commented", "dismissed", "pending"]),
+  submitted_at: z.iso.datetime({ offset: true }),
+  user: githubActorSchema,
+}).passthrough();
+
 export const githubWebhookPayloadSchema = z.object({
   action: z.string().max(100).optional(),
   repository: githubRepositoryWebhookSchema.optional(),
+  issue: githubIssueWebhookSchema.optional(),
+  pull_request: githubPullRequestWebhookSchema.optional(),
+  review: githubPullRequestReviewWebhookSchema.optional(),
 }).passthrough();
 
 export type GitHubRepositoryWebhook = z.infer<typeof githubRepositoryWebhookSchema>;
