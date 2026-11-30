@@ -4,6 +4,7 @@ import { SiteHeader } from "@/components/layout/site-header";
 const links = [
   ["Profile", "/dashboard/profile"],
   ["Projects", "/dashboard/projects"],
+  ["Project proposals", "/dashboard/projects/proposals"],
   ["Contributions", "/dashboard/contributions"],
   ["Events", "/dashboard/events"],
   ["Membership", "/dashboard/membership"],

@@ -6,6 +6,7 @@ const links = [
   ["Roles", "/admin/roles"],
   ["Permissions", "/admin/permissions"],
   ["Projects", "/admin/projects"],
+  ["Project proposals", "/admin/projects/proposals"],
   ["Events", "/admin/events"],
   ["Recruitment", "/admin/recruitment"],
   ["Community", "/admin/community"],
