@@ -20,19 +20,19 @@ Statuses reflect verified repository work only. A route shell does not mean its 
 |---|---|---|
 | Public website routes | In Progress | The projects directory and detail pages now query the RLS-protected catalog with search, category, technology, status and pagination filters; other public routes still need real content and workflows. |
 | Email/password authentication | In Progress | Sign-up/sign-in, confirmation resend, password recovery/update and server-side verified-email guards are implemented; hosted email delivery and auth settings remain unverified. |
-| Google and GitHub OAuth | Blocked | UI providers are wired; provider configuration and credentials are not confirmed. |
+| Google and GitHub OAuth | In Progress | OAuth sign-in remains dependent on hosted provider configuration; GitHub account linking, verified identity sync, disconnect/reconnect, conflict prevention and contribution-request attribution are implemented locally. |
 | User profiles and student verification | In Progress | Basic profile table exists; profile workflows and confirmed SVIT domain are missing. |
 | Backend-enforced RBAC | In Progress | Database permission checks require AAL2, support individual grant/deny overrides and protect profile/membership reads; core RLS tests pass in CI, while role-management workflows remain. |
 | Membership lifecycle | In Progress | Membership, invitation, leadership and history schema is present; invitation, approval, renewal, suspension and alumni workflows remain. |
 | MFA for privileged accounts | In Progress | Administration routes require MFA for privileged accounts; TOTP enrollment/challenge UI and database AAL2 enforcement are implemented and covered by CI; hosted configuration remains unverified. |
-| Audit logging and notifications | In Progress | Membership, leadership, permission and GitHub-account audit triggers and notification preferences are present; delivery and review workflows remain. |
+| Audit logging and notifications | In Progress | Membership, leadership, permission and GitHub-account audit triggers are present; GitHub account replacement writes a notification record. The notification center and other delivery/review workflows remain. |
 | Administration foundation | In Progress | Project catalog create/edit/archive and project proposal review are gated by the project-management permission; user, membership, event and other administration workflows remain. |
 
 ## Later phases
 
 | Phase | Status | Notes |
 |---|---|---|
-| Phase 2 — Open-source ecosystem | In Progress | Public catalog, RLS, search, project administration and proposal submission/review/approval are implemented; proposal migrations and 25 pgTAP assertions pass in GitHub Actions. Signed, idempotent GitHub repository, issue, pull-request, review and merge webhook synchronization is implemented, with 15 repository-sync and 23 activity-sync pgTAP assertions passing in CI. Contribution issue discovery and assignment requests are implemented in the current branch; the migration and pgTAP tests require CI verification. GitHub OAuth and reconciliation, project-member management, and task boards remain. |
+| Phase 2 — Open-source ecosystem | In Progress | Public catalog, RLS, search, project administration and proposal submission/review/approval are implemented; proposal migrations and 25 pgTAP assertions pass in GitHub Actions. Signed, idempotent GitHub repository, issue, pull-request, review and merge webhook synchronization is implemented, with 15 repository-sync and 23 activity-sync pgTAP assertions passing in CI. Contribution issue discovery and assignment requests are merged; verified GitHub account linking now associates new requests with the linked stable account record. Reconciliation, notification-center delivery, project-member management, and task boards remain. |
 | Phase 3 — Club operations | Not Started | Events, manual attendance, certificates, recruitment, alumni, announcements and CMS. |
 | Phase 4 — Community and partnerships | Not Started | Discussions/moderation, sponsor management and advanced analytics. |
 | Phase 5 — Production hardening | Not Started | Security/RLS, accessibility, performance, monitoring, backups and recovery validation. |

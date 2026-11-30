@@ -1,6 +1,6 @@
 begin;
 
-select plan(34);
+select plan(36);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -48,6 +48,16 @@ insert into auth.users (
     crypt('temporary-test-password', gen_salt('bf')), null,
     '{"provider":"email","providers":["email"]}', '{"full_name":"Unverified Contributor"}', now(), now()
   );
+
+insert into public.github_accounts (
+  id, user_id, github_account_id, username, profile_url
+) values (
+  '63000000-0000-0000-0000-000000000001',
+  '60000000-0000-0000-0000-000000000002',
+  93001,
+  'verified-contributor',
+  'https://github.com/verified-contributor'
+);
 
 insert into public.github_repositories (
   github_repository_id, owner_login, name, full_name, repository_url, description,
@@ -134,6 +144,16 @@ select is(
   (select status from public.contribution_requests where requester_id = auth.uid() and github_item_id = 8001),
   'submitted',
   'new requests start in submitted status'
+);
+select is(
+  (select github_username from public.contribution_requests where requester_id = auth.uid() and github_item_id = 8001),
+  'verified-contributor',
+  'a verified GitHub username overrides a self-reported handle'
+);
+select is(
+  (select github_account_record_id from public.contribution_requests where requester_id = auth.uid() and github_item_id = 8001),
+  '63000000-0000-0000-0000-000000000001'::uuid,
+  'a contribution request retains the linked account record for historical attribution'
 );
 select is(
   (select count(*) from public.contribution_request_history h
