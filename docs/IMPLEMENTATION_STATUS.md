@@ -32,7 +32,7 @@ Statuses reflect verified repository work only. A route shell does not mean its 
 
 | Phase | Status | Notes |
 |---|---|---|
-| Phase 2 — Open-source ecosystem | In Progress | Public catalog, RLS, search, project administration and proposal submission/review/approval are implemented; proposal migrations and 25 pgTAP assertions pass in GitHub Actions. Signed, idempotent GitHub repository, issue, pull-request, review and merge webhook synchronization is implemented; the latest activity migration still needs CI validation. GitHub OAuth, reconciliation, project-member management, contribution requests and task boards remain. |
+| Phase 2 — Open-source ecosystem | In Progress | Public catalog, RLS, search, project administration and proposal submission/review/approval are implemented; proposal migrations and 25 pgTAP assertions pass in GitHub Actions. Signed, idempotent GitHub repository, issue, pull-request, review and merge webhook synchronization is implemented, with 15 repository-sync and 23 activity-sync pgTAP assertions passing in CI. GitHub OAuth, reconciliation, project-member management, contribution requests and task boards remain. |
 | Phase 3 — Club operations | Not Started | Events, manual attendance, certificates, recruitment, alumni, announcements and CMS. |
 | Phase 4 — Community and partnerships | Not Started | Discussions/moderation, sponsor management and advanced analytics. |
 | Phase 5 — Production hardening | Not Started | Security/RLS, accessibility, performance, monitoring, backups and recovery validation. |
