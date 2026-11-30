@@ -1,6 +1,6 @@
 <p align="center">
-  <a href="https://github.com/Open-Source-Software-Club/OSS_website">
-    <img src="https://raw.githubusercontent.com/Open-Source-Software-Club/OSS_website/main/public/assets/brand/logo.png" alt="Open Source Software Club Logo" width="140" height="140" />
+  <a href="https://github.com/Hiteshsai007/OSS_website-platform">
+    <img src="https://raw.githubusercontent.com/Hiteshsai007/OSS_website-platform/main/public/assets/brand/logo.png" alt="Open Source Software Club Logo" width="140" height="140" />
   </a>
 </p>
 
@@ -11,13 +11,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Open-Source-Software-Club/OSS_website/actions/workflows/ci.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/Open-Source-Software-Club/OSS_website/ci.yml?branch=main&style=for-the-badge&logo=github&label=Build" alt="Build Status" />
+  <a href="https://github.com/Hiteshsai007/OSS_website-platform/actions/workflows/ci.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/Hiteshsai007/OSS_website-platform/ci.yml?branch=main&style=for-the-badge&logo=github&label=Build" alt="Build Status" />
   </a>
   <a href="https://opensource.org/licenses/MIT">
     <img src="https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge" alt="License: MIT" />
   </a>
-  <a href="https://github.com/Open-Source-Software-Club/OSS_website/pulls">
+  <a href="https://github.com/Hiteshsai007/OSS_website-platform/pulls">
     <img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=for-the-badge" alt="PRs Welcome" />
   </a>
   <a href="https://nextjs.org/">
@@ -35,10 +35,10 @@
   <a href="https://vercel.com/">
     <img src="https://img.shields.io/badge/Deployed_on-Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white" alt="Vercel Deployment" />
   </a>
-  <a href="https://github.com/Open-Source-Software-Club/OSS_website/actions/workflows/security.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/Open-Source-Software-Club/OSS_website/security.yml?branch=main&style=for-the-badge&logo=github&label=Security" alt="Security Status" />
+  <a href="https://github.com/Hiteshsai007/OSS_website-platform/actions/workflows/security.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/Hiteshsai007/OSS_website-platform/security.yml?branch=main&style=for-the-badge&logo=github&label=Security" alt="Security Status" />
   </a>
-  <a href="https://github.com/Open-Source-Software-Club/OSS_website/blob/main/docs/CI_CD.md">
+  <a href="https://github.com/Hiteshsai007/OSS_website-platform/blob/main/docs/CI_CD.md">
     <img src="https://img.shields.io/badge/CI%2FCD-documented-22C55E?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI/CD documented" />
   </a>
 </p>
@@ -67,86 +67,41 @@
 
 ## 📖 About the Project
 
-The **OSS Club Website** is the central digital hub for the **Open Source Software Club** at **Sai Vidya Institute of Technology (SVIT)**, Rajanukunte, Bengaluru. Designed and built entirely by student developers, the platform showcases club activities, technical projects, upcoming workshops, hackathons, open-source resources, and contributor achievements.
+The **OSS Club Platform** is the public website and planned member and administration platform for the **Open Source Software Club** at **Sai Vidya Institute of Technology (SVIT)**, Bengaluru. Its authoritative scope is the [Product Requirements Document](docs/PRD.md).
 
 The repository represents our commitment to modern web development standards, inclusive open-source practices, and peer-to-peer technical mentorship.
 
 ### 🎯 Mission & Vision
 
-- **Learn in Public:** Demystify Git, version control, and collaborative software engineering for students at every stage of their academic journey.
+- **Open-source participation:** Make projects and contribution opportunities discoverable to students and external contributors.
 - **Ship Real Software:** Transition from toy academic projects to production-grade software that solves community and institutional challenges.
 - **Foster Community:** Create a welcoming, harassment-free environment where curious beginners and experienced hackers build together.
 - **Connect with Global Open Source:** Bridge campus talent with major global initiatives like Google Summer of Code (GSoC), Hacktoberfest, LFX Mentorship, and Outreachy.
 
 ---
 
-## ✨ Key Features
+## Current Implementation
 
-- **🏠 Dynamic Homepage:** Interactive hero section, real-time club statistics, marquee of active open-source projects, and upcoming event highlights.
-- **📅 Events & Workshops Management:** Filterable catalog of tech talks, hands-on workshops, bootcamps, and hackathons with RSVP and calendar integration.
-- **🚀 Project Showcase:** Curated gallery of student-led open-source repositories featuring tech stack tags, live demo links, and GitHub star counts.
-- **👥 Contributor Hall of Fame:** Automated leaderboard recognizing open-source contributions, pull requests, and club event volunteers via GitHub API integration.
-- **📚 Learning Resources & Blog:** Markdown/MDX-powered technical guides on Linux, Git, web development, containerization, and open-source contribution roadmaps.
-- **🎨 Modern, Accessible UI:** Built with Tailwind CSS and Radix UI primitives (shadcn/ui), featuring seamless light/dark mode theming and full WCAG accessibility compliance.
-- **⚡ High Performance & SEO:** Server Components via Next.js App Router, dynamic metadata, OpenGraph cards, and sub-second page loads.
+This repository is being delivered in phases. The current branch establishes public route shells, a responsive navigation, Supabase authentication entry points, the initial identity/RBAC migration and CI tooling. Data-backed project, event, member and administration workflows are not complete yet.
+
+The PRD explicitly excludes learning-resource pages, direct messaging, QR attendance, website-driven GitHub write operations and microservices. Do not treat older planning documents in `docs/` as current requirements; the supplied [PRD](docs/PRD.md) is authoritative.
 
 ---
 
 ## 📸 Screenshots
 
-<!-- Screenshot: Homepage Hero & Features -->
-```
-+-------------------------------------------------------------------------------+
-|  [Logo] OSS Club SVIT                     [Events] [Projects] [Blog] [Theme]  |
-|                                                                               |
-|                   WELCOME TO THE OPEN SOURCE SOFTWARE CLUB                    |
-|                        Sai Vidya Institute of Technology                      |
-|                                                                               |
-|             Empowering students to build open-source software together.        |
-|                                                                               |
-|                 [ Explore Projects ]      [ Join the Club ]                  |
-+-------------------------------------------------------------------------------+
-|  Active Members: 150+  |  Repositories: 20+  |  Total PRs Merged: 500+         |
-+-------------------------------------------------------------------------------+
-```
-*(Production screenshots will be updated following final deployment. See placeholder: `docs/assets/screenshots/homepage.png`)*
-
-<!-- Screenshot: Events & Projects Directory -->
-```
-+-------------------------------------------------------------------------------+
-|  PROJECTS DIRECTORY                          Filter by: [ All ] [ React ] [ Go ]|
-|  +-------------------------+  +-------------------------+                     |
-|  | OSS Club Website        |  | Campus Navigation App   |                     |
-|  | Next.js, Tailwind, PG   |  | Flutter, Mapbox, Dart   |                     |
-|  | [GitHub] [Live Demo]    |  | [GitHub] [Live Demo]    |                     |
-|  +-------------------------+  +-------------------------+                     |
-+-------------------------------------------------------------------------------+
-```
-*(Production screenshots will be updated following final deployment. See placeholder: `docs/assets/screenshots/projects.png`)*
+Screenshots and public statistics will be added only after the corresponding platform features and verified data are available.
 
 ---
 
 ## 🛠️ Tech Stack
 
-### Core Framework & Language
-- **[Next.js 14+](https://nextjs.org/)** — Full-stack React framework utilizing the App Router, React Server Components (RSC), and Server Actions.
-- **[React 18+](https://react.dev/)** — UI library for composable component architecture.
-- **[TypeScript 5+](https://www.typescriptlang.org/)** — Strict type safety, interface validation, and improved developer experience.
+### Current implementation
+- Next.js App Router, React, TypeScript, Tailwind CSS and Lucide.
+- Supabase PostgreSQL and Auth integration are being established.
+- pnpm, ESLint, Vitest and GitHub Actions provide the current toolchain.
 
-### Styling & Component Library
-- **[Tailwind CSS 3.4+](https://tailwindcss.com/)** — Utility-first CSS framework for responsive and maintainable styling.
-- **[shadcn/ui](https://ui.shadcn.com/)** — Accessible, customizable component primitives built on top of [Radix UI](https://www.radix-ui.com/).
-- **[Lucide Icons](https://lucide.dev/)** — Consistent, lightweight icon set.
-- **[next-themes](https://github.com/pacocoursey/next-themes)** — Seamless dark and light mode switching without layout flash.
-
-### Database & Backend
-- **[Supabase](https://supabase.com/)** — Open-source Firebase alternative powered by PostgreSQL, providing authentication, relational data storage, and Row Level Security (RLS).
-- **PostgreSQL** — Relational database engine for event registrations, project metadata, and user profiles.
-
-### Tooling, Quality & Deployment
-- **[pnpm](https://pnpm.io/)** — Fast, disk-space efficient package manager.
-- **[ESLint](https://eslint.org/)** & **[Prettier](https://prettier.io/)** — Automated code quality and opinionated formatting.
-- **[Vercel](https://vercel.com/)** — Edge deployment platform with continuous integration and branch preview environments.
+Supabase Storage, Realtime, Edge Functions, Resend, Sentry and shadcn/ui are in the target PRD stack but have not yet been integrated.
 
 ---
 
@@ -172,8 +127,8 @@ Follow these steps to set up the project locally on your machine:
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/Open-Source-Software-Club/OSS_website.git
-cd OSS_website
+git clone https://github.com/Hiteshsai007/OSS_website-platform.git
+cd OSS_website-platform
 ```
 
 ### 2. Install Dependencies
@@ -201,7 +156,7 @@ Open `.env.local` in your editor and configure the necessary keys (see [Environm
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to view the application. Hot reloading is enabled; edits in `src/app/` will reflect immediately.
+Open [http://localhost:3000](http://localhost:3000) with your browser to view the application. Hot reloading is enabled; edits in `app/` will reflect immediately.
 
 ---
 
@@ -211,82 +166,31 @@ The following environment variables are required or optional depending on your l
 
 | Variable Name | Description | Required? | Default / Example Value |
 |:---|:---|:---:|:---|
-| `NEXT_PUBLIC_SITE_URL` | Base canonical URL of the deployed application | **Yes** | `http://localhost:3000` |
-| `NEXT_PUBLIC_SUPABASE_URL` | Public API URL of your Supabase project instance | **Yes** | `https://[PLACEHOLDER-PROJECT-ID].supabase.co` |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public anonymous API key for Supabase client | **Yes** | `eyJhbGciOiJIUzI1NiIsInR5cCI...` |
-| `SUPABASE_SERVICE_ROLE_KEY` | Elevated key for administrative backend Server Actions | *No (Admin only)* | `[PLACEHOLDER_SERVICE_ROLE_SECRET]` |
-| `NEXT_PUBLIC_GITHUB_ORG` | GitHub organization name for API sync | *Optional* | `Open-Source-Software-Club` |
-| `GITHUB_ACCESS_TOKEN` | GitHub Personal Access Token to avoid API rate limits | *Optional* | `ghp_[PLACEHOLDER_TOKEN]` |
-| `NEXT_PUBLIC_GA_MEASUREMENT_ID` | Google Analytics 4 Measurement ID | *Optional* | `G-[PLACEHOLDER]` |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL | Required for authentication | Set locally in `.env.local` |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser-safe Supabase publishable key | Required for authentication | Set locally in `.env.local` |
+| `SUPABASE_SECRET_KEY` | Server-only Supabase secret, if a later trusted server feature requires it | Not currently used | Never expose with `NEXT_PUBLIC_` |
+| GitHub App credentials | Server-side read-only repository synchronization | Not configured | Do not use a personal access token |
 
 > [!CAUTION]
-> Never commit `.env.local`, production secrets, or private API keys to GitHub. Our repository enforces strict `.gitignore` rules and automated secret scanning.
+> Never commit `.env.local`, production secrets, or private API keys to GitHub. GitHub integration is read-only; the website must not write to repositories or use a personal access token.
 
 ---
 
 ## 📁 Project Structure
 
-The project follows the standard Next.js 14 App Router layout:
+The project currently uses this layout:
 
 ```text
 OSS_website/
-├── .github/                      # GitHub workflows, issue templates, PR templates
-│   ├── ISSUE_TEMPLATE/           # Structured bug reports & feature requests
-│   └── workflows/                # CI/CD — see docs/CI_CD.md
-│       ├── ci.yml                # Hygiene, PR conventions, verify, Lighthouse
-│       ├── security.yml          # Secret scan, dependency review
-│       ├── workflow-security.yml # zizmor audit of the workflows themselves
-│       └── ...                   # codeql, scorecard, e2e, db-check, smoke, etc.
-├── public/                       # Static public assets (images, icons, fonts)
-│   ├── assets/
-│   │   ├── brand/                # Club logos, banners, marks
-│   │   └── screenshots/          # Showcase and documentation screenshots
-│   ├── favicon.ico
-│   └── robots.txt
-├── src/
-│   ├── app/                      # Next.js App Router (pages and route handlers)
-│   │   ├── (auth)/               # Authentication route group (login, register)
-│   │   ├── (main)/               # Main layout route group
-│   │   │   ├── about/            # About page (club history, team, faculty)
-│   │   │   ├── events/           # Events list & single event pages
-│   │   │   ├── projects/         # Projects directory & showcase
-│   │   │   ├── blog/             # Club blog & tech guides
-│   │   │   └── contributors/     # Contributor leaderboard & wall of fame
-│   │   ├── api/                  # Backend API routes and webhook endpoints
-│   │   ├── layout.tsx            # Root HTML layout with providers & navbars
-│   │   ├── page.tsx              # Homepage
-│   │   ├── not-found.tsx         # Custom 404 page
-│   │   └── globals.css           # Tailwind base styles and CSS variables
-│   ├── components/               # Reusable React components
-│   │   ├── ui/                   # shadcn/ui primitive components (Button, Card, etc.)
-│   │   ├── common/               # Shared site components (Navbar, Footer, SEO)
-│   │   ├── home/                 # Homepage-specific sections (Hero, Stats, Showcase)
-│   │   ├── events/               # Event cards, RSVP buttons, event filters
-│   │   └── projects/             # Project cards, tag selectors, star counts
-│   ├── lib/                      # Utility functions, API clients, shared helpers
-│   │   ├── supabase/             # Supabase client and server-side utilities
-│   │   │   ├── client.ts         # Browser-side Supabase client
-│   │   │   └── server.ts         # Server-side Supabase client (cookies)
-│   │   └── utils.ts              # Class merging (`cn`), formatters, dates
-│   ├── hooks/                    # Custom React hooks (e.g., useMediaQuery, useDebounce)
-│   └── types/                    # Shared TypeScript interfaces and database schemas
-│       ├── database.ts           # Generated Supabase DB types
-│       ├── events.ts             # Event data models
-│       └── projects.ts           # Project data models
+├── app/                          # Public, auth, dashboard and admin routes
+├── components/                   # Shared layout and authentication UI
+├── docs/                         # PRD, roadmap and implementation status
+├── lib/                          # Supabase clients and shared helpers
+├── supabase/migrations/          # Version-controlled database migrations
+├── .github/workflows/            # Repository CI and security workflows
 ├── .env.example                  # Template of required environment variables
-├── .gitignore                    # Git ignore file for Next.js, Node, IDEs
-├── CHANGELOG.md                  # Chronological release log
-├── CODE_OF_CONDUCT.md            # Contributor Covenant v2.1
-├── CONTRIBUTING.md               # Contribution guide and development workflow
-├── LICENSE                       # MIT License file
-├── next.config.mjs               # Next.js configuration
-├── package.json                  # Dependencies and execution scripts
-├── pnpm-lock.yaml                # Frozen pnpm dependency lockfile
-├── postcss.config.mjs            # PostCSS configuration for Tailwind
-├── README.md                     # Main repository documentation (this file)
-├── SECURITY.md                   # Security vulnerability reporting policy
-├── tailwind.config.ts            # Tailwind CSS theme and plugin configuration
-└── tsconfig.json                 # TypeScript compiler options
+├── package.json                  # Dependencies and scripts
+└── pnpm-lock.yaml                # pnpm dependency lockfile
 ```
 
 ---
@@ -300,11 +204,8 @@ Run these scripts from the repository root using `pnpm <script>`:
 | `pnpm dev` | `next dev` | Starts local development server at `http://localhost:3000` |
 | `pnpm build` | `next build` | Creates an optimized production build |
 | `pnpm start` | `next start` | Runs the compiled production build locally |
-| `pnpm lint` | `next lint` | Executes ESLint to check for code quality and anti-patterns |
-| `pnpm lint:fix` | `next lint --fix` | Automatically fixes autofixable ESLint errors |
-| `pnpm format` | `prettier --write .` | Formats all files according to Prettier rules |
-| `pnpm format:check` | `prettier --check .` | Verifies code conforms to Prettier formatting |
-| `pnpm typecheck` | `tsc --noEmit` | Validates TypeScript types across the entire project |
+| `pnpm lint` | `eslint` | Checks code quality |
+| `pnpm type-check` | `tsc --noEmit` | Validates TypeScript types |
 | `pnpm test` | `vitest run` | Runs unit and integration test suites |
 
 ---
@@ -373,7 +274,7 @@ We warmly welcome contributions from students, faculty, alumni, and external ope
 
 1. Read our **[Contributing Guide](CONTRIBUTING.md)** for our step-by-step workflow, Git branch naming standards, and coding conventions.
 2. Review our **[Code of Conduct](CODE_OF_CONDUCT.md)** to understand our community standards and pledge.
-3. Check the **[Issues Tab](https://github.com/Open-Source-Software-Club/OSS_website/issues)** for issues marked `good first issue` or `help wanted`.
+3. Check the **[Issues Tab](https://github.com/Hiteshsai007/OSS_website-platform/issues)** for issues marked `good first issue` or `help wanted`.
 
 ---
 

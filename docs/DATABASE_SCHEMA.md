@@ -1,6 +1,6 @@
 # Database Schema (Supabase / PostgreSQL)
 
-> §5 of the OSS Club Website PRD
+> **Draft only.** The schema below predates the current [authoritative PRD](./PRD.md) and must not be used to apply production migrations without review. It includes entities and workflows outside current scope; version-controlled Supabase migrations are the schema source of truth.
 > Related docs: [PRD](./PRD.md) · [ARCHITECTURE](./architecture.md) · [GITHUB_INTEGRATION](./GITHUB_INTEGRATION.md)
 
 ---

@@ -1,6 +1,6 @@
 # Starter Backlog (GitHub Issues)
 
-> §12 of the OSS Club Website PRD
+> **Legacy backlog.** Validate every item against the [authoritative PRD](./PRD.md) before implementation. Learning resources, GitHub issue creation/write-back, direct messaging, QR attendance, and microservices are out of scope and must not be built.
 > Related docs: [PRD](./PRD.md) · [DEVELOPMENT_ROADMAP](./DEVELOPMENT_ROADMAP.md) · [GITHUB_WORKFLOW](./GITHUB_WORKFLOW.md)
 
 Legend: **B**eginner / **I**ntermediate / **A**dvanced · Skills in brackets.

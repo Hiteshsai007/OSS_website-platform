@@ -41,7 +41,7 @@ concurrency:
 env:
   # Keep in step with db-check.yml, which is the workflow that proves the
   # migrations apply cleanly.
-  SUPABASE_CLI_VERSION: '3.1.0'
+  SUPABASE_CLI_VERSION: '3.4.0'
 
 permissions:
   contents: read

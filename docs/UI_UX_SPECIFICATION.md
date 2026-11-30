@@ -1,6 +1,6 @@
 # UI/UX Specification
 
-> §7 of the OSS Club Website PRD
+> **Earlier proposal.** Use the [authoritative PRD](./PRD.md) for product scope and design requirements. Routes and features in this document that conflict with it (including `/learn` and resource pages) are not requirements.
 > Related docs: [PRD](./PRD.md) · [ARCHITECTURE](./architecture.md)
 
 ---
