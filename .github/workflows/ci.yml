@@ -427,7 +427,8 @@ jobs:
             .next/
             !.next/cache/
           retention-days: 7
-          if-no-files-found: ignore
+          if-no-files-found: error
+          include-hidden-files: true
 
   # ---------------------------------------------------------------------------
   # Job 3 — Accessibility budget (Lighthouse CI).
