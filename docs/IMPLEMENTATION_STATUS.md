@@ -18,7 +18,7 @@ Statuses reflect verified repository work only. A route shell does not mean its 
 
 | Requirement | Status | Evidence / remaining work |
 |---|---|---|
-| Public website routes | In Progress | The projects directory and detail pages now query the RLS-protected catalog with search, category, technology, status and pagination filters; other public routes still need real content and workflows. |
+| Public website routes | In Progress | The homepage and public About, Join, Events, Team, Sponsors, Contact, Community, Achievements and Leaderboard pages now have responsive branded content and shared navigation/footer; projects and contribution discovery are data-backed. Unpublished event, roster, sponsor and contact records are not fabricated. Event registration, CMS publishing and verified public organization details remain. |
 | Email/password authentication | In Progress | Sign-up/sign-in, confirmation resend, password recovery/update and server-side verified-email guards are implemented; hosted email delivery and auth settings remain unverified. |
 | Google and GitHub OAuth | In Progress | OAuth sign-in remains dependent on hosted provider configuration; GitHub account linking, verified identity sync, disconnect/reconnect, conflict prevention and contribution-request attribution are implemented locally. |
 | User profiles and student verification | In Progress | Basic profile table exists; profile workflows and confirmed SVIT domain are missing. |
