@@ -36,7 +36,7 @@ env:
   # The one place the database tooling version is declared. CI and the
   # production migration workflow use the same value, so a migration that
   # passes here cannot fail on a CLI behaviour difference.
-  SUPABASE_CLI_VERSION: '3.1.0'
+  SUPABASE_CLI_VERSION: '3.4.0'
 
 permissions:
   contents: read
@@ -55,7 +55,7 @@ jobs:
       - name: Detect database directory
         id: detect
         run: |
-          if [ -d supabase ] && [ -f supabase/config.toml ]; then
+          if [ -d supabase ] && { [ -f supabase/config.toml ] || [ -f supabase/config.jsonc ]; }; then
             echo "db=true" >> "$GITHUB_OUTPUT"
           else
             echo "db=false" >> "$GITHUB_OUTPUT"

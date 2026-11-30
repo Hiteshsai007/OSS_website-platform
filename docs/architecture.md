@@ -1,5 +1,7 @@
 # System Architecture
 
+> **Current source of truth:** [Product Requirements Document](./PRD.md). This earlier architecture proposal is superseded where it conflicts with the PRD. In particular, GitHub integration is read-only, learning-resource modules are out of scope, and there are no GitHub write operations.
+
 > §4 of the OSS Club Website PRD
 > Related docs: [PRD](./PRD.md) · [DATABASE_SCHEMA](./DATABASE_SCHEMA.md) · [GITHUB_INTEGRATION](./GITHUB_INTEGRATION.md) · [UI_UX_SPECIFICATION](./UI_UX_SPECIFICATION.md)
 
