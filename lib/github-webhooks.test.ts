@@ -22,6 +22,30 @@ const repository = {
   owner: { login: "oss-club" },
 };
 
+const issue = {
+  id: 123456,
+  number: 7,
+  title: "Add an accessible search field",
+  html_url: "https://github.com/oss-club/sample/issues/7",
+  state: "open",
+  user: { login: "contributor" },
+  labels: [{ name: "good first issue" }],
+  created_at: "2026-11-28T12:00:00Z",
+  updated_at: "2026-11-29T12:00:00Z",
+  closed_at: null,
+};
+
+const pullRequest = {
+  ...issue,
+  id: 123457,
+  number: 8,
+  title: "Add accessible search",
+  html_url: "https://github.com/oss-club/sample/pull/8",
+  draft: false,
+  merged: false,
+  merged_at: null,
+};
+
 describe("GitHub webhook validation", () => {
   it("accepts a valid SHA-256 signature for the exact raw body", () => {
     const rawBody = JSON.stringify({ action: "created", repository });
@@ -51,6 +75,47 @@ describe("GitHub webhook validation", () => {
       githubWebhookPayloadSchema.safeParse({
         action: "created",
         repository: { ...repository, stargazers_count: -1 },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates issue, pull request, and review webhook payloads", () => {
+    expect(
+      githubWebhookPayloadSchema.safeParse({
+        action: "opened",
+        repository,
+        issue,
+      }).success,
+    ).toBe(true);
+    expect(
+      githubWebhookPayloadSchema.safeParse({
+        action: "opened",
+        repository,
+        pull_request: pullRequest,
+      }).success,
+    ).toBe(true);
+    expect(
+      githubWebhookPayloadSchema.safeParse({
+        action: "submitted",
+        repository,
+        pull_request: pullRequest,
+        review: {
+          state: "changes_requested",
+          submitted_at: "2026-11-30T12:30:00Z",
+          user: { login: "reviewer" },
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      githubWebhookPayloadSchema.safeParse({
+        action: "submitted",
+        repository,
+        pull_request: pullRequest,
+        review: {
+          state: "commented",
+          submitted_at: "not-a-date",
+          user: { login: "reviewer" },
+        },
       }).success,
     ).toBe(false);
   });

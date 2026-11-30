@@ -28,11 +28,12 @@ The initial repository-sync slice is implemented at `POST /api/webhooks/github`:
 
 - It verifies the signature before parsing or persisting the payload.
 - Repository lifecycle events update the metadata mirror and linked project stars, forks, repository URL, and activity timestamp.
+- Issue, pull-request, review, and merge events update a metadata-only work-item cache; event timestamps prevent stale deliveries from reverting newer state.
 - Delivery IDs are unique; unsupported event categories are recorded as ignored until their processors are implemented.
-- Raw webhook bodies are not stored. Repository metadata is visible only when linked to a project the caller can read.
+- Raw webhook bodies are not stored. Work items are visible only for public repositories linked to projects the caller can read.
 - Configure `GITHUB_APP_WEBHOOK_SECRET`, `NEXT_PUBLIC_SUPABASE_URL`, and the server-only `SUPABASE_SECRET_KEY` to enable the receiver.
 
-Issue and pull-request lifecycle processing, contributor and language collection, failed-delivery retry, and scheduled reconciliation remain outstanding. The GitHub App credentials and installation must be configured by the organization before production use.
+GitHub OAuth identity association, contributor and language collection, failed-delivery retry, and scheduled reconciliation remain outstanding. The GitHub App credentials and installation must be configured by the organization before production use.
 
 ## Safety constraints
 
