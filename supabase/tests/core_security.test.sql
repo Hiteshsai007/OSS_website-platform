@@ -1,6 +1,6 @@
 begin;
 
-select plan(35);
+select plan(36);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -354,6 +354,18 @@ select throws_ok(
 select lives_ok(
   $$update public.profiles set display_name = 'Updated Name' where id = '10000000-0000-0000-0000-000000000001'$$,
   'user can update allowed profile fields'
+);
+
+select lives_ok(
+  $$update public.profiles
+    set bio = 'Open-source contributor',
+        profile_visibility = 'private',
+        leaderboard_visible = false,
+        linkedin_url = 'https://www.linkedin.com/in/test-user',
+        portfolio_url = 'https://example.test/portfolio',
+        skills = array['TypeScript', 'PostgreSQL']
+    where id = auth.uid()$$,
+  'user can update public profile and privacy preferences'
 );
 
 select throws_ok(

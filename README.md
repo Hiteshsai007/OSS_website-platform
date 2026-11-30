@@ -168,8 +168,13 @@ The following environment variables are required or optional depending on your l
 |:---|:---|:---:|:---|
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL | Required for authentication | Set locally in `.env.local` |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser-safe Supabase publishable key | Required for authentication | Set locally in `.env.local` |
+| `NEXT_PUBLIC_SITE_URL` | HTTPS site origin used to construct membership invitation links | Required for membership invitations | For local development, use `http://localhost:3000` |
+| `RESEND_API_KEY` | Server-only API key used to deliver membership invitation emails | Required for membership invitations | Configure a verified Resend account |
+| `RESEND_FROM_EMAIL` | Verified sender address for membership invitation emails | Required for membership invitations | Example: `OSS Club <members@example.org>` |
 | `SUPABASE_SECRET_KEY` | Server-only Supabase secret, if a later trusted server feature requires it | Not currently used | Never expose with `NEXT_PUBLIC_` |
 | GitHub App credentials | Server-side read-only repository synchronization | Not configured | Do not use a personal access token |
+
+Membership invitations require a verified Resend sender and the site's HTTPS origin. Configure the Supabase Auth site URL and allow the site's `/auth/callback` URL so account verification can return invitees to their invitation.
 
 > [!CAUTION]
 > Never commit `.env.local`, production secrets, or private API keys to GitHub. GitHub integration is read-only; the website must not write to repositories or use a personal access token.

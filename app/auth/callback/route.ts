@@ -6,16 +6,17 @@ export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get("code");
   const isGitHubLink = request.nextUrl.searchParams.get("intent") === "github-link";
   const next = getSafeReturnPath(request.nextUrl.searchParams.get("next"), request.nextUrl.origin);
+  const loginPath = `/login?returnTo=${encodeURIComponent(next)}`;
 
   if (!code) {
-    const failurePath = isGitHubLink ? "/dashboard/profile?github_link=error" : "/login";
+    const failurePath = isGitHubLink ? "/dashboard/profile?github_link=error" : loginPath;
     return NextResponse.redirect(new URL(failurePath, request.url));
   }
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) {
-    const failurePath = isGitHubLink ? "/dashboard/profile?github_link=error" : "/login";
+    const failurePath = isGitHubLink ? "/dashboard/profile?github_link=error" : loginPath;
     return NextResponse.redirect(new URL(failurePath, request.url));
   }
 
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
 
   const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
   if (exchangeError) {
-    const failurePath = isGitHubLink ? "/dashboard/profile?github_link=error" : "/login";
+    const failurePath = isGitHubLink ? "/dashboard/profile?github_link=error" : loginPath;
     response.headers.set("Location", new URL(failurePath, request.url).toString());
     return response;
   }
@@ -45,7 +46,7 @@ export async function GET(request: NextRequest) {
   const { data, error: identitiesError } = await supabase.auth.getUserIdentities();
   if (identitiesError) {
     console.error("Could not read OAuth identities after callback:", identitiesError.message);
-    const failurePath = isGitHubLink ? "/dashboard/profile?github_link=error" : "/login";
+    const failurePath = isGitHubLink ? "/dashboard/profile?github_link=error" : loginPath;
     response.headers.set("Location", new URL(failurePath, request.url).toString());
     return response;
   }
