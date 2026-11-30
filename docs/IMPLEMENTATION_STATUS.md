@@ -8,7 +8,7 @@ Statuses reflect verified repository work only. A route shell does not mean its 
 |---|---|---|
 | Repository audit and architecture baseline | Tested | Existing repository governance/docs reviewed; Next.js App Router scaffold established. |
 | Development/staging/production configuration | Blocked | Only local Supabase public configuration is available; club-owned environments and secrets remain to be configured. |
-| Environment template and validation | In Progress | `.env.example` and Supabase client guards exist; extend validation as integrations are added. |
+| Environment template and validation | In Progress | `.env.example` includes Supabase, GitHub App installation/webhook, and cron-secret settings; hosted values remain to be configured. |
 | Supabase migrations and RLS foundation | In Progress | Identity, membership, project catalog and project-management migrations pass GitHub Actions pgTAP checks; additional domain schemas and hosted configuration remain. |
 | Design system | In Progress | Dark-first tokens and responsive navigation exist; theme toggle, full component system and WCAG validation remain. |
 | Lint, type-check, tests and CI | Tested | `pnpm lint`, `pnpm type-check`, `pnpm test` and `pnpm build` pass; repository shell gate could not run because WSL failed to mount. |
@@ -32,7 +32,7 @@ Statuses reflect verified repository work only. A route shell does not mean its 
 
 | Phase | Status | Notes |
 |---|---|---|
-| Phase 2 — Open-source ecosystem | In Progress | Public catalog, RLS, search, project administration and proposal submission/review/approval are implemented; proposal migrations and 25 pgTAP assertions pass in GitHub Actions. Signed, idempotent GitHub repository, issue, pull-request, review and merge webhook synchronization is implemented, with 15 repository-sync and 23 activity-sync pgTAP assertions passing in CI. Contribution issue discovery and assignment requests are merged; verified GitHub account linking now associates new requests with the linked stable account record. Reconciliation, notification-center delivery, project-member management, and task boards remain. |
+| Phase 2 — Open-source ecosystem | In Progress | Public catalog, RLS, search, project administration and proposal submission/review/approval are implemented; proposal migrations and 25 pgTAP assertions pass in GitHub Actions. Signed, idempotent GitHub repository, issue, pull-request, review and merge webhook synchronization is implemented, with 15 repository-sync and 23 activity-sync pgTAP assertions passing in CI. Contribution issue discovery and assignment requests are merged; verified GitHub account linking now associates new requests with the linked stable account record. Scheduled incremental/full reconciliation, bounded GitHub API retries, sync health, and webhook failure tracking pass local app checks and the complete 182-assertion pgTAP suite. Notification-center delivery, project-member management, and task boards remain. |
 | Phase 3 — Club operations | Not Started | Events, manual attendance, certificates, recruitment, alumni, announcements and CMS. |
 | Phase 4 — Community and partnerships | Not Started | Discussions/moderation, sponsor management and advanced analytics. |
 | Phase 5 — Production hardening | Not Started | Security/RLS, accessibility, performance, monitoring, backups and recovery validation. |

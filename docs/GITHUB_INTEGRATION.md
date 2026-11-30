@@ -33,7 +33,11 @@ The initial repository-sync slice is implemented at `POST /api/webhooks/github`:
 - Raw webhook bodies are not stored. Work items are visible only for public repositories linked to projects the caller can read.
 - Configure `GITHUB_APP_WEBHOOK_SECRET`, `NEXT_PUBLIC_SUPABASE_URL`, and the server-only `SUPABASE_SECRET_KEY` to enable the receiver.
 
-GitHub OAuth identity association, contributor and language collection, failed-delivery retry, and scheduled reconciliation remain outstanding. The GitHub App credentials and installation must be configured by the organization before production use.
+Scheduled reconciliation is implemented by `GET /api/cron/reconcile`; it requires `Authorization: Bearer <CRON_SECRET>`. The scheduled workflow runs every 15 minutes, uses the prior successful sync time for incremental issue/pull-request collection, and accepts `?force=1` for a full pass. Repository, work-item, and latest review snapshots pass through the existing idempotent database processors. API calls retry transient server/network failures and short rate-limit windows; longer rate limits fail the run for the scheduler to retry. Run status, duration, repository/item counts, and rate-limit state are stored in `github_sync_state`.
+
+The public `GET /api/health/sync` endpoint returns only the latest successful sync timestamp, a 30-minute stale flag, and the number of failed webhook deliveries. Webhook processor failures are counted in `github_webhook_failures`; a successful retry clears the corresponding failure record.
+
+Configure `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_WEBHOOK_SECRET`, `CRON_SECRET`, `NEXT_PUBLIC_SUPABASE_URL`, and the server-only `SUPABASE_SECRET_KEY`. The GitHub App credentials, repository permissions and installation must be provisioned by the organization before production use. Keep all app credentials and the cron secret server-side.
 
 ## Safety constraints
 
