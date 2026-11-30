@@ -208,6 +208,7 @@ select throws_ok(
     true
   )$$,
   '42501',
+  'Permission change is not authorized',
   'administrator cannot grant a permission to themselves'
 );
 
@@ -219,6 +220,7 @@ select lives_ok(
 select throws_ok(
   $$update public.profiles set student_verified_at = now() where id = '10000000-0000-0000-0000-000000000001'$$,
   '42501',
+  'permission denied for table profiles',
   'user cannot assign student verification'
 );
 
@@ -226,12 +228,14 @@ select throws_ok(
   $$insert into public.user_permissions (user_id, permission_id)
     select auth.uid(), id from public.permissions where key = 'settings.manage'$$,
   '42501',
+  'permission denied for table user_permissions',
   'user cannot grant a permission to themselves'
 );
 
 select throws_ok(
   $$update public.memberships set status = 'approved' where user_id = auth.uid()$$,
   '42501',
+  'permission denied for table memberships',
   'user cannot change their own membership status'
 );
 
@@ -240,6 +244,7 @@ select throws_ok(
     set email_enabled = false, in_app_enabled = false
     where user_id = auth.uid() and category = 'security'$$,
   '23514',
+  'new row for relation "notification_preferences" violates check constraint "notification_preferences_check"',
   'security notifications cannot be disabled'
 );
 

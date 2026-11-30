@@ -402,7 +402,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  permission_id smallint;
+  resolved_permission_id smallint;
 begin
   if (select auth.uid()) is null
      or target_user_id = (select auth.uid())
@@ -412,11 +412,11 @@ begin
       using errcode = '42501';
   end if;
 
-  select p.id into permission_id
+  select p.id into resolved_permission_id
   from public.permissions p
   where p.key = permission_key;
 
-  if permission_id is null then
+  if resolved_permission_id is null then
     raise exception 'Unknown permission'
       using errcode = '22023';
   end if;
@@ -425,7 +425,7 @@ begin
     user_id, permission_id, granted_by, granted_at, revoked_at, effect
   ) values (
     target_user_id,
-    permission_id,
+    resolved_permission_id,
     (select auth.uid()),
     now(),
     null,
