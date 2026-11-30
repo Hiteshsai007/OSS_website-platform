@@ -1,6 +1,6 @@
 begin;
 
-select plan(34);
+select plan(35);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -69,6 +69,12 @@ values (
   '20000000-0000-0000-0000-000000000003',
   '10000000-0000-0000-0000-000000000003',
   'contributor'
+);
+
+select ok(
+  (select search_document @@ plainto_tsquery('simple', 'typescript')
+   from public.projects where slug = 'public-project'),
+  'project search vector includes technology metadata'
 );
 
 set local role authenticated;
