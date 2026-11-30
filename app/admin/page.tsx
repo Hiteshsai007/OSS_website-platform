@@ -9,6 +9,7 @@ const links = [
   ["Projects", "/admin/projects"],
   ["Project proposals", "/admin/projects/proposals"],
   ["Events", "/admin/events"],
+  ["Homepage content", "/admin/homepage"],
   ["Recruitment", "/admin/recruitment"],
   ["Community", "/admin/community"],
   ["Announcements", "/admin/announcements"],
