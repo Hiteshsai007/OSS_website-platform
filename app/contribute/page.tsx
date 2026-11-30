@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/layout/site-header";
+import { SiteFooter } from "@/components/layout/site-footer";
 import { parseContributionFilters } from "@/lib/contribution-schema";
 import { listOpenContributionIssues } from "@/lib/contributions";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -41,9 +42,9 @@ export default async function ContributePage({ searchParams }: ContributePagePro
   }
 
   return (
-    <div className="min-h-screen">
+    <div className="flex min-h-screen flex-col">
       <SiteHeader />
-      <main className="mx-auto max-w-6xl px-5 py-12 sm:px-8">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-12 sm:px-8">
         <p className="text-sm font-semibold text-[#56d364]">Open source projects</p>
         <h1 className="mt-2 text-3xl font-semibold">Find an issue to contribute to</h1>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-[var(--muted)]">
@@ -133,6 +134,7 @@ export default async function ContributePage({ searchParams }: ContributePagePro
           </>
         )}
       </main>
+      <SiteFooter />
     </div>
   );
 }
