@@ -23,7 +23,7 @@ export default function HomePage() {
               Discover club projects, contribute to open source and participate in a developer community built at Sai Vidya Institute of Technology.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <Link className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-[var(--accent)] px-5 font-semibold text-white transition-colors hover:bg-[#238636]" href="/projects">
+              <Link className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-[#1f6f3a] px-5 font-semibold text-white transition-colors hover:bg-[#238636]" href="/projects">
                 Explore projects <ArrowRight className="size-4" />
               </Link>
               <Link className="inline-flex h-11 items-center justify-center rounded-md border border-[var(--border)] px-5 font-semibold hover:bg-[var(--surface)]" href="/join">
