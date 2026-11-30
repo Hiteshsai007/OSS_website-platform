@@ -1,50 +1,30 @@
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import {
+  projectRowSchema,
+  projectStatuses,
+  type Project,
+  type ProjectStatus,
+} from "@/lib/project-schema";
 
-export const projectStatuses = [
-  "planning",
-  "active",
-  "on_hold",
-  "completed",
-  "archived",
-] as const;
+export {
+  projectRowSchema,
+  projectStatuses,
+  projectStatusLabel,
+  type Project,
+  type ProjectStatus,
+} from "@/lib/project-schema";
 
 function isProjectStatus(value: string | undefined): value is ProjectStatus {
   return value !== undefined && projectStatuses.some((status) => status === value);
 }
-
-const projectRowSchema = z.object({
-  id: z.string().uuid(),
-  slug: z.string(),
-  title: z.string(),
-  summary: z.string(),
-  description: z.string(),
-  category: z.string(),
-  technologies: z.array(z.string()),
-  status: z.enum(projectStatuses),
-  visibility: z.enum(["public", "registered", "members"]),
-  source: z.enum(["github_org", "approved_external"]),
-  repository_url: z.string().url().nullable(),
-  cover_image_url: z.string().url().nullable(),
-  docs_url: z.string().url().nullable(),
-  github_stars: z.number().int().nonnegative(),
-  github_forks: z.number().int().nonnegative(),
-  github_open_issues: z.number().int().nonnegative(),
-  github_open_pull_requests: z.number().int().nonnegative(),
-  github_contributors: z.number().int().nonnegative(),
-  last_activity_at: z.string().nullable(),
-  github_synced_at: z.string().nullable(),
-  featured: z.boolean(),
-  display_order: z.number().int(),
-  updated_at: z.string(),
-});
 
 const projectFacetSchema = z.object({
   category: z.string(),
   technologies: z.array(z.string()),
 });
 
-const projectColumns = [
+export const projectColumns = [
   "id",
   "slug",
   "title",
@@ -70,8 +50,6 @@ const projectColumns = [
   "updated_at",
 ].join(",");
 
-export type Project = z.infer<typeof projectRowSchema>;
-export type ProjectStatus = (typeof projectStatuses)[number];
 export type ProjectStatusFilter = ProjectStatus | "all" | "current";
 
 export type ProjectFilters = {
@@ -103,10 +81,6 @@ export function parseProjectFilters(
     status,
     page: Number.isSafeInteger(pageValue) && pageValue > 0 ? Math.min(pageValue, 1000) : 1,
   };
-}
-
-export function projectStatusLabel(status: ProjectStatus): string {
-  return status.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 export function projectCategoryLabel(category: string): string {
@@ -199,5 +173,17 @@ export async function getProjectBySlug(slug: string): Promise<Project | null> {
     .maybeSingle();
 
   throwQueryError("load project details", error);
+  return data ? projectRowSchema.parse(data) : null;
+}
+
+export async function getProjectById(id: string): Promise<Project | null> {
+  const supabase = await getSupabaseClient();
+  const { data, error } = await supabase
+    .from("projects")
+    .select(projectColumns)
+    .eq("id", id)
+    .maybeSingle();
+
+  throwQueryError("load managed project", error);
   return data ? projectRowSchema.parse(data) : null;
 }

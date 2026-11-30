@@ -31,18 +31,33 @@ create table public.projects (
   github_synced_at timestamptz,
   featured boolean not null default false,
   display_order integer not null default 0,
-  search_document tsvector generated always as (
-    setweight(to_tsvector('simple', coalesce(title, '')), 'A')
-    || setweight(to_tsvector('simple', coalesce(summary, '')), 'B')
-    || setweight(to_tsvector('simple', coalesce(description, '')), 'C')
-    || setweight(to_tsvector('simple', coalesce(category, '')), 'B')
-    || setweight(to_tsvector('simple', array_to_string(technologies, ' ')), 'B')
-  ) stored,
+  search_document tsvector not null default ''::tsvector,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   check (source <> 'github_org' or repository_url is not null),
   check (source <> 'github_org' or github_repository_id is not null)
 );
+
+create or replace function public.set_project_search_document()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.search_document :=
+    setweight(to_tsvector('simple'::regconfig, coalesce(new.title, '')), 'A')
+    || setweight(to_tsvector('simple'::regconfig, coalesce(new.summary, '')), 'B')
+    || setweight(to_tsvector('simple'::regconfig, coalesce(new.description, '')), 'C')
+    || setweight(to_tsvector('simple'::regconfig, coalesce(new.category, '')), 'B')
+    || setweight(to_tsvector('simple'::regconfig, array_to_string(new.technologies, ' ')), 'B');
+  return new;
+end;
+$$;
+
+create trigger projects_set_search_document
+before insert or update of title, summary, description, category, technologies
+on public.projects
+for each row execute function public.set_project_search_document();
 
 create index projects_search_document_idx on public.projects using gin (search_document);
 create index projects_technologies_idx on public.projects using gin (technologies);
