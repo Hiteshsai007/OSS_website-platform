@@ -98,6 +98,22 @@ begin
   end if;
   repository_id := (p_repository->>'id')::bigint;
 
+  if p_event_name is null or p_event_name not in ('issues', 'pull_request', 'pull_request_review') then
+    raise exception 'unsupported activity event' using errcode = '22023';
+  end if;
+
+  insert into public.github_webhook_events (
+    delivery_id, event_name, action, github_repository_id, outcome
+  ) values (
+    p_delivery_id, p_event_name, p_action, repository_id, 'processed'
+  )
+  on conflict (delivery_id) do nothing
+  returning true into inserted_delivery;
+
+  if not coalesce(inserted_delivery, false) then
+    return false;
+  end if;
+
   if p_event_name = 'issues' then
     item_data := p_issue;
     item_type_value := case
@@ -107,8 +123,6 @@ begin
   elsif p_event_name = 'pull_request' or p_event_name = 'pull_request_review' then
     item_data := p_pull_request;
     item_type_value := 'pull_request';
-  else
-    raise exception 'unsupported activity event' using errcode = '22023';
   end if;
 
   if item_data is null or jsonb_typeof(item_data) <> 'object'
@@ -151,18 +165,6 @@ begin
     review_state_value := p_review->>'state';
     reviewer_login_value := nullif(p_review#>>'{user,login}', '');
     reviewed_at_value := (p_review->>'submitted_at')::timestamptz;
-  end if;
-
-  insert into public.github_webhook_events (
-    delivery_id, event_name, action, github_repository_id, outcome
-  ) values (
-    p_delivery_id, p_event_name, p_action, repository_id, 'processed'
-  )
-  on conflict (delivery_id) do nothing
-  returning true into inserted_delivery;
-
-  if not coalesce(inserted_delivery, false) then
-    return false;
   end if;
 
   insert into public.github_work_items as current_item (
