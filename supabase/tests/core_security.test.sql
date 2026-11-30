@@ -1,6 +1,6 @@
 begin;
 
-select plan(28);
+select plan(34);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -216,6 +216,51 @@ select is(
   3::bigint,
   'project administrator can read projects at assurance level two'
 );
+
+select lives_ok(
+  $$insert into public.projects (slug, title, summary, source)
+    values ('managed-test-project', 'Managed Test Project', 'Created by a project administrator', 'approved_external')$$,
+  'project administrator can create approved external projects'
+);
+
+select lives_ok(
+  $$update public.projects set status = 'archived' where slug = 'managed-test-project'$$,
+  'project administrator can archive a project'
+);
+
+select throws_ok(
+  $$update public.projects set github_stars = 123 where slug = 'public-project'$$,
+  '42501',
+  'permission denied for table projects',
+  'project administrator cannot edit GitHub-synchronized statistics'
+);
+
+select throws_ok(
+  $$update public.projects set repository_url = 'https://github.com/example/changed'
+    where slug = 'public-project'$$,
+  '42501',
+  'GitHub-managed repository URLs can only be changed by synchronization',
+  'project administrator cannot rewrite a GitHub-managed repository URL'
+);
+
+select ok(
+  not has_table_privilege('authenticated', 'public.projects', 'DELETE'),
+  'project administrators cannot permanently delete projects'
+);
+
+reset role;
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+
+select lives_ok(
+  $$update public.projects
+    set repository_url = 'https://github.com/example/synced-project'
+    where slug = 'public-project'$$,
+  'trusted synchronization can update GitHub-managed repository URLs'
+);
+
+reset role;
+set local role authenticated;
 
 select set_config(
   'request.jwt.claims',

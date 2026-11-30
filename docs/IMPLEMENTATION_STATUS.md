@@ -26,13 +26,13 @@ Statuses reflect verified repository work only. A route shell does not mean its 
 | Membership lifecycle | In Progress | Membership, invitation, leadership and history schema is present; invitation, approval, renewal, suspension and alumni workflows remain. |
 | MFA for privileged accounts | In Progress | Administration routes require MFA for privileged accounts; TOTP enrollment/challenge UI and database AAL2 enforcement are implemented, but database tests and hosted configuration remain unverified. |
 | Audit logging and notifications | In Progress | Membership, leadership, permission and GitHub-account audit triggers and notification preferences are present; delivery and review workflows remain. |
-| Administration foundation | In Progress | Protected route shell exists; CRUD workflows are not implemented. |
+| Administration foundation | In Progress | Project catalog create/edit/archive is implemented behind the project-management permission; user, membership, event and other administration workflows remain. |
 
 ## Later phases
 
 | Phase | Status | Notes |
 |---|---|---|
-| Phase 2 — Open-source ecosystem | In Progress | Public project catalog schema, RLS, search and discovery UI are implemented; GitHub synchronization, project administration, proposals, contribution requests and task boards remain. |
+| Phase 2 — Open-source ecosystem | In Progress | Public catalog, RLS, search and role-gated project administration are implemented; GitHub synchronization, proposals, project-member management, contribution requests and task boards remain. |
 | Phase 3 — Club operations | Not Started | Events, manual attendance, certificates, recruitment, alumni, announcements and CMS. |
 | Phase 4 — Community and partnerships | Not Started | Discussions/moderation, sponsor management and advanced analytics. |
 | Phase 5 — Production hardening | Not Started | Security/RLS, accessibility, performance, monitoring, backups and recovery validation. |
