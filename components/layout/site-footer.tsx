@@ -22,6 +22,8 @@ const footerGroups = [
     links: [
       ["Community", "/community"],
       ["Sponsors", "/sponsors"],
+      ["Achievements", "/achievements"],
+      ["Leaderboard", "/leaderboard"],
       ["Contact", "/contact"],
     ],
   },
