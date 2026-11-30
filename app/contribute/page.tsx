@@ -2,6 +2,7 @@ import Link from "next/link";
 import { SiteHeader } from "@/components/layout/site-header";
 import { parseContributionFilters } from "@/lib/contribution-schema";
 import { listOpenContributionIssues } from "@/lib/contributions";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { ContributionRequestForm } from "./request-form";
 
 export const instant = false;
@@ -17,6 +18,27 @@ type ContributePageProps = {
 export default async function ContributePage({ searchParams }: ContributePageProps) {
   const filters = parseContributionFilters(await searchParams);
   const issues = await listOpenContributionIssues(filters);
+  const supabase = await createSupabaseServerClient();
+  let verifiedGithubUsername: string | null = null;
+
+  if (supabase) {
+    const { data: authData, error: authError } = await supabase.auth.getUser();
+    if (authError && authError.name !== "AuthSessionMissingError") {
+      throw authError;
+    }
+    if (authData.user) {
+      const { data: account, error: accountError } = await supabase
+        .from("github_accounts")
+        .select("username")
+        .eq("user_id", authData.user.id)
+        .is("disconnected_at", null)
+        .maybeSingle();
+      if (accountError) {
+        throw new Error(`Unable to load the linked GitHub account: ${accountError.message}`);
+      }
+      verifiedGithubUsername = account?.username ?? null;
+    }
+  }
 
   return (
     <div className="min-h-screen">
@@ -104,7 +126,7 @@ export default async function ContributePage({ searchParams }: ContributePagePro
                   {issue.project_technologies.length > 0 && (
                     <p className="mt-3 text-xs text-[var(--muted)]">Technologies: {issue.project_technologies.join(", ")}</p>
                   )}
-                  <ContributionRequestForm issue={issue} />
+                  <ContributionRequestForm issue={issue} verifiedGithubUsername={verifiedGithubUsername} />
                 </li>
               ))}
             </ul>

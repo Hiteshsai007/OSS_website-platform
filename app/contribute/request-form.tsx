@@ -7,7 +7,13 @@ import {
 } from "@/app/contributions/actions";
 import type { ContributionIssue } from "@/lib/contribution-schema";
 
-export function ContributionRequestForm({ issue }: { issue: ContributionIssue }) {
+export function ContributionRequestForm({
+  issue,
+  verifiedGithubUsername,
+}: {
+  issue: ContributionIssue;
+  verifiedGithubUsername: string | null;
+}) {
   const [state, action, pending] = useActionState<ContributionActionState, FormData>(
     submitContributionRequestAction,
     {},
@@ -26,12 +32,18 @@ export function ContributionRequestForm({ issue }: { issue: ContributionIssue })
           <input
             autoComplete="username"
             className="rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 font-normal"
+            defaultValue={verifiedGithubUsername ?? ""}
             maxLength={39}
             name="github_username"
             pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*"
+            readOnly={Boolean(verifiedGithubUsername)}
             required
           />
-          <span className="text-xs font-normal text-[var(--muted)]">This is self-reported until GitHub account linking is available.</span>
+          <span className="text-xs font-normal text-[var(--muted)]">
+            {verifiedGithubUsername
+              ? "This username comes from your verified GitHub account; the request will retain that account’s stable ID."
+              : <>Self-reported until you connect GitHub in your <a className="text-[#56d364] hover:underline" href="/dashboard/profile">profile</a>.</>}
+          </span>
         </label>
         <label className="grid gap-1.5 text-sm font-medium">
           Why are you interested? (optional)
