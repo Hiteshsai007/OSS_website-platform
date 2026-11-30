@@ -74,13 +74,16 @@ export async function cancelEventRegistrationAction(
   }
 
   const supabase = await requireVerifiedUser();
-  const { error } = await supabase.rpc("cancel_event_registration", {
+  const { data, error } = await supabase.rpc("cancel_event_registration", {
     target_event_id: eventId,
   });
   if (error) {
     const expectedError = registrationErrorMessage(error);
     if (expectedError) return { error: expectedError };
     throw new Error(`Unable to cancel event registration: ${error.message}`);
+  }
+  if (data !== true) {
+    throw new Error("Event registration cancellation did not complete.");
   }
 
   revalidatePath("/events");
