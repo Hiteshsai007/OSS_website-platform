@@ -1,314 +1,44 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import {
-  Activity,
-  ArrowRight,
-  ArrowUpRight,
-  BookOpen,
-  Code2,
-  GitBranch,
-  GitPullRequest,
-  Star,
-  Users,
-} from "lucide-react";
-import { SiteFooter } from "@/components/layout/site-footer";
-import { SiteHeader } from "@/components/layout/site-header";
-import { formatEventDate } from "@/lib/event-schema";
-import { listPublicGithubActivity } from "@/lib/github-activity";
+import { HomepageView } from "@/components/homepage/homepage-view";
 import { listPublishedEvents } from "@/lib/events";
-import { listFeaturedProjects, projectCategoryLabel, projectStatusLabel } from "@/lib/projects";
+import { listPublicGithubActivity } from "@/lib/github-activity";
+import {
+  homepageContentSchema,
+  parsedDefaultHomepageContent,
+} from "@/lib/homepage-content-schema";
+import { listFeaturedProjects } from "@/lib/projects";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "Open Source Software Club",
   description: "Build software, contribute to open source and grow with the OSS Club at Sai Vidya Institute of Technology.",
 };
 
-const pathways = [
-  {
-    number: "01",
-    icon: Code2,
-    title: "Explore projects",
-    text: "See what the community is building and find a project that matches your curiosity.",
-    href: "/projects",
-    link: "Browse the project directory",
-  },
-  {
-    number: "02",
-    icon: GitPullRequest,
-    title: "Make a contribution",
-    text: "Start with an open issue, learn the contribution workflow and build alongside others.",
-    href: "/contribute",
-    link: "Find an issue to work on",
-  },
-  {
-    number: "03",
-    icon: Users,
-    title: "Meet the community",
-    text: "Connect with students and contributors who learn by making things together.",
-    href: "/community",
-    link: "Discover the community",
-  },
-];
-
 export const instant = false;
 
 export default async function HomePage() {
-  const [featuredProjects, githubActivity, upcomingEvents] = await Promise.all([
+  const [featuredProjects, githubActivity, upcomingEvents, supabase] = await Promise.all([
     listFeaturedProjects(),
     listPublicGithubActivity(),
     listPublishedEvents(),
+    createSupabaseServerClient(),
   ]);
+  if (!supabase) {
+    throw new Error("Homepage content requires NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.");
+  }
+
+  const { data, error } = await supabase.rpc("get_public_homepage_content");
+  if (error) {
+    throw new Error(`Unable to load public homepage content: ${error.message}`);
+  }
+  const content = data === null ? parsedDefaultHomepageContent : homepageContentSchema.parse(data);
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <SiteHeader />
-      <main className="flex-1">
-        <section className="relative overflow-hidden border-b border-[var(--border)]">
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_75%_35%,rgba(45,164,78,0.12),transparent_44%)]" />
-          <div className="relative mx-auto grid max-w-6xl gap-12 px-5 py-16 sm:px-8 sm:py-24 lg:grid-cols-[1.15fr_0.85fr] lg:items-center">
-            <div>
-              <p className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 font-mono text-xs text-[#56d364]">
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-[#56d364]" />
-                Sai Vidya Institute of Technology · Bengaluru
-              </p>
-              <h1 className="mt-6 max-w-3xl text-4xl font-semibold leading-tight tracking-tight sm:text-6xl">
-                Build in the open.
-                <span className="block text-[#56d364]">Grow together.</span>
-              </h1>
-              <p className="mt-6 max-w-xl text-base leading-7 text-[var(--muted)] sm:text-lg sm:leading-8">
-                We bring students and developers together to explore open source, build practical software and learn by contributing.
-              </p>
-              <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-                <Link
-                  className="inline-flex h-12 items-center justify-center gap-2 rounded-md bg-[#1f6f3a] px-5 font-semibold text-white transition-colors hover:bg-[#238636]"
-                  href="/projects"
-                >
-                  Explore projects <ArrowRight aria-hidden="true" className="size-4" />
-                </Link>
-                <Link
-                  className="inline-flex h-12 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface)] px-5 font-semibold transition-colors hover:border-[#56d364]/60"
-                  href="/join"
-                >
-                  Find your place
-                </Link>
-              </div>
-            </div>
-
-            <aside aria-label="How open-source contributions work" className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl shadow-black/10 sm:p-6">
-              <div className="flex items-center justify-between border-b border-[var(--border)] pb-4">
-                <div className="flex items-center gap-2">
-                  <GitBranch aria-hidden="true" className="size-4 text-[#56d364]" />
-                  <p className="font-mono text-sm">Your first contribution</p>
-                </div>
-                <span className="rounded-full border border-[var(--border)] px-2 py-1 font-mono text-[10px] text-[var(--muted)]">OPEN SOURCE</span>
-              </div>
-              <ol className="mt-5 space-y-5">
-                <li className="flex gap-4">
-                  <span className="grid size-7 shrink-0 place-items-center rounded-full border border-[#56d364]/40 font-mono text-xs text-[#56d364]">1</span>
-                  <div>
-                    <h2 className="text-sm font-semibold">Find something interesting</h2>
-                    <p className="mt-1 text-sm leading-6 text-[var(--muted)]">Browse club projects and choose a problem you want to understand.</p>
-                  </div>
-                </li>
-                <li className="flex gap-4">
-                  <span className="grid size-7 shrink-0 place-items-center rounded-full border border-[var(--border)] font-mono text-xs text-[var(--muted)]">2</span>
-                  <div>
-                    <h2 className="text-sm font-semibold">Start with an issue</h2>
-                    <p className="mt-1 text-sm leading-6 text-[var(--muted)]">Read the project guidance and ask questions before you begin.</p>
-                  </div>
-                </li>
-                <li className="flex gap-4">
-                  <span className="grid size-7 shrink-0 place-items-center rounded-full border border-[var(--border)] font-mono text-xs text-[var(--muted)]">3</span>
-                  <div>
-                    <h2 className="text-sm font-semibold">Build, share and learn</h2>
-                    <p className="mt-1 text-sm leading-6 text-[var(--muted)]">Work in the open, get feedback and make the project better.</p>
-                  </div>
-                </li>
-              </ol>
-              <Link className="mt-6 inline-flex items-center gap-2 border-t border-[var(--border)] pt-4 text-sm font-semibold text-[#56d364] hover:underline" href="/contribute">
-                See the contribution guide <ArrowUpRight aria-hidden="true" className="size-4" />
-              </Link>
-            </aside>
-          </div>
-        </section>
-
-        <section aria-labelledby="featured-projects-heading" className="mx-auto max-w-6xl px-5 py-14 sm:px-8 sm:py-16">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">Built in the open</p>
-              <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl" id="featured-projects-heading">Featured projects</h2>
-            </div>
-            <Link className="inline-flex items-center gap-2 text-sm font-semibold text-[#56d364] hover:underline" href="/projects">
-              Browse all projects <ArrowRight aria-hidden="true" className="size-4" />
-            </Link>
-          </div>
-          {featuredProjects.length > 0 ? (
-            <div className="mt-6 grid gap-4 md:grid-cols-3">
-              {featuredProjects.map((project) => (
-                <article className="flex h-full flex-col rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-colors hover:border-[#56d364]/50" key={project.id}>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="rounded-full border border-[var(--border)] px-2.5 py-1 font-mono text-xs text-[var(--muted)]">{projectCategoryLabel(project.category)}</span>
-                    <Star aria-label="Featured project" className="size-4 text-[#56d364]" />
-                  </div>
-                  <h3 className="mt-4 text-lg font-semibold">
-                    <Link className="hover:text-[#56d364]" href={`/projects/${project.slug}`}>{project.title}</Link>
-                  </h3>
-                  <p className="mt-2 flex-1 text-sm leading-6 text-[var(--muted)]">{project.summary}</p>
-                  <p className="mt-4 text-xs text-[var(--muted)]">{projectStatusLabel(project.status)}</p>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <p className="mt-5 rounded-xl border border-dashed border-[var(--border)] px-5 py-6 text-sm text-[var(--muted)]">
-              Featured projects will appear here after they are approved and published.
-            </p>
-          )}
-        </section>
-
-        <section className="border-y border-[var(--border)] bg-[var(--surface)]">
-          <div className="mx-auto grid max-w-6xl gap-10 px-5 py-14 sm:px-8 md:grid-cols-[1fr_1.2fr] md:py-16">
-            <div>
-              <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">From GitHub</p>
-              <h2 className="mt-3 text-2xl font-semibold tracking-tight" id="github-activity-heading">Recent open-source activity</h2>
-              <p className="mt-3 text-sm leading-6 text-[var(--muted)]">
-                Public issues and pull requests from repositories connected to published projects.
-              </p>
-              <Link className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#56d364] hover:underline" href="/projects">
-                Explore repositories <ArrowRight aria-hidden="true" className="size-4" />
-              </Link>
-            </div>
-            {githubActivity.length > 0 ? (
-              <ul aria-labelledby="github-activity-heading" className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
-                {githubActivity.map((item) => (
-                  <li className="flex items-start gap-3 p-4" key={item.github_item_id}>
-                    <GitPullRequest aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[#56d364]" />
-                    <div className="min-w-0 flex-1">
-                      <a className="font-medium hover:text-[#56d364] hover:underline" href={item.html_url} rel="noopener noreferrer" target="_blank">
-                        {item.title}
-                      </a>
-                      <p className="mt-1 text-xs text-[var(--muted)]">
-                        {item.item_type === "pull_request"
-                          ? item.is_merged ? "Merged pull request" : `${item.state} pull request`
-                          : `${item.state} issue`}
-                        {item.author_login ? ` · @${item.author_login}` : ""}
-                        {" · "}
-                        <time dateTime={item.updated_at}>
-                          {new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(new Date(item.updated_at))}
-                        </time>
-                      </p>
-                    </div>
-                    <ArrowUpRight aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--muted)]" />
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="rounded-xl border border-dashed border-[var(--border)] px-5 py-6 text-sm text-[var(--muted)]">
-                Recent GitHub activity will appear when public project repositories are connected and synchronized.
-              </p>
-            )}
-          </div>
-        </section>
-
-        <section aria-labelledby="upcoming-events-heading" className="mx-auto max-w-6xl px-5 py-14 sm:px-8 sm:py-16">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">Meet and learn</p>
-              <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl" id="upcoming-events-heading">Upcoming events</h2>
-            </div>
-            <Link className="inline-flex items-center gap-2 text-sm font-semibold text-[#56d364] hover:underline" href="/events">
-              View all events <ArrowRight aria-hidden="true" className="size-4" />
-            </Link>
-          </div>
-          {upcomingEvents.length > 0 ? (
-            <div className="mt-6 grid gap-4 md:grid-cols-3">
-              {upcomingEvents.slice(0, 3).map((event) => (
-                <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5" key={event.id}>
-                  <p className="font-mono text-xs text-[#56d364]">{formatEventDate(event.starts_at)}</p>
-                  <h3 className="mt-3 text-lg font-semibold">
-                    <Link className="hover:text-[#56d364]" href={`/events/${event.slug}`}>{event.title}</Link>
-                  </h3>
-                  <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{event.summary}</p>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <p className="mt-5 rounded-xl border border-dashed border-[var(--border)] px-5 py-6 text-sm text-[var(--muted)]">
-              Confirmed events will appear here when registration is published.
-            </p>
-          )}
-        </section>
-
-        <section aria-labelledby="pathways-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
-          <div className="max-w-2xl">
-            <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">Start here</p>
-            <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl" id="pathways-heading">
-              Find a way to take part
-            </h2>
-            <p className="mt-3 leading-7 text-[var(--muted)]">
-              Whether you are writing your first line of code or bringing experience to a team, there is more than one way to get involved.
-            </p>
-          </div>
-          <div className="mt-8 grid gap-4 md:grid-cols-3">
-            {pathways.map(({ number, icon: Icon, title, text, href, link }) => (
-              <article className="group flex h-full flex-col rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 transition-colors hover:border-[#56d364]/50" key={number}>
-                <div className="flex items-center justify-between">
-                  <Icon aria-hidden="true" className="size-5 text-[#56d364]" />
-                  <span className="font-mono text-xs text-[var(--muted)]">{number}</span>
-                </div>
-                <h3 className="mt-6 text-lg font-semibold">{title}</h3>
-                <p className="mt-2 flex-1 text-sm leading-6 text-[var(--muted)]">{text}</p>
-                <Link className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-[#56d364] group-hover:underline" href={href}>
-                  {link} <ArrowRight aria-hidden="true" className="size-4" />
-                </Link>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <section className="border-y border-[var(--border)] bg-[var(--surface)]">
-          <div className="mx-auto grid max-w-6xl gap-8 px-5 py-12 sm:px-8 md:grid-cols-[1fr_auto] md:items-center">
-            <div>
-              <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">Beyond the code</p>
-              <h2 className="mt-3 text-2xl font-semibold tracking-tight">A community built by showing up</h2>
-              <p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--muted)]">
-                Workshops, project collaboration and shared learning are part of the journey. Find out about the club, its achievements and ways to get involved.
-              </p>
-            </div>
-            <div className="flex flex-col gap-3 sm:flex-row md:flex-col">
-              <Link className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[var(--border)] px-4 text-sm font-semibold hover:border-[#56d364]/50" href="/about">
-                <BookOpen aria-hidden="true" className="size-4" /> About the club
-              </Link>
-              <Link className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[var(--border)] px-4 text-sm font-semibold hover:border-[#56d364]/50" href="/achievements">
-                <Activity aria-hidden="true" className="size-4" /> Club achievements
-              </Link>
-              <Link className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[var(--border)] px-4 text-sm font-semibold hover:border-[#56d364]/50" href="/team">
-                <Users aria-hidden="true" className="size-4" /> Meet the team
-              </Link>
-            </div>
-          </div>
-        </section>
-
-        <section className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
-          <div className="flex flex-col gap-6 rounded-xl border border-[#56d364]/30 bg-[linear-gradient(120deg,rgba(45,164,78,0.12),var(--surface)_65%)] p-7 sm:p-10 md:flex-row md:items-center md:justify-between">
-            <div className="max-w-2xl">
-              <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">Make something that matters</p>
-              <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">Your next idea can start here.</h2>
-              <p className="mt-3 text-sm leading-6 text-[var(--muted)]">
-                Create an account to take part in the platform, or explore projects first and see what sparks your interest.
-              </p>
-            </div>
-            <div className="flex shrink-0 flex-col gap-3 sm:flex-row">
-              <Link className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-[#1f6f3a] px-4 text-sm font-semibold text-white hover:bg-[#238636]" href="/register">
-                Create an account <ArrowRight aria-hidden="true" className="size-4" />
-              </Link>
-              <Link className="inline-flex h-11 items-center justify-center rounded-md border border-[var(--border)] px-4 text-sm font-semibold hover:bg-[var(--surface)]" href="/join">
-                How membership works
-              </Link>
-            </div>
-          </div>
-        </section>
-      </main>
-      <SiteFooter />
-    </div>
+    <HomepageView
+      content={content}
+      featuredProjects={featuredProjects}
+      githubActivity={githubActivity}
+      upcomingEvents={upcomingEvents}
+    />
   );
 }

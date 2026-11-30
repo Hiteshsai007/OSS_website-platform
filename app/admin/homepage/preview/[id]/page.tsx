@@ -1,0 +1,49 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { z } from "zod";
+import { HomepageView } from "@/components/homepage/homepage-view";
+import { requireHomepageManager } from "@/lib/auth/require-homepage-manager";
+import { listPublishedEvents } from "@/lib/events";
+import { listPublicGithubActivity } from "@/lib/github-activity";
+import { homepageContentSchema } from "@/lib/homepage-content-schema";
+import { listFeaturedProjects } from "@/lib/projects";
+
+export const metadata: Metadata = {
+  title: "Homepage preview",
+  robots: { index: false, follow: false },
+};
+
+export const instant = false;
+
+export default async function HomepagePreviewPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  if (!z.string().uuid().safeParse(id).success) {
+    notFound();
+  }
+
+  const supabase = await requireHomepageManager();
+  const [{ data, error }, featuredProjects, githubActivity, upcomingEvents] = await Promise.all([
+    supabase.rpc("get_homepage_content_version", { target_id: id }),
+    listFeaturedProjects(),
+    listPublicGithubActivity(),
+    listPublishedEvents(),
+  ]);
+  if (error) {
+    if (error.code === "22023") notFound();
+    throw new Error(`Unable to load homepage preview: ${error.message}`);
+  }
+
+  return (
+    <HomepageView
+      content={homepageContentSchema.parse(data)}
+      featuredProjects={featuredProjects}
+      githubActivity={githubActivity}
+      preview
+      upcomingEvents={upcomingEvents}
+    />
+  );
+}
