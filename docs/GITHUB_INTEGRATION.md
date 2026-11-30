@@ -24,6 +24,16 @@ Repository metadata synchronization uses signed, idempotent webhooks as the prim
 
 Verify `X-Hub-Signature-256` against the raw request body using constant-time comparison. Reject invalid signatures and ensure duplicate deliveries are no-ops.
 
+The initial repository-sync slice is implemented at `POST /api/webhooks/github`:
+
+- It verifies the signature before parsing or persisting the payload.
+- Repository lifecycle events update the metadata mirror and linked project stars, forks, repository URL, and activity timestamp.
+- Delivery IDs are unique; unsupported event categories are recorded as ignored until their processors are implemented.
+- Raw webhook bodies are not stored. Repository metadata is visible only when linked to a project the caller can read.
+- Configure `GITHUB_APP_WEBHOOK_SECRET`, `NEXT_PUBLIC_SUPABASE_URL`, and the server-only `SUPABASE_SECRET_KEY` to enable the receiver.
+
+Issue and pull-request lifecycle processing, contributor and language collection, failed-delivery retry, and scheduled reconciliation remain outstanding. The GitHub App credentials and installation must be configured by the organization before production use.
+
 ## Safety constraints
 
 The site must never perform GitHub write operations, including from administrative workflows. Assignment requests are recorded on the platform; maintainers assign issues manually in GitHub. No automated label synchronization or issue creation is permitted.
