@@ -105,11 +105,38 @@ export async function POST(request: NextRequest) {
 
   if (error) {
     console.error("Unable to persist GitHub webhook delivery:", error.message);
+    const failureCode = /^[A-Za-z0-9_-]{1,64}$/.test(error.code ?? "")
+      ? error.code
+      : "rpc_error";
+    const { error: failureLogError } = await supabase.rpc("record_github_webhook_failure", {
+      p_delivery_id: deliveryId,
+      p_event_name: eventName,
+      p_failure_code: failureCode,
+    });
+    if (failureLogError) {
+      console.error("Unable to record GitHub webhook failure:", failureLogError.message);
+    }
     return NextResponse.json({ error: "Unable to persist webhook delivery." }, { status: 503 });
   }
   if (typeof data !== "boolean") {
     console.error("GitHub webhook RPC returned an unexpected result.");
+    const { error: failureLogError } = await supabase.rpc("record_github_webhook_failure", {
+      p_delivery_id: deliveryId,
+      p_event_name: eventName,
+      p_failure_code: "unexpected_result",
+    });
+    if (failureLogError) {
+      console.error("Unable to record GitHub webhook failure:", failureLogError.message);
+    }
     return NextResponse.json({ error: "Unable to confirm webhook delivery." }, { status: 500 });
+  }
+
+  const { error: clearFailureError } = await supabase.rpc("clear_github_webhook_failure", {
+    p_delivery_id: deliveryId,
+  });
+  if (clearFailureError) {
+    console.error("Unable to clear GitHub webhook failure:", clearFailureError.message);
+    return NextResponse.json({ error: "Unable to finalize webhook delivery." }, { status: 503 });
   }
 
   return NextResponse.json({ received: true, duplicate: !data }, { status: 202 });
