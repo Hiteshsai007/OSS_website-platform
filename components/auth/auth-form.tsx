@@ -7,7 +7,7 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type AuthMode = "login" | "register";
 
-export function AuthForm({ mode }: { mode: AuthMode }) {
+export function AuthForm({ mode, redirectTo = "/dashboard" }: { mode: AuthMode; redirectTo?: string }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -28,14 +28,16 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
         const { error: signUpError } = await supabase.auth.signUp({
           email,
           password,
-          options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+          options: {
+            emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(redirectTo)}`,
+          },
         });
         if (signUpError) throw signUpError;
         setMessage("Check your email to verify the account before signing in.");
       } else {
         const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
         if (signInError) throw signInError;
-        router.push("/dashboard");
+        router.push(redirectTo);
         router.refresh();
       }
     } catch (caught) {
@@ -56,7 +58,9 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
     }
     const { error: oauthError } = await supabase.auth.signInWithOAuth({
       provider,
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(redirectTo)}`,
+      },
     });
     if (oauthError) setMessage(oauthError.message);
     setBusy(false);
@@ -73,7 +77,9 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
       const { error: resendError } = await supabase.auth.resend({
         type: "signup",
         email,
-        options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+        options: {
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(redirectTo)}`,
+        },
       });
       if (resendError) throw resendError;
       setMessage("If this account needs verification, a confirmation email has been sent.");
@@ -125,7 +131,10 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
 
       <p className="text-center text-sm text-[var(--muted)]">
         {mode === "login" ? "New to the club?" : "Already have an account?"}{" "}
-        <Link className="font-semibold text-[#56d364]" href={mode === "login" ? "/register" : "/login"}>
+        <Link
+          className="font-semibold text-[#56d364]"
+          href={`${mode === "login" ? "/register" : "/login"}${redirectTo === "/dashboard" ? "" : `?returnTo=${encodeURIComponent(redirectTo)}`}`}
+        >
           {mode === "login" ? "Create an account" : "Sign in"}
         </Link>
       </p>

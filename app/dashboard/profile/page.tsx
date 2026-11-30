@@ -1,6 +1,8 @@
 import { PageShell } from "@/components/layout/page-shell";
 import { GitHubAccountSettings } from "@/components/profile/github-account-settings";
+import { ProfileEditor } from "@/components/profile/profile-editor";
 import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
+import { profileRowSchema } from "@/lib/profile-schema";
 
 type ProfilePageProps = {
   searchParams: Promise<{ github_link?: string | string[] }>;
@@ -8,26 +10,49 @@ type ProfilePageProps = {
 
 export default async function ProfilePage({ searchParams }: ProfilePageProps) {
   const supabase = await requireVerifiedUser();
-  const { data: account, error } = await supabase
-    .from("github_accounts")
-    .select("username, profile_url, verified_at")
-    .is("disconnected_at", null)
-    .maybeSingle();
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) {
+    throw userError;
+  }
+  if (!userData.user) {
+    throw new Error("The authenticated user could not be loaded.");
+  }
 
-  if (error) {
-    throw new Error(`Unable to load the linked GitHub account: ${error.message}`);
+  const [profileResult, accountResult] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("display_name, bio, linkedin_url, portfolio_url, profile_visibility, leaderboard_visible, skills")
+      .eq("id", userData.user.id)
+      .maybeSingle(),
+    supabase
+      .from("github_accounts")
+      .select("username, profile_url, verified_at")
+      .is("disconnected_at", null)
+      .maybeSingle(),
+  ]);
+
+  if (profileResult.error) {
+    throw new Error(`Unable to load your profile: ${profileResult.error.message}`);
+  }
+  if (!profileResult.data) {
+    throw new Error("Your profile could not be found.");
+  }
+  if (accountResult.error) {
+    throw new Error(`Unable to load the linked GitHub account: ${accountResult.error.message}`);
   }
 
   const params = await searchParams;
   const linkResult = Array.isArray(params.github_link) ? params.github_link[0] : params.github_link;
+  const profile = profileRowSchema.parse(profileResult.data);
 
   return (
     <PageShell title="Profile" description="Manage the information visible across the OSS Club platform.">
+      <ProfileEditor profile={profile} />
       <GitHubAccountSettings
-        account={account ? {
-          username: account.username,
-          profileUrl: account.profile_url,
-          verifiedAt: account.verified_at,
+        account={accountResult.data ? {
+          username: accountResult.data.username,
+          profileUrl: accountResult.data.profile_url,
+          verifiedAt: accountResult.data.verified_at,
         } : null}
         linkResult={linkResult === "connected" || linkResult === "error" ? linkResult : null}
       />

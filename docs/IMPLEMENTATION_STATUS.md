@@ -8,7 +8,7 @@ Statuses reflect verified repository work only. A route shell does not mean its 
 |---|---|---|
 | Repository audit and architecture baseline | Tested | Existing repository governance/docs reviewed; Next.js App Router scaffold established. |
 | Development/staging/production configuration | Blocked | Only local Supabase public configuration is available; club-owned environments and secrets remain to be configured. |
-| Environment template and validation | In Progress | `.env.example` includes Supabase, GitHub App installation/webhook, and cron-secret settings; hosted values remain to be configured. |
+| Environment template and validation | In Progress | `.env.example` includes Supabase, GitHub App installation/webhook, cron-secret, and membership invitation email settings; hosted values remain to be configured. |
 | Supabase migrations and RLS foundation | In Progress | Identity, membership, project catalog and project-management migrations pass GitHub Actions pgTAP checks; additional domain schemas and hosted configuration remain. |
 | Design system | In Progress | Dark-first tokens and responsive navigation exist; theme toggle, full component system and WCAG validation remain. |
 | Lint, type-check, tests and CI | Tested | `pnpm lint`, `pnpm type-check`, `pnpm test` and `pnpm build` pass; repository shell gate could not run because WSL failed to mount. |
@@ -21,12 +21,12 @@ Statuses reflect verified repository work only. A route shell does not mean its 
 | Public website routes | In Progress | The homepage and public About, Join, Events, Team, Sponsors, Contact, Community, Achievements and Leaderboard pages now have responsive branded content and shared navigation/footer; projects and contribution discovery are data-backed. Unpublished event, roster, sponsor and contact records are not fabricated. Event registration, CMS publishing and verified public organization details remain. |
 | Email/password authentication | In Progress | Sign-up/sign-in, confirmation resend, password recovery/update and server-side verified-email guards are implemented; hosted email delivery and auth settings remain unverified. |
 | Google and GitHub OAuth | In Progress | OAuth sign-in remains dependent on hosted provider configuration; GitHub account linking, verified identity sync, disconnect/reconnect, conflict prevention and contribution-request attribution are implemented locally. |
-| User profiles and student verification | In Progress | Basic profile table exists; profile workflows and confirmed SVIT domain are missing. |
+| User profiles and student verification | In Progress | Self-service editing for name, bio, skills, HTTPS links, visibility and leaderboard opt-out is implemented with verified-user checks and database RLS. Student verification awaits confirmation of the official SVIT email domain; profile pictures remain. |
 | Backend-enforced RBAC | In Progress | Database permission checks require AAL2, support individual grant/deny overrides and protect profile/membership reads; core RLS tests pass in CI, while role-management workflows remain. |
-| Membership lifecycle | In Progress | Membership, invitation, leadership and history schema is present; invitation, approval, renewal, suspension and alumni workflows remain. |
+| Membership lifecycle | In Progress | Invitation creation/delivery, verified-email acceptance, administrator approval/decline, explicit membership expiry, status history and in-app notices are implemented and covered by pgTAP. Configurable grace periods, renewal, suspension, revocation, alumni and expiry reminders remain. |
 | MFA for privileged accounts | In Progress | Administration routes require MFA for privileged accounts; TOTP enrollment/challenge UI and database AAL2 enforcement are implemented and covered by CI; hosted configuration remains unverified. |
-| Audit logging and notifications | In Progress | Membership, leadership, permission and GitHub-account audit triggers are present; GitHub account replacement writes a notification record. The notification center and other delivery/review workflows remain. |
-| Administration foundation | In Progress | Project catalog create/edit/archive and project proposal review are gated by the project-management permission; user, membership, event and other administration workflows remain. |
+| Audit logging and notifications | In Progress | Membership, invitation, leadership, permission and GitHub-account audit records are present; membership acceptance and review write in-app notices, and invitation email delivery uses Resend. The notification center and other delivery workflows remain. |
+| Administration foundation | In Progress | Project catalog create/edit/archive and project proposal review are gated by the project-management permission; membership invitation and request review are implemented. User, event and other administration workflows remain. |
 
 ## Later phases
 
