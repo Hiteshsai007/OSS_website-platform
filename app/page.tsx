@@ -1,17 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
+  Activity,
   ArrowRight,
   ArrowUpRight,
   BookOpen,
-  CalendarDays,
   Code2,
   GitBranch,
   GitPullRequest,
+  Star,
   Users,
 } from "lucide-react";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
+import { formatEventDate } from "@/lib/event-schema";
+import { listPublicGithubActivity } from "@/lib/github-activity";
+import { listPublishedEvents } from "@/lib/events";
+import { listFeaturedProjects, projectCategoryLabel, projectStatusLabel } from "@/lib/projects";
 
 export const metadata: Metadata = {
   title: "Open Source Software Club",
@@ -45,7 +50,15 @@ const pathways = [
   },
 ];
 
-export default function HomePage() {
+export const instant = false;
+
+export default async function HomePage() {
+  const [featuredProjects, githubActivity, upcomingEvents] = await Promise.all([
+    listFeaturedProjects(),
+    listPublicGithubActivity(),
+    listPublishedEvents(),
+  ]);
+
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader />
@@ -119,6 +132,112 @@ export default function HomePage() {
           </div>
         </section>
 
+        <section aria-labelledby="featured-projects-heading" className="mx-auto max-w-6xl px-5 py-14 sm:px-8 sm:py-16">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">Built in the open</p>
+              <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl" id="featured-projects-heading">Featured projects</h2>
+            </div>
+            <Link className="inline-flex items-center gap-2 text-sm font-semibold text-[#56d364] hover:underline" href="/projects">
+              Browse all projects <ArrowRight aria-hidden="true" className="size-4" />
+            </Link>
+          </div>
+          {featuredProjects.length > 0 ? (
+            <div className="mt-6 grid gap-4 md:grid-cols-3">
+              {featuredProjects.map((project) => (
+                <article className="flex h-full flex-col rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-colors hover:border-[#56d364]/50" key={project.id}>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="rounded-full border border-[var(--border)] px-2.5 py-1 font-mono text-xs text-[var(--muted)]">{projectCategoryLabel(project.category)}</span>
+                    <Star aria-label="Featured project" className="size-4 text-[#56d364]" />
+                  </div>
+                  <h3 className="mt-4 text-lg font-semibold">
+                    <Link className="hover:text-[#56d364]" href={`/projects/${project.slug}`}>{project.title}</Link>
+                  </h3>
+                  <p className="mt-2 flex-1 text-sm leading-6 text-[var(--muted)]">{project.summary}</p>
+                  <p className="mt-4 text-xs text-[var(--muted)]">{projectStatusLabel(project.status)}</p>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-5 rounded-xl border border-dashed border-[var(--border)] px-5 py-6 text-sm text-[var(--muted)]">
+              Featured projects will appear here after they are approved and published.
+            </p>
+          )}
+        </section>
+
+        <section className="border-y border-[var(--border)] bg-[var(--surface)]">
+          <div className="mx-auto grid max-w-6xl gap-10 px-5 py-14 sm:px-8 md:grid-cols-[1fr_1.2fr] md:py-16">
+            <div>
+              <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">From GitHub</p>
+              <h2 className="mt-3 text-2xl font-semibold tracking-tight" id="github-activity-heading">Recent open-source activity</h2>
+              <p className="mt-3 text-sm leading-6 text-[var(--muted)]">
+                Public issues and pull requests from repositories connected to published projects.
+              </p>
+              <Link className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#56d364] hover:underline" href="/projects">
+                Explore repositories <ArrowRight aria-hidden="true" className="size-4" />
+              </Link>
+            </div>
+            {githubActivity.length > 0 ? (
+              <ul aria-labelledby="github-activity-heading" className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
+                {githubActivity.map((item) => (
+                  <li className="flex items-start gap-3 p-4" key={item.github_item_id}>
+                    <GitPullRequest aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[#56d364]" />
+                    <div className="min-w-0 flex-1">
+                      <a className="font-medium hover:text-[#56d364] hover:underline" href={item.html_url} rel="noopener noreferrer" target="_blank">
+                        {item.title}
+                      </a>
+                      <p className="mt-1 text-xs text-[var(--muted)]">
+                        {item.item_type === "pull_request"
+                          ? item.is_merged ? "Merged pull request" : `${item.state} pull request`
+                          : `${item.state} issue`}
+                        {item.author_login ? ` · @${item.author_login}` : ""}
+                        {" · "}
+                        <time dateTime={item.updated_at}>
+                          {new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(new Date(item.updated_at))}
+                        </time>
+                      </p>
+                    </div>
+                    <ArrowUpRight aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--muted)]" />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="rounded-xl border border-dashed border-[var(--border)] px-5 py-6 text-sm text-[var(--muted)]">
+                Recent GitHub activity will appear when public project repositories are connected and synchronized.
+              </p>
+            )}
+          </div>
+        </section>
+
+        <section aria-labelledby="upcoming-events-heading" className="mx-auto max-w-6xl px-5 py-14 sm:px-8 sm:py-16">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">Meet and learn</p>
+              <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl" id="upcoming-events-heading">Upcoming events</h2>
+            </div>
+            <Link className="inline-flex items-center gap-2 text-sm font-semibold text-[#56d364] hover:underline" href="/events">
+              View all events <ArrowRight aria-hidden="true" className="size-4" />
+            </Link>
+          </div>
+          {upcomingEvents.length > 0 ? (
+            <div className="mt-6 grid gap-4 md:grid-cols-3">
+              {upcomingEvents.slice(0, 3).map((event) => (
+                <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5" key={event.id}>
+                  <p className="font-mono text-xs text-[#56d364]">{formatEventDate(event.starts_at)}</p>
+                  <h3 className="mt-3 text-lg font-semibold">
+                    <Link className="hover:text-[#56d364]" href={`/events/${event.slug}`}>{event.title}</Link>
+                  </h3>
+                  <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{event.summary}</p>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-5 rounded-xl border border-dashed border-[var(--border)] px-5 py-6 text-sm text-[var(--muted)]">
+              Confirmed events will appear here when registration is published.
+            </p>
+          )}
+        </section>
+
         <section aria-labelledby="pathways-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
           <div className="max-w-2xl">
             <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">Start here</p>
@@ -152,15 +271,18 @@ export default function HomePage() {
               <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">Beyond the code</p>
               <h2 className="mt-3 text-2xl font-semibold tracking-tight">A community built by showing up</h2>
               <p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--muted)]">
-                Workshops, project collaboration and shared learning are part of the journey. Check the events page for updates as activities are published.
+                Workshops, project collaboration and shared learning are part of the journey. Find out about the club, its achievements and ways to get involved.
               </p>
             </div>
             <div className="flex flex-col gap-3 sm:flex-row md:flex-col">
-              <Link className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[var(--border)] px-4 text-sm font-semibold hover:border-[#56d364]/50" href="/events">
-                <CalendarDays aria-hidden="true" className="size-4" /> View events
-              </Link>
               <Link className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[var(--border)] px-4 text-sm font-semibold hover:border-[#56d364]/50" href="/about">
                 <BookOpen aria-hidden="true" className="size-4" /> About the club
+              </Link>
+              <Link className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[var(--border)] px-4 text-sm font-semibold hover:border-[#56d364]/50" href="/achievements">
+                <Activity aria-hidden="true" className="size-4" /> Club achievements
+              </Link>
+              <Link className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[var(--border)] px-4 text-sm font-semibold hover:border-[#56d364]/50" href="/team">
+                <Users aria-hidden="true" className="size-4" /> Meet the team
               </Link>
             </div>
           </div>
