@@ -3,6 +3,7 @@ import Link from "next/link";
 const links = [
   ["Users", "/admin/users"],
   ["Memberships", "/admin/memberships"],
+  ["Contact inquiries", "/admin/contact"],
   ["Roles", "/admin/roles"],
   ["Permissions", "/admin/permissions"],
   ["Projects", "/admin/projects"],

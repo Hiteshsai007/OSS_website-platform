@@ -164,6 +164,22 @@ export async function listProjects(filters: ProjectFilters) {
   };
 }
 
+export async function listFeaturedProjects(limit = 3) {
+  const supabase = await getSupabaseClient();
+  const { data, error } = await supabase
+    .from("projects")
+    .select(projectColumns)
+    .eq("visibility", "public")
+    .eq("featured", true)
+    .neq("status", "archived")
+    .order("display_order", { ascending: true })
+    .order("title", { ascending: true })
+    .limit(limit);
+
+  throwQueryError("load featured projects", error);
+  return z.array(projectRowSchema).parse(data ?? []);
+}
+
 export async function getProjectBySlug(slug: string): Promise<Project | null> {
   const supabase = await getSupabaseClient();
   const { data, error } = await supabase

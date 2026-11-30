@@ -1,0 +1,71 @@
+import { z } from "zod";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { eventColumns, eventRowSchema } from "@/lib/event-schema";
+
+async function getSupabaseClient() {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    throw new Error("Event discovery requires NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.");
+  }
+  return supabase;
+}
+
+export async function listPublishedEvents() {
+  const supabase = await getSupabaseClient();
+  const { data, error } = await supabase
+    .from("events")
+    .select(eventColumns)
+    .eq("status", "published")
+    .gte("ends_at", new Date().toISOString())
+    .order("starts_at", { ascending: true });
+
+  if (error) {
+    throw new Error(`Unable to load events: ${error.message}`);
+  }
+
+  return z.array(eventRowSchema).parse(data ?? []);
+}
+
+export async function getEventBySlug(slug: string) {
+  const supabase = await getSupabaseClient();
+  const { data, error } = await supabase
+    .from("events")
+    .select(eventColumns)
+    .eq("slug", slug)
+    .eq("status", "published")
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Unable to load event details: ${error.message}`);
+  }
+
+  if (!data) {
+    return null;
+  }
+
+  const event = eventRowSchema.parse(data);
+  const now = Date.now();
+  const eventHasNotStarted = Date.parse(event.starts_at) > now;
+  return {
+    event,
+    eventHasNotStarted,
+    registrationOpen: eventHasNotStarted
+      && Date.parse(event.registration_opens_at) <= now
+      && (!event.registration_closes_at || Date.parse(event.registration_closes_at) > now),
+  };
+}
+
+export async function getManagedEventById(id: string) {
+  const supabase = await getSupabaseClient();
+  const { data, error } = await supabase
+    .from("events")
+    .select(eventColumns)
+    .eq("id", id)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Unable to load managed event: ${error.message}`);
+  }
+
+  return data ? eventRowSchema.parse(data) : null;
+}

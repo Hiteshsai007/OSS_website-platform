@@ -169,12 +169,15 @@ The following environment variables are required or optional depending on your l
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL | Required for authentication | Set locally in `.env.local` |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser-safe Supabase publishable key | Required for authentication | Set locally in `.env.local` |
 | `NEXT_PUBLIC_SITE_URL` | HTTPS site origin used to construct membership invitation links | Required for membership invitations | For local development, use `http://localhost:3000` |
-| `RESEND_API_KEY` | Server-only API key used to deliver membership invitation emails | Required for membership invitations | Configure a verified Resend account |
-| `RESEND_FROM_EMAIL` | Verified sender address for membership invitation emails | Required for membership invitations | Example: `OSS Club <members@example.org>` |
+| `RESEND_API_KEY` | Server-only API key used to deliver membership invitation and contact emails | Required for membership invitations and contact inquiries | Configure a verified Resend account |
+| `RESEND_FROM_EMAIL` | Verified sender address for membership and contact emails | Required for membership invitations and contact inquiries | Example: `OSS Club <members@example.org>` |
+| `CONTACT_INQUIRY_RECIPIENT` | Club inbox that receives public contact form submissions | Required for contact inquiries | Configure an authorized club mailbox |
 | `SUPABASE_SECRET_KEY` | Server-only Supabase secret, if a later trusted server feature requires it | Not currently used | Never expose with `NEXT_PUBLIC_` |
 | GitHub App credentials | Server-side read-only repository synchronization | Not configured | Do not use a personal access token |
 
 Membership invitations require a verified Resend sender and the site's HTTPS origin. Configure the Supabase Auth site URL and allow the site's `/auth/callback` URL so account verification can return invitees to their invitation.
+
+The public contact form requires the Resend settings above plus `CONTACT_INQUIRY_RECIPIENT`. Contact submissions are private, rate-limited to three per email address per hour, and visible in the administration inbox only to users with contact-management permission.
 
 > [!CAUTION]
 > Never commit `.env.local`, production secrets, or private API keys to GitHub. GitHub integration is read-only; the website must not write to repositories or use a personal access token.

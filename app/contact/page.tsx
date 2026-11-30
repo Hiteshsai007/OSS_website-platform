@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, ExternalLink, GitBranch, MessageSquareText } from "lucide-react";
 import { PageShell } from "@/components/layout/page-shell";
+import { ContactInquiryForm } from "@/components/contact/contact-inquiry-form";
 
 export const metadata: Metadata = {
   title: "Contact",
@@ -57,6 +58,18 @@ export default function ContactPage() {
           </p>
         </section>
       </div>
+      <section className="mt-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8">
+        <div className="grid size-11 place-items-center rounded-lg border border-[var(--border)] bg-[var(--background)] text-[#56d364]">
+          <MessageSquareText aria-hidden="true" className="size-5" />
+        </div>
+        <h2 className="mt-5 text-xl font-semibold">Send a contact inquiry</h2>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--muted)]">
+          Questions about the club or website? Send a message to the team. Inquiries are private and available only to authorized contact managers.
+        </p>
+        <div className="mt-5 max-w-2xl">
+          <ContactInquiryForm />
+        </div>
+      </section>
     </PageShell>
   );
 }
