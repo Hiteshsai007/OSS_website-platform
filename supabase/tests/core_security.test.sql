@@ -1,6 +1,6 @@
 begin;
 
-select plan(20);
+select plan(28);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -44,6 +44,76 @@ select '10000000-0000-0000-0000-000000000001', id
 from public.roles
 where key = 'president';
 
+insert into public.projects (
+  id, slug, title, summary, description, category, technologies, status,
+  visibility, source, repository_url, github_repository_id
+) values
+  (
+    '20000000-0000-0000-0000-000000000001', 'public-project', 'Public project',
+    'Public summary', 'Public description', 'web', array['typescript', 'nextjs'],
+    'active', 'public', 'github_org', 'https://github.com/example/public-project', 1001
+  ),
+  (
+    '20000000-0000-0000-0000-000000000002', 'registered-project', 'Registered project',
+    'Registered summary', 'Registered description', 'tools', array['python'],
+    'planning', 'registered', 'approved_external', null, null
+  ),
+  (
+    '20000000-0000-0000-0000-000000000003', 'members-project', 'Members project',
+    'Members summary', 'Members description', 'systems', array['rust'],
+    'on_hold', 'members', 'approved_external', null, null
+  );
+
+insert into public.project_members (project_id, user_id, role)
+values (
+  '20000000-0000-0000-0000-000000000003',
+  '10000000-0000-0000-0000-000000000003',
+  'contributor'
+);
+
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"10000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
+  true
+);
+
+select is(
+  (select count(*) from public.projects),
+  2::bigint,
+  'authenticated visitor sees public and registered projects only'
+);
+
+select is(
+  (select count(*) from public.project_members),
+  0::bigint,
+  'authenticated visitor cannot read another users project membership'
+);
+
+reset role;
+set local role anon;
+select is(
+  (select count(*) from public.projects),
+  1::bigint,
+  'anonymous visitor sees public projects only'
+);
+
+select throws_ok(
+  $$insert into public.projects (slug, title, summary, source)
+    values ('unauthorized-project', 'Unauthorized', 'Not allowed', 'approved_external')$$,
+  '42501',
+  'permission denied for table projects',
+  'anonymous visitor cannot create projects'
+);
+
+select throws_ok(
+  $$select * from public.project_members$$,
+  '42501',
+  'permission denied for table project_members',
+  'anonymous visitor cannot read project memberships'
+);
+
+reset role;
 set local role authenticated;
 select set_config(
   'request.jwt.claims',
@@ -94,6 +164,18 @@ select set_config(
 );
 
 select is(
+  (select count(*) from public.projects),
+  3::bigint,
+  'project member can see the members-only project'
+);
+
+select is(
+  (select count(*) from public.project_members),
+  1::bigint,
+  'project member can read their own project membership'
+);
+
+select is(
   (select count(*) from public.profiles where id = '10000000-0000-0000-0000-000000000001'),
   0::bigint,
   'expired member without a grace period cannot read members-only profiles'
@@ -127,6 +209,12 @@ select is(
   public.has_permission('admin.access'),
   true,
   'assigned president receives permissions at assurance level two'
+);
+
+select is(
+  (select count(*) from public.projects),
+  3::bigint,
+  'project administrator can read projects at assurance level two'
 );
 
 select set_config(

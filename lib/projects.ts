@@ -1,0 +1,203 @@
+import { z } from "zod";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+
+export const projectStatuses = [
+  "planning",
+  "active",
+  "on_hold",
+  "completed",
+  "archived",
+] as const;
+
+function isProjectStatus(value: string | undefined): value is ProjectStatus {
+  return value !== undefined && projectStatuses.some((status) => status === value);
+}
+
+const projectRowSchema = z.object({
+  id: z.string().uuid(),
+  slug: z.string(),
+  title: z.string(),
+  summary: z.string(),
+  description: z.string(),
+  category: z.string(),
+  technologies: z.array(z.string()),
+  status: z.enum(projectStatuses),
+  visibility: z.enum(["public", "registered", "members"]),
+  source: z.enum(["github_org", "approved_external"]),
+  repository_url: z.string().url().nullable(),
+  cover_image_url: z.string().url().nullable(),
+  docs_url: z.string().url().nullable(),
+  github_stars: z.number().int().nonnegative(),
+  github_forks: z.number().int().nonnegative(),
+  github_open_issues: z.number().int().nonnegative(),
+  github_open_pull_requests: z.number().int().nonnegative(),
+  github_contributors: z.number().int().nonnegative(),
+  last_activity_at: z.string().nullable(),
+  github_synced_at: z.string().nullable(),
+  featured: z.boolean(),
+  display_order: z.number().int(),
+  updated_at: z.string(),
+});
+
+const projectFacetSchema = z.object({
+  category: z.string(),
+  technologies: z.array(z.string()),
+});
+
+const projectColumns = [
+  "id",
+  "slug",
+  "title",
+  "summary",
+  "description",
+  "category",
+  "technologies",
+  "status",
+  "visibility",
+  "source",
+  "repository_url",
+  "cover_image_url",
+  "docs_url",
+  "github_stars",
+  "github_forks",
+  "github_open_issues",
+  "github_open_pull_requests",
+  "github_contributors",
+  "last_activity_at",
+  "github_synced_at",
+  "featured",
+  "display_order",
+  "updated_at",
+].join(",");
+
+export type Project = z.infer<typeof projectRowSchema>;
+export type ProjectStatus = (typeof projectStatuses)[number];
+export type ProjectStatusFilter = ProjectStatus | "all" | "current";
+
+export type ProjectFilters = {
+  query: string;
+  category: string;
+  technology: string;
+  status: ProjectStatusFilter;
+  page: number;
+};
+
+export const projectPageSize = 24;
+
+export function parseProjectFilters(
+  params: Record<string, string | string[] | undefined>,
+): ProjectFilters {
+  const first = (value: string | string[] | undefined) =>
+    Array.isArray(value) ? value[0] : value;
+  const statusValue = first(params.status);
+  const status: ProjectStatusFilter =
+    statusValue === "all" || statusValue === "current" || isProjectStatus(statusValue)
+      ? statusValue
+      : "current";
+  const pageValue = Number.parseInt(first(params.page) ?? "1", 10);
+
+  return {
+    query: (first(params.q) ?? "").trim().slice(0, 100),
+    category: (first(params.category) ?? "").trim().slice(0, 80),
+    technology: (first(params.technology) ?? "").trim().slice(0, 80),
+    status,
+    page: Number.isSafeInteger(pageValue) && pageValue > 0 ? Math.min(pageValue, 1000) : 1,
+  };
+}
+
+export function projectStatusLabel(status: ProjectStatus): string {
+  return status.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+export function projectCategoryLabel(category: string): string {
+  return category.replaceAll("_", " ").replaceAll("-", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+export function projectPageHref(filters: ProjectFilters, page: number): string {
+  const params = new URLSearchParams();
+  if (filters.query) params.set("q", filters.query);
+  if (filters.category) params.set("category", filters.category);
+  if (filters.technology) params.set("technology", filters.technology);
+  if (filters.status !== "current") params.set("status", filters.status);
+  params.set("page", String(page));
+  return `/projects?${params.toString()}`;
+}
+
+async function getSupabaseClient() {
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    throw new Error("Project discovery requires NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.");
+  }
+  return supabase;
+}
+
+function throwQueryError(operation: string, error: { message: string } | null): void {
+  if (error) {
+    throw new Error(`Unable to ${operation}: ${error.message}`);
+  }
+}
+
+export async function listProjects(filters: ProjectFilters) {
+  const supabase = await getSupabaseClient();
+  const offset = (filters.page - 1) * projectPageSize;
+  let projectQuery = supabase
+    .from("projects")
+    .select(projectColumns, { count: "exact" })
+    .order("featured", { ascending: false })
+    .order("display_order", { ascending: true })
+    .order("title", { ascending: true })
+    .range(offset, offset + projectPageSize - 1);
+
+  if (filters.query) {
+    projectQuery = projectQuery.textSearch("search_document", filters.query, {
+      config: "simple",
+      type: "websearch",
+    });
+  }
+  if (filters.category) {
+    projectQuery = projectQuery.eq("category", filters.category);
+  }
+  if (filters.technology) {
+    projectQuery = projectQuery.contains("technologies", [filters.technology]);
+  }
+  if (filters.status === "current") {
+    projectQuery = projectQuery.neq("status", "archived");
+  } else if (filters.status !== "all") {
+    projectQuery = projectQuery.eq("status", filters.status);
+  }
+
+  const [projectResult, facetResult] = await Promise.all([
+    projectQuery,
+    supabase.from("projects").select("category, technologies").limit(500),
+  ]);
+  throwQueryError("load projects", projectResult.error);
+  throwQueryError("load project filters", facetResult.error);
+
+  const projects = z.array(projectRowSchema).parse(projectResult.data ?? []);
+  const facetRows = z.array(projectFacetSchema).parse(facetResult.data ?? []);
+  const categories = [...new Set(facetRows.map((row) => row.category))].sort();
+  const technologies = [...new Set(facetRows.flatMap((row) => row.technologies))].sort();
+  const totalCount = projectResult.count ?? projects.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / projectPageSize));
+
+  return {
+    projects,
+    categories,
+    technologies,
+    totalCount,
+    totalPages,
+    page: filters.page,
+  };
+}
+
+export async function getProjectBySlug(slug: string): Promise<Project | null> {
+  const supabase = await getSupabaseClient();
+  const { data, error } = await supabase
+    .from("projects")
+    .select(projectColumns)
+    .eq("slug", slug)
+    .maybeSingle();
+
+  throwQueryError("load project details", error);
+  return data ? projectRowSchema.parse(data) : null;
+}
