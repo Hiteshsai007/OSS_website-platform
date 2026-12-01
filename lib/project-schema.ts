@@ -19,6 +19,7 @@ export const projectRowSchema = z.object({
   status: z.enum(projectStatuses),
   visibility: z.enum(["public", "registered", "members"]),
   source: z.enum(["github_org", "approved_external"]),
+  github_repository_id: z.number().safe().int().positive().nullable(),
   repository_url: z.string().url().nullable(),
   cover_image_url: z.string().url().nullable(),
   docs_url: z.string().url().nullable(),
