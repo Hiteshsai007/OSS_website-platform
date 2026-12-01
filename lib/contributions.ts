@@ -1,8 +1,10 @@
 import { z } from "zod";
 import {
+  contributionPageSize,
   contributionIssueSchema,
   contributionRequestHistorySchema,
   contributionRequestSchema,
+  type ContributionFilters,
   type ContributionIssue,
   type ContributionRequest,
   type ContributionRequestHistory,
@@ -18,17 +20,19 @@ async function getClient() {
   return supabase;
 }
 
-export async function listOpenContributionIssues(filters: {
-  q: string;
-  category: string;
-  technology: string;
-}): Promise<ContributionIssue[]> {
+export async function listOpenContributionIssues(filters: ContributionFilters): Promise<{
+  issues: ContributionIssue[];
+  totalCount: number;
+  totalPages: number;
+  page: number;
+}> {
   const supabase = await getClient();
+  const offset = (filters.page - 1) * contributionPageSize;
   let query = supabase
     .from("open_contribution_issues")
-    .select("github_item_id,item_number,title,html_url,author_login,labels,created_at,updated_at,repository_full_name,project_id,project_slug,project_title,project_category,project_technologies")
+    .select("github_item_id,item_number,title,html_url,author_login,labels,created_at,updated_at,repository_full_name,project_id,project_slug,project_title,project_category,project_technologies", { count: "exact" })
     .order("updated_at", { ascending: false })
-    .limit(50);
+    .range(offset, offset + contributionPageSize - 1);
 
   if (filters.q) {
     const escapedSearch = filters.q.replace(/[\\%_]/g, "\\$&");
@@ -40,12 +44,26 @@ export async function listOpenContributionIssues(filters: {
   if (filters.technology) {
     query = query.contains("project_technologies", [filters.technology]);
   }
+  if (filters.project) {
+    query = query.eq("project_slug", filters.project);
+  }
+  if (filters.difficulty === "beginner") {
+    query = query.overlaps("labels", ["good first issue", "beginner"]);
+  }
 
-  const { data, error } = await query;
+  const { data, error, count } = await query;
   if (error) {
     throw new Error(`Unable to load open contribution issues: ${error.message}`);
   }
-  return z.array(contributionIssueSchema).parse(data ?? []);
+
+  const issues = z.array(contributionIssueSchema).parse(data ?? []);
+  const totalCount = count ?? issues.length;
+  return {
+    issues,
+    totalCount,
+    totalPages: Math.max(1, Math.ceil(totalCount / contributionPageSize)),
+    page: filters.page,
+  };
 }
 
 export async function listContributionRequests(

@@ -24,6 +24,15 @@ const projectFacetSchema = z.object({
   technologies: z.array(z.string()),
 });
 
+const projectMembershipSchema = z.object({
+  role: z.enum(["lead", "maintainer", "contributor"]),
+  status: z.enum(["invited", "active", "left"]),
+  joined_at: z.string(),
+  project: projectRowSchema,
+});
+
+export type ProjectMembership = z.infer<typeof projectMembershipSchema>;
+
 export const projectColumns = [
   "id",
   "slug",
@@ -85,6 +94,25 @@ export function parseProjectFilters(
 
 export function projectCategoryLabel(category: string): string {
   return category.replaceAll("_", " ").replaceAll("-", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+export async function listMyProjectMemberships(): Promise<ProjectMembership[]> {
+  const supabase = await getSupabaseClient();
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  throwQueryError("identify the signed-in user for project memberships", userError);
+  if (!userData.user) {
+    throw new Error("Project memberships require an authenticated user.");
+  }
+
+  const { data, error } = await supabase
+    .from("project_members")
+    .select(`role, status, joined_at, project:projects!inner(${projectColumns})`)
+    .eq("user_id", userData.user.id)
+    .eq("status", "active")
+    .order("joined_at", { ascending: false });
+
+  throwQueryError("load project memberships", error);
+  return z.array(projectMembershipSchema).parse(data ?? []);
 }
 
 export function projectPageHref(filters: ProjectFilters, page: number): string {
@@ -162,6 +190,23 @@ export async function listProjects(filters: ProjectFilters) {
     totalPages,
     page: filters.page,
   };
+}
+
+export async function listActiveOfficialProjects(): Promise<Project[]> {
+  const supabase = await getSupabaseClient();
+  const { data, error } = await supabase
+    .from("projects")
+    .select(projectColumns)
+    .eq("source", "github_org")
+    .eq("visibility", "public")
+    .eq("status", "active")
+    .not("repository_url", "is", null)
+    .order("featured", { ascending: false })
+    .order("display_order", { ascending: true })
+    .order("title", { ascending: true });
+
+  throwQueryError("load active official repositories", error);
+  return z.array(projectRowSchema).parse(data ?? []);
 }
 
 export async function listFeaturedProjects(limit = 3) {

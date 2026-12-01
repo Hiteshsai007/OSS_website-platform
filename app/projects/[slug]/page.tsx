@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowUpRight, BookOpen, GitFork, GitPullRequest, Star, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, GitFork, GitPullRequest, Star, Users } from "lucide-react";
 import { PageShell } from "@/components/layout/page-shell";
 import { getProjectBySlug, projectCategoryLabel, projectStatusLabel } from "@/lib/projects";
 
@@ -15,8 +15,10 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
     { label: "Stars", value: project.github_stars, icon: Star },
     { label: "Forks", value: project.github_forks, icon: GitFork },
     { label: "Open issues", value: project.github_open_issues, icon: GitPullRequest },
+    { label: "Open pull requests", value: project.github_open_pull_requests, icon: ArrowUpRight },
     { label: "Contributors", value: project.github_contributors, icon: Users },
   ];
+  const canContribute = project.source === "github_org" && project.status === "active";
 
   return (
     <PageShell title={project.title} description={project.summary}>
@@ -40,6 +42,9 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                 </span>
               )}
             </div>
+            <p className="text-sm text-[var(--muted)]">
+              {project.source === "github_org" ? "Official club repository" : "Approved external project"}
+            </p>
 
             <section aria-labelledby="project-about-heading">
               <h2 className="text-lg font-semibold" id="project-about-heading">About this project</h2>
@@ -68,9 +73,17 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
             <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
               <h2 className="font-semibold">Project links</h2>
               <div className="mt-4 space-y-3">
+                {canContribute && (
+                  <Link
+                    className="inline-flex w-full items-center justify-between gap-2 rounded-md bg-[#1f6f3a] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#238636]"
+                    href={`/contribute?project=${project.slug}`}
+                  >
+                    Explore open issues <ArrowRight aria-hidden="true" className="size-4" />
+                  </Link>
+                )}
                 {project.repository_url && (
                   <a
-                    className="inline-flex w-full items-center justify-between gap-2 rounded-md bg-[#1f6f3a] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#238636]"
+                    className="inline-flex w-full items-center justify-between gap-2 rounded-md border border-[var(--border)] px-4 py-3 text-sm font-semibold hover:bg-[var(--background)]"
                     href={project.repository_url}
                     rel="noopener noreferrer"
                     target="_blank"
@@ -88,7 +101,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                     Documentation <BookOpen aria-hidden="true" className="size-4" />
                   </a>
                 )}
-                {!project.repository_url && !project.docs_url && (
+                {!project.repository_url && !project.docs_url && !canContribute && (
                   <p className="text-sm leading-6 text-[var(--muted)]">Project links have not been published yet.</p>
                 )}
               </div>
@@ -99,7 +112,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                 <h2 className="font-semibold">GitHub activity</h2>
                 {project.github_synced_at ? (
                   <>
-                    <dl className="mt-4 grid grid-cols-2 gap-4">
+                    <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
                       {stats.map(({ label, value, icon: Icon }) => (
                         <div key={label}>
                           <dt className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
@@ -112,7 +125,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                   <p className="mt-4 border-t border-[var(--border)] pt-3 text-xs text-[var(--muted)]">
                     Repository data last synchronized{" "}
                     <time dateTime={project.github_synced_at}>
-                      {new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(new Date(project.github_synced_at))}
+                      {new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(project.github_synced_at))}
                     </time>
                   </p>
                   </>
