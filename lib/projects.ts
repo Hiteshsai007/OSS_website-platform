@@ -31,7 +31,13 @@ const projectMembershipSchema = z.object({
   project: projectRowSchema,
 });
 
+const publicProjectMaintainerSchema = z.object({
+  display_name: z.string().trim().min(1),
+  role: z.enum(["lead", "maintainer"]),
+});
+
 export type ProjectMembership = z.infer<typeof projectMembershipSchema>;
+export type PublicProjectMaintainer = z.infer<typeof publicProjectMaintainerSchema>;
 
 export const projectColumns = [
   "id",
@@ -44,6 +50,7 @@ export const projectColumns = [
   "status",
   "visibility",
   "source",
+  "github_repository_id",
   "repository_url",
   "cover_image_url",
   "docs_url",
@@ -58,6 +65,21 @@ export const projectColumns = [
   "display_order",
   "updated_at",
 ].join(",");
+
+const projectGithubWorkItemSchema = z.object({
+  github_item_id: z.number().safe().int().positive(),
+  item_number: z.number().int().positive(),
+  item_type: z.enum(["issue", "pull_request"]),
+  title: z.string(),
+  html_url: z.string().url(),
+  author_login: z.string().nullable(),
+  labels: z.array(z.string()),
+  is_draft: z.boolean().nullable(),
+  updated_at: z.string(),
+});
+
+export type ProjectGithubWorkItem = z.infer<typeof projectGithubWorkItemSchema>;
+export type ProjectGithubWorkItemType = ProjectGithubWorkItem["item_type"];
 
 export type ProjectStatusFilter = ProjectStatus | "all" | "current";
 
@@ -235,6 +257,39 @@ export async function getProjectBySlug(slug: string): Promise<Project | null> {
 
   throwQueryError("load project details", error);
   return data ? projectRowSchema.parse(data) : null;
+}
+
+export async function listPublicProjectMaintainers(projectId: string): Promise<PublicProjectMaintainer[]> {
+  const supabase = await getSupabaseClient();
+  const { data, error } = await supabase.rpc("list_public_project_maintainers", {
+    target_project_id: projectId,
+  });
+
+  throwQueryError("load public project maintainers", error);
+  return z.array(publicProjectMaintainerSchema).parse(data ?? []);
+}
+
+export async function listProjectGithubWorkItems(
+  project: Project,
+  itemType: ProjectGithubWorkItemType,
+): Promise<ProjectGithubWorkItem[]> {
+  if (project.source !== "github_org" || project.github_repository_id === null) {
+    return [];
+  }
+
+  const supabase = await getSupabaseClient();
+  const { data, error } = await supabase
+    .from("github_work_items")
+    .select("github_item_id,item_number,item_type,title,html_url,author_login,labels,is_draft,updated_at")
+    .eq("github_repository_id", project.github_repository_id)
+    .eq("item_type", itemType)
+    .eq("state", "open")
+    .eq("is_deleted", false)
+    .order("updated_at", { ascending: false })
+    .limit(12);
+
+  throwQueryError(`load open project ${itemType === "issue" ? "issues" : "pull requests"}`, error);
+  return z.array(projectGithubWorkItemSchema).parse(data ?? []);
 }
 
 export async function getProjectById(id: string): Promise<Project | null> {

@@ -164,7 +164,7 @@ export default async function ContributePage({ searchParams }: ContributePagePro
 
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
             <div>
-              <form action="/contribute" className="grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:grid-cols-2 xl:grid-cols-3" role="search">
+              <form action="/contribute" className="sticky top-20 z-10 grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-lg sm:grid-cols-2 xl:grid-cols-3" role="search">
                 <label className="sm:col-span-2 xl:col-span-1">
                   <span className="sr-only">Search issue titles</span>
                   <input
@@ -241,7 +241,7 @@ export default async function ContributePage({ searchParams }: ContributePagePro
                 </section>
               ) : (
                 <>
-                  <ul className="mt-3 space-y-4">
+                  <ul className="mt-3 grid gap-4 md:grid-cols-2">
                     {issueResult.issues.map((issue) => (
                       <li className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6" key={issue.github_item_id}>
                         <div className="flex flex-wrap items-start justify-between gap-3">

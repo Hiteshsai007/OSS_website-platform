@@ -168,11 +168,13 @@ export default async function ProjectsPage({ searchParams }: ProjectsPageProps) 
                   <Star aria-hidden="true" className="size-4 text-[#56d364]" />
                   <h2 className="text-lg font-semibold" id="featured-projects-heading">Featured projects</h2>
                 </div>
-                <div className="grid gap-4 lg:grid-cols-2">
-                  {featuredProjects.map((project) => (
-                    <ProjectCard key={project.id} project={project} featured />
+                <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
+                  {featuredProjects.map((project, index) => (
+                    <li key={project.id}>
+                      <ProjectRow index={index + 1} project={project} featured />
+                    </li>
                   ))}
-                </div>
+                </ul>
               </section>
             )}
 
@@ -189,11 +191,13 @@ export default async function ProjectsPage({ searchParams }: ProjectsPageProps) 
                     {result.totalCount} {result.totalCount === 1 ? "project" : "projects"}
                   </p>
                 </div>
-                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                  {listedProjects.map((project) => (
-                    <ProjectCard key={project.id} project={project} />
+                <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
+                  {listedProjects.map((project, index) => (
+                    <li key={project.id}>
+                      <ProjectRow index={featuredProjects.length + index + 1} project={project} />
+                    </li>
                   ))}
-                </div>
+                </ul>
               </section>
             )}
 
@@ -221,41 +225,60 @@ export default async function ProjectsPage({ searchParams }: ProjectsPageProps) 
   );
 }
 
-function ProjectCard({ project, featured = false }: { project: Project; featured?: boolean }) {
+function ProjectRow({
+  index,
+  project,
+  featured = false,
+}: {
+  index: number;
+  project: Project;
+  featured?: boolean;
+}) {
   const canContribute = project.source === "github_org" && project.status === "active";
 
   return (
-    <article className={`flex h-full flex-col rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-colors hover:border-[#56d364]/60 ${featured ? "lg:p-6" : ""}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="rounded-full border border-[var(--border)] px-2.5 py-1 font-mono text-xs text-[var(--muted)]">
-          {projectCategoryLabel(project.category)}
-        </span>
-        <span className="text-xs font-medium text-[var(--muted)]">{projectStatusLabel(project.status)}</span>
-      </div>
-      <h3 className="mt-4 text-lg font-semibold tracking-tight">
-        <Link className="hover:text-[#56d364]" href={`/projects/${project.slug}`}>
-          {project.title}
-        </Link>
-      </h3>
-      <p className="mt-2 flex-1 text-sm leading-6 text-[var(--muted)]">{project.summary}</p>
-      {project.technologies.length > 0 && (
-        <ul aria-label="Technologies" className="mt-4 flex flex-wrap gap-2">
-          {project.technologies.slice(0, 5).map((technology) => (
-            <li className="rounded-md bg-[var(--background)] px-2 py-1 font-mono text-xs" key={technology}>
-              {technology}
-            </li>
-          ))}
-          {project.technologies.length > 5 && (
-            <li className="px-1 py-1 text-xs text-[var(--muted)]">+{project.technologies.length - 5}</li>
+    <article className={`py-5 transition-colors hover:bg-[var(--surface)] sm:py-6 ${featured ? "sm:py-8" : ""}`}>
+      <div className="grid gap-4 sm:grid-cols-[2.5rem_minmax(0,1fr)] xl:grid-cols-[2.5rem_minmax(0,1fr)_minmax(15rem,0.8fr)]">
+        <p aria-hidden="true" className="font-mono text-xs text-[var(--muted)]">
+          {String(index).padStart(2, "0")}
+        </p>
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full border border-[var(--border)] px-2.5 py-1 font-mono text-xs text-[var(--muted)]">
+              {projectCategoryLabel(project.category)}
+            </span>
+            <span className="text-xs font-medium text-[var(--muted)]">{projectStatusLabel(project.status)}</span>
+            {featured && (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#56d364]">
+                <Star aria-hidden="true" className="size-3.5" /> Featured
+              </span>
+            )}
+          </div>
+          <h3 className={`mt-3 font-semibold tracking-tight ${featured ? "text-xl sm:text-2xl" : "text-lg"}`}>
+            <Link className="hover:text-[#56d364]" href={`/projects/${project.slug}`}>
+              {project.title}
+            </Link>
+          </h3>
+          <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{project.summary}</p>
+          {project.technologies.length > 0 && (
+            <ul aria-label={`${project.title} technologies`} className="mt-4 flex flex-wrap gap-2">
+              {project.technologies.slice(0, 5).map((technology) => (
+                <li className="rounded-md bg-[var(--background)] px-2 py-1 font-mono text-xs" key={technology}>
+                  {technology}
+                </li>
+              ))}
+              {project.technologies.length > 5 && (
+                <li className="px-1 py-1 text-xs text-[var(--muted)]">+{project.technologies.length - 5}</li>
+              )}
+            </ul>
           )}
-        </ul>
-      )}
-      <ProjectStats project={project} />
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
-        <Link className="text-sm font-semibold text-[var(--muted)] hover:text-[#56d364]" href={`/projects/${project.slug}`}>
-          Project details
-        </Link>
-        <div className="flex flex-wrap items-center gap-4">
+        </div>
+        <div className="space-y-4 sm:col-start-2 xl:col-start-auto">
+          <ProjectStats project={project} />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[var(--border)] pt-3">
+            <Link className="text-sm font-semibold text-[var(--muted)] hover:text-[#56d364]" href={`/projects/${project.slug}`}>
+              Project details
+            </Link>
           {canContribute && (
             <Link className="text-sm font-semibold text-[#56d364] hover:underline" href={`/contribute?project=${project.slug}`}>
               Find issues
@@ -272,6 +295,7 @@ function ProjectCard({ project, featured = false }: { project: Project; featured
               Repository <ArrowUpRight aria-hidden="true" className="size-4" />
             </a>
           )}
+          </div>
         </div>
       </div>
     </article>
