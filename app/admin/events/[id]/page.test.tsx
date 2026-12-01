@@ -9,6 +9,7 @@ vi.mock("@/lib/auth/require-event-manager", () => ({ requireEventManager: vi.fn(
 vi.mock("@/lib/events", () => ({ getManagedEventById: vi.fn() }));
 vi.mock("@/app/admin/events/event-editor", () => ({ EventEditor: () => null }));
 vi.mock("@/app/admin/events/[id]/attendance", () => ({ EventAttendance: () => null }));
+vi.mock("@/app/admin/events/[id]/certificate-manager", () => ({ CertificateManager: () => null }));
 vi.mock("@/app/admin/events/actions", () => ({ reviewEventRegistrationAction: vi.fn() }));
 
 afterEach(cleanup);
@@ -19,8 +20,8 @@ it("shows pending registration rows for the edited event, even when a profile is
   const missingProfileId = "89400000-0000-4000-8000-000000000002";
   const registeredAt = "2026-12-01T12:00:00Z";
   const registrations = [
-    { id: "32400000-0000-4000-8000-000000000001", user_id: adaId, status: "pending_approval", registered_at: registeredAt },
-    { id: "32400000-0000-4000-8000-000000000002", user_id: missingProfileId, status: "pending_approval", registered_at: registeredAt },
+    { id: "32400000-0000-4000-8000-000000000001", user_id: adaId, status: "pending_approval", registered_at: registeredAt, reviewed_by: null },
+    { id: "32400000-0000-4000-8000-000000000002", user_id: missingProfileId, status: "pending_approval", registered_at: registeredAt, reviewed_by: null },
   ];
   const eq = vi.fn().mockReturnValue({
     order: async () => ({ data: registrations, error: null }),
@@ -34,6 +35,12 @@ it("shows pending registration rows for the edited event, even when a profile is
       select: () => {
         if (table === "event_registrations") return { eq };
         if (table === "profiles") return { in: inProfiles };
+        if (table === "certificate_templates") {
+          return { eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) };
+        }
+        if (table === "certificates" || table === "certificate_history") {
+          return { eq: () => ({ order: async () => ({ data: [], error: null }) }) };
+        }
         throw new Error(`Unexpected table: ${table}`);
       },
     }),
