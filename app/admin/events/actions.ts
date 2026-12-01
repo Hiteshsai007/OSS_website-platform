@@ -8,6 +8,7 @@ import { requireEventManager } from "@/lib/auth/require-event-manager";
 
 export type EventActionState = {
   error?: string;
+  success?: string;
 };
 
 function formString(formData: FormData, key: string): string {
@@ -117,4 +118,41 @@ export async function updateEventAction(
   revalidatePath("/admin/events");
   revalidatePath(`/events/${data.slug}`);
   redirect(`/admin/events/${data.id}?saved=updated`);
+}
+
+export async function updateEventAttendanceAction(
+  eventId: string,
+  registrationId: string,
+  _previousState: EventActionState,
+  formData: FormData,
+): Promise<EventActionState> {
+  if (!z.string().uuid().safeParse(eventId).success || !z.string().uuid().safeParse(registrationId).success) {
+    return { error: "Invalid event or registration identifier." };
+  }
+
+  const parsedStatus = z.enum(["attended", "absent"]).safeParse(formString(formData, "status"));
+  if (!parsedStatus.success) {
+    return { error: "Choose a valid attendance status." };
+  }
+
+  const supabase = await requireEventManager();
+  const { error } = await supabase.rpc("mark_event_attendance", {
+    target_event_id: eventId,
+    target_registration_id: registrationId,
+    target_status: parsedStatus.data,
+  });
+
+  if (error) {
+    if (error.code === "42501") {
+      return { error: "You do not have permission to update event attendance." };
+    }
+    if (error.code === "22023") {
+      return { error: error.message };
+    }
+    throw new Error(`Unable to update event attendance: ${error.message}`);
+  }
+
+  revalidatePath(`/admin/events/${eventId}`);
+  revalidatePath("/dashboard/events");
+  return { success: "Attendance updated." };
 }

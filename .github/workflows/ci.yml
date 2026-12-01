@@ -40,6 +40,7 @@ concurrency:
 
 env:
   NODE_VERSION: '22'
+  SUPABASE_CLI_VERSION: '3.4.0'
   NEXT_TELEMETRY_DISABLED: '1'
 
 # Least privilege: the workflow only needs to read the repository.
@@ -391,7 +392,7 @@ jobs:
           # hatch from lib/env.ts for exactly this situation.
           NEXT_PUBLIC_SITE_URL: http://localhost:3000
           NEXT_PUBLIC_SUPABASE_URL: https://ci-placeholder.supabase.co
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder-publishable-key
           SKIP_ENV_VALIDATION: '1'
         run: bash scripts/ci/run-script.sh build
 
@@ -413,22 +414,6 @@ jobs:
             exit 1
           fi
           echo "Browser bundle is free of credential material."
-
-      # .next/cache is the webpack/SWC build cache. Lighthouse only needs the
-      # server output, and the cache grows to hundreds of megabytes as the app
-      # does — every one of which would be uploaded here and downloaded again
-      # by the next job.
-      - name: Upload build output
-        if: steps.detect.outputs.app == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: next-build-output
-          path: |
-            .next/
-            !.next/cache/
-          retention-days: 7
-          if-no-files-found: error
-          include-hidden-files: true
 
   # ---------------------------------------------------------------------------
   # Job 3 — Accessibility budget (Lighthouse CI).
@@ -471,12 +456,48 @@ jobs:
         if: steps.detect.outputs.app == 'true'
         run: pnpm install --frozen-lockfile
 
-      - name: Download build output
+      # The homepage loads server-rendered content from Supabase. Lighthouse
+      # builds and runs against a disposable local database, never production
+      # credentials.
+      - name: Setup Supabase CLI
         if: steps.detect.outputs.app == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: supabase-cli
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
-          name: next-build-output
-          path: .next/
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+
+      - name: Start local Supabase stack
+        if: steps.detect.outputs.app == 'true'
+        run: |
+          if ! supabase start > "$RUNNER_TEMP/supabase-start.log" 2>&1; then
+            echo "::error::Unable to start the local Supabase stack."
+            exit 1
+          fi
+
+      - name: Apply migrations to the local database
+        if: steps.detect.outputs.app == 'true'
+        run: supabase db reset
+
+      - name: Configure runtime environment for Lighthouse
+        if: steps.detect.outputs.app == 'true'
+        run: |
+          set -euo pipefail
+          status="$(supabase status --output env)"
+          anon_key="$(printf '%s\n' "$status" | sed -n 's/^ANON_KEY=//p' | tr -d '"')"
+          if [ -z "$anon_key" ]; then
+            echo "::error::Supabase did not provide a local anonymous key."
+            exit 1
+          fi
+          {
+            echo "NEXT_PUBLIC_SITE_URL=http://localhost:3000"
+            echo "NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321"
+            echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$anon_key"
+            echo "SKIP_ENV_VALIDATION=1"
+          } >> "$GITHUB_ENV"
+
+      - name: Build app against local Supabase
+        if: steps.detect.outputs.app == 'true'
+        run: pnpm build
 
       # The server command, the readiness pattern and the timeout are NOT
       # inputs to this action. They live in .github/lighthouse/config.json under
@@ -489,3 +510,7 @@ jobs:
           configPath: .github/lighthouse/config.json
           uploadArtifacts: true
           temporaryPublicStorage: false
+
+      - name: Stop local Supabase stack
+        if: always() && steps.supabase-cli.outcome == 'success' && steps.detect.outputs.app == 'true'
+        run: supabase stop
