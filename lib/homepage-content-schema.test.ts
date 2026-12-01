@@ -13,6 +13,7 @@ describe("homepageContentSchema", () => {
     });
 
     expect(parsed.hero_image_url).toBe("https://images.example.test/club.jpg");
+    expect(parsed.sections).toHaveLength(12);
   });
 
   it("rejects unsafe links and images without alt text", () => {

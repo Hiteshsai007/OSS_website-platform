@@ -5,12 +5,17 @@ import {
   Activity,
   ArrowRight,
   ArrowUpRight,
+  Award,
   BookOpen,
+  Building2,
   Code2,
   GitBranch,
   GitPullRequest,
+  Megaphone,
   Star,
+  Trophy,
   Users,
+  type LucideIcon,
 } from "lucide-react";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
@@ -55,6 +60,42 @@ type HomepageViewProps = {
   upcomingEvents: Awaited<ReturnType<typeof listPublishedEvents>>;
   preview?: boolean;
 };
+
+function PublicInfoSection({
+  icon: Icon,
+  label,
+  heading,
+  description,
+  href,
+  linkLabel,
+}: {
+  icon: LucideIcon;
+  label: string;
+  heading: string;
+  description: string;
+  href: string;
+  linkLabel: string;
+}) {
+  return (
+    <section className="mx-auto max-w-6xl px-5 py-10 sm:px-8 sm:py-12">
+      <div className="flex flex-col gap-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
+        <div className="max-w-3xl">
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-[#56d364]/30 bg-[#56d364]/10 text-[#56d364]">
+              <Icon aria-hidden="true" className="size-5" />
+            </span>
+            <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">{label}</p>
+          </div>
+          <h2 className="mt-4 text-xl font-semibold tracking-tight sm:text-2xl">{heading}</h2>
+          <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{description}</p>
+        </div>
+        <Link className="inline-flex shrink-0 items-center gap-2 text-sm font-semibold text-[#56d364] hover:underline" href={href}>
+          {linkLabel} <ArrowRight aria-hidden="true" className="size-4" />
+        </Link>
+      </div>
+    </section>
+  );
+}
 
 export function HomepageView({
   content,
@@ -171,6 +212,16 @@ export function HomepageView({
         )}
       </section>
     ),
+    announcements: (
+      <PublicInfoSection
+        description={content.announcements_description}
+        heading={content.announcements_heading}
+        href="/community"
+        icon={Megaphone}
+        label="Announcements"
+        linkLabel="Community updates"
+      />
+    ),
     pathways: (
       <section aria-labelledby="pathways-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
         <div className="max-w-2xl">
@@ -194,6 +245,56 @@ export function HomepageView({
           ))}
         </div>
       </section>
+    ),
+    about: (
+      <PublicInfoSection
+        description={content.about_description}
+        heading={content.about_heading}
+        href="/about"
+        icon={BookOpen}
+        label="About the club"
+        linkLabel="Learn about the club"
+      />
+    ),
+    team: (
+      <PublicInfoSection
+        description={content.team_description}
+        heading={content.team_heading}
+        href="/team"
+        icon={Users}
+        label="Core team"
+        linkLabel="Team information"
+      />
+    ),
+    leaderboard: (
+      <PublicInfoSection
+        description={content.leaderboard_description}
+        heading={content.leaderboard_heading}
+        href="/leaderboard"
+        icon={Trophy}
+        label="Contributor recognition"
+        linkLabel="Recognition details"
+      />
+    ),
+    sponsors: (
+      <PublicInfoSection
+        description={content.sponsors_description}
+        heading={content.sponsors_heading}
+        href="/sponsors"
+        icon={Building2}
+        label="Sponsors and partners"
+        linkLabel="Partner information"
+      />
+    ),
+    achievements: (
+      <PublicInfoSection
+        description={content.achievements_description}
+        heading={content.achievements_heading}
+        href="/achievements"
+        icon={Award}
+        label="Achievements"
+        linkLabel="Recognition details"
+      />
     ),
     community: (
       <section className="border-y border-[var(--border)] bg-[var(--surface)]">

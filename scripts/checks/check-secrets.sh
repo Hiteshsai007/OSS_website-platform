@@ -49,6 +49,7 @@ SLACK_TOKEN_RE='xox[baprs]-[0-9A-Za-z-]{10,}'
 SLACK_WEBHOOK_RE='https://hooks\.slack\.com/services/[A-Za-z0-9/]{20,}'
 STRIPE_RE='(sk|rk|pk)_(live|test)_[0-9a-zA-Z]{16,}'
 SUPABASE_JWT_RE='eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}'
+SUPABASE_SECRET_RE='sb_secret_[A-Za-z0-9_-]{20,}'
 NPM_TOKEN_RE='npm_[A-Za-z0-9]{36}'
 SENDGRID_RE='SG\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}'
 TWILIO_RE='SK[0-9a-fA-F]{32}'
@@ -86,7 +87,7 @@ mapfile -t TEXT_FILES < <(select_text_files "${FILES[@]:-}")
 scanned=${#TEXT_FILES[@]}
 skipped=$((existing - scanned))
 
-HIGH_CONFIDENCE_RE="$PRIVATE_KEY_RE|$GITHUB_TOKEN_RE|$AWS_KEY_ID_RE|$AWS_SECRET_RE|$GOOGLE_API_RE|$SLACK_TOKEN_RE|$SLACK_WEBHOOK_RE|$STRIPE_RE|$NPM_TOKEN_RE|$SENDGRID_RE|$TWILIO_RE|$SUPABASE_JWT_RE"
+HIGH_CONFIDENCE_RE="$PRIVATE_KEY_RE|$GITHUB_TOKEN_RE|$AWS_KEY_ID_RE|$AWS_SECRET_RE|$GOOGLE_API_RE|$SLACK_TOKEN_RE|$SLACK_WEBHOOK_RE|$STRIPE_RE|$NPM_TOKEN_RE|$SENDGRID_RE|$TWILIO_RE|$SUPABASE_JWT_RE|$SUPABASE_SECRET_RE"
 
 # --- high-confidence patterns ---------------------------------------------
 # One grep over every text file per pattern set. Hits are rare, so the

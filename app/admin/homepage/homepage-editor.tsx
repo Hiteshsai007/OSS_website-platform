@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import type { HomepageContent } from "@/lib/homepage-content-schema";
+import { homepageSectionKeys, type HomepageContent } from "@/lib/homepage-content-schema";
 import { saveHomepageContentAction, type HomepageActionState } from "./actions";
 
 const initialState: HomepageActionState = {};
@@ -32,8 +32,20 @@ const contentFields: Array<{
   { name: "events_heading", label: "Heading", section: "Upcoming events" },
   { name: "events_link_label", label: "Link label", section: "Upcoming events" },
   { name: "events_link_href", label: "Link destination", section: "Upcoming events" },
+  { name: "announcements_heading", label: "Heading", section: "Announcements" },
+  { name: "announcements_description", label: "Description", section: "Announcements", multiline: true },
   { name: "pathways_heading", label: "Heading", section: "Pathways" },
   { name: "pathways_description", label: "Description", section: "Pathways", multiline: true },
+  { name: "about_heading", label: "Heading", section: "About the club" },
+  { name: "about_description", label: "Description", section: "About the club", multiline: true },
+  { name: "team_heading", label: "Heading", section: "Core team" },
+  { name: "team_description", label: "Description", section: "Core team", multiline: true },
+  { name: "leaderboard_heading", label: "Heading", section: "Leaderboard" },
+  { name: "leaderboard_description", label: "Description", section: "Leaderboard", multiline: true },
+  { name: "sponsors_heading", label: "Heading", section: "Sponsors" },
+  { name: "sponsors_description", label: "Description", section: "Sponsors", multiline: true },
+  { name: "achievements_heading", label: "Heading", section: "Achievements" },
+  { name: "achievements_description", label: "Description", section: "Achievements", multiline: true },
   { name: "community_heading", label: "Heading", section: "Community" },
   { name: "community_description", label: "Description", section: "Community", multiline: true },
   { name: "cta_heading", label: "Heading", section: "Call to action" },
@@ -48,7 +60,13 @@ const sectionLabels = {
   featured_projects: "Featured projects",
   github_activity: "GitHub activity",
   upcoming_events: "Upcoming events",
+  announcements: "Announcements",
   pathways: "Pathways",
+  about: "About the club",
+  team: "Core team",
+  leaderboard: "Leaderboard",
+  sponsors: "Sponsors",
+  achievements: "Achievements",
   community: "Community",
   cta: "Call to action",
 } as const;
@@ -62,7 +80,7 @@ export function HomepageEditor({ content }: { content: HomepageContent }) {
     <form action={formAction} className="mt-8 space-y-8">
       <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
         <h2 className="text-xl font-semibold">Section visibility and order</h2>
-        <p className="mt-2 text-sm text-[var(--muted)]">Disabled sections are hidden from visitors. Set a unique position from 1 to 6.</p>
+        <p className="mt-2 text-sm text-[var(--muted)]">Disabled sections are hidden from visitors. Set a unique position from 1 to {homepageSectionKeys.length}.</p>
         <div className="mt-5 grid gap-3 md:grid-cols-2">
           {[...content.sections].sort((a, b) => a.order - b.order).map((section) => (
             <div className="flex items-center gap-4 rounded-lg border border-[var(--border)] p-3" key={section.key}>
@@ -81,7 +99,7 @@ export function HomepageEditor({ content }: { content: HomepageContent }) {
                   aria-label={`${sectionLabels[section.key]} order`}
                   className="w-16 rounded border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-sm text-[var(--foreground)]"
                   defaultValue={section.order}
-                  max={6}
+                  max={homepageSectionKeys.length}
                   min={1}
                   name={`section.${section.key}.order`}
                   required
