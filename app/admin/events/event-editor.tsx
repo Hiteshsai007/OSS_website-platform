@@ -97,6 +97,15 @@ export function EventEditor({ event }: { event?: Event }) {
           <input className="size-4 accent-[#2da44e]" defaultChecked={event?.waitlist_enabled ?? false} name="waitlist_enabled" type="checkbox" />
           Enable waitlist when the event reaches capacity
         </label>
+        <label className="flex items-start gap-3 text-sm font-medium sm:col-span-2">
+          <input className="mt-0.5 size-4 accent-[#2da44e]" defaultChecked={event?.approval_required ?? false} name="approval_required" type="checkbox" />
+          <span>
+            Require organizer approval
+            <span className="mt-1 block text-xs font-normal leading-5 text-[var(--muted)]">
+              Registrations wait for review. Rejecting one frees the place and may move the next waitlisted person into the review queue.
+            </span>
+          </span>
+        </label>
         <p className="text-xs leading-5 text-[var(--muted)] sm:col-span-2">
           Event date and time inputs use India Standard Time (IST). Only published events appear on the public website.
         </p>

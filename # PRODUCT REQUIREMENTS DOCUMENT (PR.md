@@ -1,5 +1,5 @@
 # PRODUCT REQUIREMENTS DOCUMENT (PRD)
-## Official Open Source Software Club Website & Platform
+### Official Open Source Software Club Website & Platform
 **Sai Vidya Institute of Technology (SVIT), Bengaluru**
 
 | Document information | Details |
@@ -19,7 +19,7 @@
 
 ---
 
-# 1. Executive Summary
+## 1. Executive Summary
 
 The OSS Club Platform is a centralized digital ecosystem designed to support the operations, development activities, community and public presence of the Open Source Software Club at Sai Vidya Institute of Technology.
 
@@ -35,11 +35,11 @@ The platform will integrate with GitHub to display real repository information a
 
 The platform will follow an open-source development model: the core team will govern architecture, quality and releases, while club members and external contributors can participate through approved GitHub issues and pull requests.
 
-## 1.1 Product Vision
+### 1.1 Product Vision
 
 Build a developer-centric open-source ecosystem that makes it easier for students and external developers to discover projects, contribute to real software, collaborate with other developers and participate in the growth of the OSS Club.
 
-## 1.2 Primary Objectives
+### 1.2 Primary Objectives
 
 - Establish a professional online identity for the OSS Club.
 - Make club projects and repositories discoverable.
@@ -53,11 +53,11 @@ Build a developer-centric open-source ecosystem that makes it easier for student
 
 ---
 
-# 2. Product Scope
+## 2. Product Scope
 
-## 2.1 Three Platform Areas
+### 2.1 Three Platform Areas
 
-### A. Public Website
+#### A. Public Website
 
 Accessible without authentication.
 
@@ -71,7 +71,7 @@ Responsibilities:
 - Provide contact and sponsorship information.
 - Allow users to register and discover opportunities.
 
-### B. Member Platform
+#### B. Member Platform
 
 Accessible to authenticated users according to permissions.
 
@@ -85,7 +85,7 @@ Responsibilities:
 - View personal contribution history.
 - Access member-specific information.
 
-### C. Management Platform
+#### C. Management Platform
 
 Accessible only to authorized administrators and designated role holders.
 
@@ -101,7 +101,7 @@ Responsibilities:
 - Review audit logs.
 - Configure platform settings.
 
-## 2.2 Non-Goals
+### 2.2 Non-Goals
 
 The platform will not include:
 
@@ -119,7 +119,7 @@ Project documentation, event galleries, certificates, recruitment resumes and ad
 
 ---
 
-# 3. User Personas and Access Categories
+## 3. User Personas and Access Categories
 
 The platform must distinguish between an account, an official club membership and a verified GitHub identity.
 
@@ -139,7 +139,7 @@ A user may be an SVIT student, club member and GitHub contributor simultaneously
 
 These identities must remain independent.
 
-## 3.1 Account Registration
+### 3.1 Account Registration
 
 Registration will be open to the public.
 
@@ -158,7 +158,7 @@ Requirements:
 
 The actual official SVIT email domain must be confirmed before implementation.
 
-## 3.2 Official Membership Lifecycle
+### 3.2 Official Membership Lifecycle
 
 Membership is invitation-based.
 
@@ -188,7 +188,7 @@ Membership statuses:
 
 An account remains active even when membership expires or is revoked.
 
-## 3.3 Student Verification
+### 3.3 Student Verification
 
 SVIT student verification will use official email verification.
 
@@ -198,13 +198,13 @@ Student-only access must be checked by the backend.
 
 ---
 
-# 4. Role-Based Access Control
+## 4. Role-Based Access Control
 
 The platform will implement centralized backend-enforced RBAC.
 
 Frontend visibility is not an authorization mechanism.
 
-## 4.1 Official Leadership Roles
+### 4.1 Official Leadership Roles
 
 | Role | Primary responsibilities |
 |---|---|
@@ -217,7 +217,7 @@ Frontend visibility is not an authorization mechanism.
 
 The President is the Super Admin.
 
-## 4.2 Permission Matrix
+### 4.2 Permission Matrix
 
 | Capability | President | VP | Secretary | Joint Secretary | Tech Lead |
 |---|---|---|---|---|---|
@@ -242,7 +242,7 @@ All permission changes must be audited.
 
 No user may grant themselves elevated permissions.
 
-## 4.3 Leadership Handover
+### 4.3 Leadership Handover
 
 Leadership changes are manual.
 
@@ -254,7 +254,7 @@ Requirements:
 - Permission changes are recorded in audit logs.
 - No automatic date-based leadership transfer.
 
-## 4.4 Faculty Coordinator
+### 4.4 Faculty Coordinator
 
 Faculty Coordinator access must be separately configurable.
 
@@ -262,9 +262,9 @@ Faculty accounts should receive only the oversight permissions explicitly grante
 
 ---
 
-# 5. Information Architecture and Sitemap
+## 5. Information Architecture and Sitemap
 
-## 5.1 Public Website
+### 5.1 Public Website
 
 | Route | Purpose |
 |---|---|
@@ -287,7 +287,7 @@ Faculty accounts should receive only the oversight permissions explicitly grante
 
 The `/resources` route must not exist.
 
-## 5.2 Member Platform
+### 5.2 Member Platform
 
 Suggested routes:
 
@@ -301,7 +301,7 @@ Suggested routes:
 - `/dashboard/settings`
 - `/dashboard/privacy`
 
-## 5.3 Administration Platform
+### 5.3 Administration Platform
 
 Suggested routes:
 
@@ -324,7 +324,7 @@ Every route must enforce server-side authorization.
 
 ---
 
-# 6. Homepage Requirements
+## 6. Homepage Requirements
 
 The homepage is the main public entry point.
 
@@ -359,11 +359,11 @@ Component structure, animations and responsive layout remain developer-managed.
 
 ---
 
-# 7. Project Management System
+## 7. Project Management System
 
 The project management system is a major component of the platform.
 
-## 7.1 Project Sources
+### 7.1 Project Sources
 
 Projects may originate from:
 
@@ -372,7 +372,7 @@ Projects may originate from:
 
 External submissions must be reviewed before being recognized as official club projects.
 
-## 7.2 Project Discovery
+### 7.2 Project Discovery
 
 Project listings should support:
 
@@ -384,7 +384,7 @@ Project listings should support:
 - Contributor information.
 - GitHub repository links.
 
-## 7.3 GitHub Repository Integration
+### 7.3 GitHub Repository Integration
 
 GitHub is the source of truth for repository metadata.
 
@@ -415,7 +415,7 @@ Supabase stores website-specific project metadata:
 
 Webhook synchronization is primary, with scheduled reconciliation as a safeguard.
 
-## 7.4 Project Lifecycle
+### 7.4 Project Lifecycle
 
 Proposed → Planning → Active → On Hold → Completed → Archived.
 
@@ -423,7 +423,7 @@ Project managers can update lifecycle states.
 
 Historical information must remain accessible according to visibility permissions.
 
-## 7.5 Project Proposals
+### 7.5 Project Proposals
 
 Any registered user or approved external contributor may submit a project proposal.
 
@@ -455,7 +455,7 @@ Approved proposals become official projects.
 
 Approval does not automatically grant membership or GitHub repository permissions.
 
-## 7.6 Project Privacy
+### 7.6 Project Privacy
 
 Project visibility options:
 
@@ -476,7 +476,7 @@ Private projects must not leak through:
 
 RLS and server-side authorization must enforce privacy.
 
-## 7.7 Project Archiving
+### 7.7 Project Archiving
 
 Normal dashboard users cannot permanently delete projects.
 
@@ -492,11 +492,11 @@ Archived projects:
 
 ---
 
-# 8. Project Task Management
+## 8. Project Task Management
 
 Each active project may have an internal task board.
 
-## 8.1 Kanban Workflow
+### 8.1 Kanban Workflow
 
 Backlog → To Do → In Progress → In Review → Done.
 
@@ -514,7 +514,7 @@ Features:
 
 Advanced sprint management, dependency tracking and time tracking are deferred.
 
-## 8.2 Permissions
+### 8.2 Permissions
 
 Project leads manage project tasks.
 
@@ -528,7 +528,7 @@ The President retains administrative access.
 
 Other core team members require explicit permission.
 
-## 8.3 Project Communication
+### 8.3 Project Communication
 
 Project communication will use:
 
@@ -542,7 +542,7 @@ Project communication will use:
 
 Direct messaging is not included.
 
-## 8.4 Documentation
+### 8.4 Documentation
 
 GitHub remains the source of truth for README files and technical repository documentation.
 
@@ -559,11 +559,11 @@ Documentation visibility must follow project visibility.
 
 ---
 
-# 9. GitHub Integration
+## 9. GitHub Integration
 
 GitHub integration consists of two independent systems.
 
-## 9.1 Organization GitHub App
+### 9.1 Organization GitHub App
 
 The club will install a GitHub App on its GitHub organization.
 
@@ -589,7 +589,7 @@ The website must not:
 
 All GitHub write actions remain manual through GitHub.
 
-## 9.2 Webhook Processing
+### 9.2 Webhook Processing
 
 Required webhook categories:
 - Repository events.
@@ -607,7 +607,7 @@ Requirements:
 - Monitor failed webhook deliveries.
 - Provide scheduled reconciliation.
 
-## 9.3 Individual GitHub OAuth
+### 9.3 Individual GitHub OAuth
 
 Users can connect one GitHub account to one platform account.
 
@@ -620,7 +620,7 @@ The system must:
 - Prevent duplicate account linking.
 - Request minimal OAuth scopes.
 
-## 9.4 GitHub Account Replacement
+### 9.4 GitHub Account Replacement
 
 When replacing a linked account:
 
@@ -636,7 +636,7 @@ When replacing a linked account:
 
 Historical contributions must never be silently reassigned to a different GitHub identity.
 
-## 9.5 Verification Indicators
+### 9.5 Verification Indicators
 
 Two independent verification indicators are required:
 
@@ -652,7 +652,7 @@ Membership badges must reflect suspended, expired or revoked status.
 
 ---
 
-# 10. Contribution Management
+## 10. Contribution Management
 
 The Contribute page should make participation straightforward.
 
@@ -668,7 +668,7 @@ Features:
 - PR review status.
 - Recognition.
 
-## 10.1 Contribution Workflow
+### 10.1 Contribution Workflow
 
 1. Discover a project.
 2. Explore its issues.
@@ -682,7 +682,7 @@ Features:
 10. Platform tracks relevant GitHub activity.
 11. Merged contribution becomes eligible for recognition.
 
-## 10.2 Assignment Request Statuses
+### 10.2 Assignment Request Statuses
 
 - Submitted.
 - Under Review.
@@ -697,11 +697,11 @@ The website records assignment requests but does not write assignments to GitHub
 
 ---
 
-# 11. Event Management
+## 11. Event Management
 
 The event system supports public and internal club events.
 
-## 11.1 Event Features
+### 11.1 Event Features
 
 - Create and edit events.
 - Online registration.
@@ -716,7 +716,7 @@ The event system supports public and internal club events.
 - Event analytics.
 - Notifications.
 
-## 11.2 Event Eligibility
+### 11.2 Event Eligibility
 
 Each event can configure one of the following:
 
@@ -725,7 +725,7 @@ Each event can configure one of the following:
 - Approved club members only.
 - Invitation only.
 
-## 11.3 Registration Workflow
+### 11.3 Registration Workflow
 
 Event registration may use:
 
@@ -745,7 +745,7 @@ Registration statuses should include:
 
 Capacity and waitlist rules must be configurable.
 
-## 11.4 Manual Attendance
+### 11.4 Manual Attendance
 
 Attendance will be recorded manually.
 
@@ -760,7 +760,7 @@ Organizer dashboard:
 
 QR check-in is explicitly out of scope.
 
-## 11.5 Certificates
+### 11.5 Certificates
 
 Certificate eligibility is configurable per event.
 
@@ -775,7 +775,7 @@ Possible conditions:
 
 The system should explain why a participant is or is not eligible.
 
-## 11.6 Certificate Generation
+### 11.6 Certificate Generation
 
 Requirements:
 - PDF certificate generation.
@@ -790,7 +790,7 @@ Requirements:
 
 QR certificate verification is separate from QR event attendance.
 
-## 11.7 Event Feedback
+### 11.7 Event Feedback
 
 Feedback forms may be anonymous or identified.
 
@@ -803,7 +803,7 @@ Duplicate submissions must be controlled.
 
 Anonymous responses must not be exposed with identifying information.
 
-## 11.8 Event Updates
+### 11.8 Event Updates
 
 Cancellation or rescheduling must trigger notifications.
 
@@ -815,7 +815,7 @@ The platform must:
 - Track email delivery.
 - Update member dashboards.
 
-## 11.9 Calendar Integration
+### 11.9 Calendar Integration
 
 Support:
 - `.ics` calendar export.
@@ -825,7 +825,7 @@ Support:
 
 No calendar account OAuth integration is required.
 
-## 11.10 Event Galleries
+### 11.10 Event Galleries
 
 Authorized organizers can:
 - Upload photographs.
@@ -840,11 +840,11 @@ Respect file security, visibility and photo consent requirements.
 
 ---
 
-# 12. Community Platform
+## 12. Community Platform
 
 The community platform supports open discussion and collaboration.
 
-## 12.1 Features
+### 12.1 Features
 
 - Public discussion channels.
 - Registered-user discussions.
@@ -859,7 +859,7 @@ The community platform supports open discussion and collaboration.
 - Notifications.
 - Moderation.
 
-## 12.2 Posting Permissions
+### 12.2 Posting Permissions
 
 All verified registered users may post in channels where their permissions allow.
 
@@ -867,7 +867,7 @@ External contributors may participate in public discussions.
 
 Private channels remain restricted.
 
-## 12.3 Post Editing
+### 12.3 Post Editing
 
 Users may edit their own posts and comments within a configurable time window.
 
@@ -881,7 +881,7 @@ Requirements:
 
 The default editing window will be configured during implementation.
 
-## 12.4 Reporting and Moderation
+### 12.4 Reporting and Moderation
 
 Users can report:
 - Spam.
@@ -905,7 +905,7 @@ Moderation capabilities:
 - Notify affected users.
 - Record moderation outcomes.
 
-## 12.5 Appeals
+### 12.5 Appeals
 
 A disputed moderation decision must be reviewed by a different moderator.
 
@@ -913,7 +913,7 @@ Unresolved cases may escalate to the President or designated senior authority.
 
 The original moderator cannot be the sole reviewer of their own disputed decision.
 
-## 12.6 Direct Messaging
+### 12.6 Direct Messaging
 
 Direct messaging is explicitly excluded.
 
@@ -927,9 +927,9 @@ Project discussions and task comments remain supported.
 
 ---
 
-# 13. Developer Profiles and Contributor Recognition
+## 13. Developer Profiles and Contributor Recognition
 
-## 13.1 Developer Profiles
+### 13.1 Developer Profiles
 
 Profile fields:
 - Name.
@@ -951,7 +951,7 @@ Visibility options:
 
 Email, phone number and attendance information must be private by default.
 
-## 13.2 Public Contributor Profiles
+### 13.2 Public Contributor Profiles
 
 A contributor portfolio must remain separate from the private member dashboard.
 
@@ -965,7 +965,7 @@ Public profile moderation must support:
 - Appeals.
 - Audit logs.
 
-## 13.3 Leaderboard
+### 13.3 Leaderboard
 
 The leaderboard supports:
 - All-time rankings.
@@ -976,7 +976,7 @@ Participation is optional.
 
 Users may opt out of public leaderboard visibility without losing their private contribution history.
 
-## 13.4 Contribution Score
+### 13.4 Contribution Score
 
 The score must be transparent and based on verified activity.
 
@@ -997,7 +997,7 @@ Rules:
 
 Exact weights will be configured after initial usage and validation.
 
-## 13.5 Achievements
+### 13.5 Achievements
 
 Support automatic and manual achievements.
 
@@ -1018,11 +1018,11 @@ Achievement records must include:
 
 ---
 
-# 14. Recruitment Management
+## 14. Recruitment Management
 
 The recruitment platform manages club recruitment applications.
 
-## 14.1 Application Fields
+### 14.1 Application Fields
 
 - Name.
 - SVIT email.
@@ -1045,7 +1045,7 @@ The recruitment platform manages club recruitment applications.
 
 External applicants may have different required fields.
 
-## 14.2 Recruitment Workflow
+### 14.2 Recruitment Workflow
 
 Submitted → Initial Screening → Shortlisted → Interview Scheduled → Interview Completed → Selected / Rejected.
 
@@ -1058,7 +1058,7 @@ Features:
 - Email notifications.
 - Historical records.
 
-## 14.3 Evaluation
+### 14.3 Evaluation
 
 Evaluation categories:
 - Technical knowledge.
@@ -1070,7 +1070,7 @@ Evaluation categories:
 
 Support configurable scores, weights and role-specific evaluation rubrics.
 
-## 14.4 Decision Authority
+### 14.4 Decision Authority
 
 Recruitment committee:
 - Reviews applications.
@@ -1084,9 +1084,9 @@ Application and evaluation records must be restricted to authorized personnel.
 
 ---
 
-# 15. Membership and Alumni Management
+## 15. Membership and Alumni Management
 
-## 15.1 Membership Duration
+### 15.1 Membership Duration
 
 Configurable membership duration:
 - Academic period.
@@ -1095,7 +1095,7 @@ Configurable membership duration:
 - Grace periods.
 - Suspension and revocation rules.
 
-## 15.2 Expiration
+### 15.2 Expiration
 
 The system should:
 - Notify members before expiration.
@@ -1104,7 +1104,7 @@ The system should:
 - Suspend member-only permissions after grace expiry.
 - Preserve accounts and historical contributions.
 
-## 15.3 Alumni
+### 15.3 Alumni
 
 Graduated or departing members may transition to Alumni status.
 
@@ -1131,9 +1131,9 @@ Alumni do not receive leadership or administrative permissions automatically.
 
 ---
 
-# 16. Sponsor and Partner Management
+## 16. Sponsor and Partner Management
 
-## 16.1 Public Sponsor Directory
+### 16.1 Public Sponsor Directory
 
 Display:
 - Sponsor logos.
@@ -1145,7 +1145,7 @@ Display:
 
 Only approved sponsor information may be published.
 
-## 16.2 Internal Sponsor Dashboard
+### 16.2 Internal Sponsor Dashboard
 
 Authorized administrators can manage:
 - Sponsor tiers.
@@ -1160,7 +1160,7 @@ Authorized administrators can manage:
 
 Sponsors do not receive platform accounts in the initial scope.
 
-## 16.3 Sponsorship Pipeline
+### 16.3 Sponsorship Pipeline
 
 New → Under Review → Contacted → Negotiating → Accepted / Rejected / Closed.
 
@@ -1173,7 +1173,7 @@ Support:
 
 Sponsor contact information is private.
 
-## 16.4 Configurable Sponsorship Tiers
+### 16.4 Configurable Sponsorship Tiers
 
 Administrators can:
 - Create tiers.
@@ -1189,9 +1189,9 @@ Only approved active tiers appear publicly.
 
 ---
 
-# 17. Announcements and Content Management
+## 17. Announcements and Content Management
 
-## 17.1 Announcement Management
+### 17.1 Announcement Management
 
 Authorized users can create, edit, schedule, publish and archive announcements.
 
@@ -1210,13 +1210,13 @@ Features:
 - Maintain revision history.
 - Audit publishing decisions.
 
-## 17.2 Approval Workflow
+### 17.2 Approval Workflow
 
 Routine announcements may be published directly by authorized users.
 
 Important or sensitive announcements require approval from the President or designated approver.
 
-## 17.3 Hybrid CMS
+### 17.3 Hybrid CMS
 
 Frequently changing content is managed through the administration dashboard.
 
@@ -1239,7 +1239,7 @@ The following remain developer-managed:
 
 CMS changes should support preview, revisions and rollback.
 
-## 17.4 Social Integrations
+### 17.4 Social Integrations
 
 Configurable external links:
 - GitHub.
@@ -1255,7 +1255,7 @@ Only genuine active club accounts should be displayed.
 
 ---
 
-# 18. Search
+## 18. Search
 
 Implement PostgreSQL full-text search through Supabase.
 
@@ -1281,9 +1281,9 @@ There is no learning-resource search category.
 
 ---
 
-# 19. Notifications and Email
+## 19. Notifications and Email
 
-## 19.1 Notification System
+### 19.1 Notification System
 
 Support:
 - In-app notifications.
@@ -1300,7 +1300,7 @@ Notification center features:
 
 Browser push notifications are not required.
 
-## 19.2 Notification Categories
+### 19.2 Notification Categories
 
 - Security.
 - Membership.
@@ -1318,7 +1318,7 @@ Browser push notifications are not required.
 
 Security notifications are mandatory and cannot be disabled through normal notification preferences.
 
-## 19.3 Email Provider
+### 19.3 Email Provider
 
 Use Resend for transactional emails.
 
@@ -1345,9 +1345,9 @@ Requirements:
 
 ---
 
-# 20. Technical Architecture
+## 20. Technical Architecture
 
-## 20.1 Architecture Style
+### 20.1 Architecture Style
 
 Use a **modular monolithic architecture**.
 
@@ -1370,7 +1370,7 @@ Shared infrastructure:
 
 Microservices are not required for the initial platform.
 
-## 20.2 Technology Stack
+### 20.2 Technology Stack
 
 | Layer | Technology |
 |---|---|
@@ -1392,7 +1392,7 @@ Microservices are not required for the initial platform.
 | Error monitoring | Sentry |
 | Website analytics | Plausible or Umami, provider to be selected |
 
-## 20.3 Application Boundaries
+### 20.3 Application Boundaries
 
 Feature modules should be separated logically.
 
@@ -1419,7 +1419,7 @@ Suggested modules:
 - CMS
 - Storage
 
-## 20.4 Frontend Organization
+### 20.4 Frontend Organization
 
 Suggested structure:
 
@@ -1470,13 +1470,13 @@ Client components should be reserved for interactive functionality.
 
 ---
 
-# 21. Database Architecture
+## 21. Database Architecture
 
 Use Supabase PostgreSQL with a modular relational schema.
 
 All database schema changes must be version-controlled through Supabase CLI migrations.
 
-## 21.1 Core Entities
+### 21.1 Core Entities
 
 | Domain | Main tables |
 |---|---|
@@ -1502,7 +1502,7 @@ All database schema changes must be version-controlled through Supabase CLI migr
 
 These are logical entities. Exact table names and normalization should be validated during database design.
 
-## 21.2 Database Requirements
+### 21.2 Database Requirements
 
 - Foreign key integrity.
 - Appropriate indexes.
@@ -1515,7 +1515,7 @@ These are logical entities. Exact table names and normalization should be valida
 - RLS policies.
 - Migration rollback strategy.
 
-## 21.3 Row Level Security
+### 21.3 Row Level Security
 
 RLS must be enabled for all exposed tables containing protected information.
 
@@ -1534,7 +1534,7 @@ Service-role credentials must only be used in trusted server environments.
 
 ---
 
-# 22. File Storage
+## 22. File Storage
 
 Use Supabase Storage.
 
@@ -1547,7 +1547,7 @@ File categories:
 - Recruitment resumes.
 - Administrative documents.
 
-## 22.1 Storage Security
+### 22.1 Storage Security
 
 Implement:
 - Separate public and private buckets.
@@ -1566,7 +1566,7 @@ Files must not become publicly accessible before required security checks are co
 
 If the malware scanning provider is unavailable, files should remain quarantined rather than being automatically trusted.
 
-## 22.2 Privacy and Consent
+### 22.2 Privacy and Consent
 
 Event gallery uploads must respect participant consent and image removal requests.
 
@@ -1574,7 +1574,7 @@ Private recruitment and administrative documents must never use public storage U
 
 ---
 
-# 23. Background Jobs and Integrations
+## 23. Background Jobs and Integrations
 
 Use Supabase Edge Functions, durable queue patterns and Supabase Cron.
 
@@ -1603,9 +1603,9 @@ Long-running operations should not block user-facing requests.
 
 ---
 
-# 24. Infrastructure and Environments
+## 24. Infrastructure and Environments
 
-## 24.1 Ownership
+### 24.1 Ownership
 
 Production infrastructure belongs to the OSS Club.
 
@@ -1615,7 +1615,7 @@ Authorized administrators receive individual access.
 
 The President governs administrative access and handover.
 
-## 24.2 Environments
+### 24.2 Environments
 
 Maintain three separate environments:
 
@@ -1631,7 +1631,7 @@ Never use production secrets in development.
 
 Staging should use synthetic or sanitized data.
 
-## 24.3 Deployment
+### 24.3 Deployment
 
 - Next.js hosted on Vercel.
 - Supabase provides backend infrastructure.
@@ -1640,7 +1640,7 @@ Staging should use synthetic or sanitized data.
 - Environment-specific secrets are configured securely.
 - Production releases require approval.
 
-## 24.4 Initial Domain
+### 24.4 Initial Domain
 
 Use the Vercel-provided subdomain initially.
 
@@ -1656,9 +1656,9 @@ Domain migration requirements:
 
 ---
 
-# 25. CI/CD and Code Governance
+## 25. CI/CD and Code Governance
 
-## 25.1 GitHub Actions
+### 25.1 GitHub Actions
 
 Required checks:
 - Linting.
@@ -1671,7 +1671,7 @@ Required checks:
 - Dependency scanning.
 - Secret detection.
 
-## 25.2 Branching and Review
+### 25.2 Branching and Review
 
 - Feature branches.
 - Pull-request-only production changes.
@@ -1685,7 +1685,7 @@ At least one authorized core team approval is required.
 
 Technical changes should be reviewed by relevant Tech Leads where appropriate.
 
-## 25.3 Release Process
+### 25.3 Release Process
 
 1. Developer creates feature branch.
 2. Developer implements changes.
@@ -1706,9 +1706,9 @@ Rollback procedures must be documented.
 
 ---
 
-# 26. Design System and User Experience
+## 26. Design System and User Experience
 
-## 26.1 Visual Direction
+### 26.1 Visual Direction
 
 The website should be developer-centric and GitHub-inspired.
 
@@ -1725,25 +1725,25 @@ Design characteristics:
 
 Avoid generic college festival website styling.
 
-## 26.2 Theme
+### 26.2 Theme
 
 - Dark mode by default.
 - Light mode supported.
 - User preference persisted.
 - GitHub green accent: `#2DA44E`.
 
-## 26.3 Typography
+### 26.3 Typography
 
 - Inter or Geist for primary text.
 - JetBrains Mono for technical metadata and code-related information.
 
-## 26.4 Responsive Design
+### 26.4 Responsive Design
 
 Support desktop, tablet and mobile equally.
 
 All navigation and interactive features must work on supported screen sizes.
 
-## 26.5 Accessibility
+### 26.5 Accessibility
 
 Target WCAG 2.2 AA.
 
@@ -1758,7 +1758,7 @@ Requirements:
 - Accessible error messages.
 - Accessible dialogs and menus.
 
-## 26.6 Browser Compatibility
+### 26.6 Browser Compatibility
 
 Officially support the latest two stable versions of:
 - Chrome.
@@ -1772,11 +1772,11 @@ Major releases must undergo cross-browser validation.
 
 ---
 
-# 27. Security Requirements
+## 27. Security Requirements
 
 Security is a platform-wide requirement.
 
-## 27.1 Authentication
+### 27.1 Authentication
 
 - Email verification.
 - Secure password recovery.
@@ -1786,13 +1786,13 @@ Security is a platform-wide requirement.
 - Login rate limiting.
 - Secure account linking.
 
-## 27.2 MFA
+### 27.2 MFA
 
 MFA should be supported.
 
 It is mandatory for administrators and privileged accounts.
 
-## 27.3 Authorization
+### 27.3 Authorization
 
 - Backend-enforced RBAC.
 - RLS.
@@ -1801,7 +1801,7 @@ It is mandatory for administrators and privileged accounts.
 - No self-granting permissions.
 - Audit sensitive actions.
 
-## 27.4 Bot Protection
+### 27.4 Bot Protection
 
 Use adaptive CAPTCHA.
 
@@ -1817,7 +1817,7 @@ Apply protection to:
 
 Combine CAPTCHA with email verification and rate limiting.
 
-## 27.5 Application Security
+### 27.5 Application Security
 
 Implement:
 - Server-side validation.
@@ -1832,7 +1832,7 @@ Implement:
 - API rate limiting.
 - Abuse monitoring.
 
-## 27.6 Vulnerability Management
+### 27.6 Vulnerability Management
 
 Severity categories:
 - Critical.
@@ -1844,7 +1844,7 @@ Maintain vulnerability tracking, remediation ownership and deadlines.
 
 Conduct an independent penetration test before major public launch.
 
-## 27.7 Security Incident Management
+### 27.7 Security Incident Management
 
 Incident severity:
 - Critical.
@@ -1864,9 +1864,9 @@ Major incidents require a postmortem.
 
 ---
 
-# 28. Privacy and Data Governance
+## 28. Privacy and Data Governance
 
-## 28.1 User Rights
+### 28.1 User Rights
 
 Users should be able to:
 - Download their profile data.
@@ -1883,7 +1883,7 @@ Deletion requests must be verified.
 
 The system should preserve legitimate institutional records and other users' historical activity where required.
 
-## 28.2 Retention
+### 28.2 Retention
 
 Use configurable category-based retention policies.
 
@@ -1902,7 +1902,7 @@ Automated deletion or anonymization jobs must be audited.
 
 Legal or institutional retention exceptions must be documented.
 
-## 28.3 Privacy-Focused Website Analytics
+### 28.3 Privacy-Focused Website Analytics
 
 Use Plausible or Umami, provider to be selected.
 
@@ -1919,9 +1919,9 @@ Website analytics must remain separate from Supabase business analytics.
 
 ---
 
-# 29. Analytics and Reporting
+## 29. Analytics and Reporting
 
-## 29.1 Platform Analytics
+### 29.1 Platform Analytics
 
 Track:
 - Total registered users.
@@ -1937,14 +1937,14 @@ Track:
 
 Learning analytics are excluded.
 
-## 29.2 Access
+### 29.2 Access
 
 - President: full analytics.
 - Authorized core members: relevant assigned analytics.
 - Public: approved aggregated statistics.
 - Sensitive records: restricted access.
 
-## 29.3 Reports
+### 29.3 Reports
 
 Support:
 - Date-range filtering.
@@ -1958,9 +1958,9 @@ All sensitive exports must be audited.
 
 ---
 
-# 30. Monitoring and Observability
+## 30. Monitoring and Observability
 
-## 30.1 Monitoring Stack
+### 30.1 Monitoring Stack
 
 Use:
 - Sentry for frontend/backend errors and performance.
@@ -1970,7 +1970,7 @@ Use:
 - Resend delivery monitoring.
 - Independent uptime monitoring.
 
-## 30.2 Monitoring Requirements
+### 30.2 Monitoring Requirements
 
 Track:
 - Application errors.
@@ -1986,7 +1986,7 @@ Track:
 
 Secrets and unnecessary personal information must be scrubbed from logs.
 
-## 30.3 Uptime Target
+### 30.3 Uptime Target
 
 Production availability target: **99.9% monthly uptime**.
 
@@ -2004,9 +2004,9 @@ Planned maintenance should be documented.
 
 ---
 
-# 31. Performance and Scalability
+## 31. Performance and Scalability
 
-## 31.1 Performance Targets
+### 31.1 Performance Targets
 
 | Metric | Target |
 |---|---|
@@ -2017,7 +2017,7 @@ Planned maintenance should be documented.
 
 Measure on representative desktop and mobile configurations.
 
-## 31.2 Optimization
+### 31.2 Optimization
 
 - Server-side rendering.
 - Appropriate caching.
@@ -2029,7 +2029,7 @@ Measure on representative desktop and mobile configurations.
 - Pagination.
 - Background processing.
 
-## 31.3 Initial Scale Target
+### 31.3 Initial Scale Target
 
 Design for:
 - 5,000 registered users.
@@ -2041,9 +2041,9 @@ Avoid premature distributed infrastructure.
 
 ---
 
-# 32. Disaster Recovery
+## 32. Disaster Recovery
 
-## 32.1 Backup Strategy
+### 32.1 Backup Strategy
 
 - Automated daily database backups.
 - Point-in-time recovery where supported by the selected Supabase plan.
@@ -2054,7 +2054,7 @@ Avoid premature distributed infrastructure.
 
 The selected Supabase plan must be verified against the required recovery targets.
 
-## 32.2 Recovery Objectives
+### 32.2 Recovery Objectives
 
 | Metric | Target |
 |---|---|
@@ -2065,7 +2065,7 @@ RPO represents the maximum target data loss.
 
 RTO represents the target time to restore critical platform functionality.
 
-## 32.3 Recovery Process
+### 32.3 Recovery Process
 
 1. Detect and declare the incident.
 2. Assign recovery responsibility.
@@ -2081,7 +2081,7 @@ Recovery targets must be validated through periodic disaster recovery exercises.
 
 ---
 
-# 33. Contact and Public Inquiries
+## 33. Contact and Public Inquiries
 
 The Contact page should contain:
 - Club contact information.
@@ -2107,25 +2107,25 @@ A full support-ticket system is not required.
 
 ---
 
-# 34. Functional Acceptance Criteria
+## 34. Functional Acceptance Criteria
 
 The following criteria establish baseline release expectations.
 
-## Authentication
+### Authentication
 - Users can register and verify email.
 - Google and GitHub sign-in work.
 - Unverified accounts cannot access protected features.
 - Users cannot assign themselves membership or administrative roles.
 - MFA is enforced for privileged accounts.
 
-## Membership
+### Membership
 - Authorized administrators can invite users.
 - Users can accept invitations.
 - Approval and rejection workflows work.
 - Expired memberships lose member-only permissions.
 - Historical membership records remain available.
 
-## GitHub
+### GitHub
 - Repository metadata synchronizes correctly.
 - Webhook signatures are verified.
 - Duplicate webhook events do not create duplicate records.
@@ -2133,14 +2133,14 @@ The following criteria establish baseline release expectations.
 - One GitHub identity cannot be linked to multiple platform accounts.
 - No website operation can modify GitHub repositories.
 
-## Projects
+### Projects
 - Authorized users can create and update projects.
 - Project proposals follow approval workflows.
 - Private projects remain inaccessible to unauthorized users.
 - Project task permissions are enforced.
 - Archiving preserves historical data.
 
-## Events
+### Events
 - Authorized organizers can create events.
 - Eligibility rules are enforced.
 - Registration capacity is respected.
@@ -2149,26 +2149,26 @@ The following criteria establish baseline release expectations.
 - Event changes notify affected participants.
 - Certificates are generated only for eligible users.
 
-## Community
+### Community
 - Channel permissions are enforced.
 - Users can report inappropriate content.
 - Moderators can review reports.
 - Appeals follow the escalation hierarchy.
 - Direct messaging is not available.
 
-## Recruitment
+### Recruitment
 - Applicants can submit applications.
 - Authorized reviewers can evaluate applications.
 - Interview and decision history is retained.
 - Unauthorized users cannot access sensitive applications.
 
-## Storage
+### Storage
 - File type and signature validation work.
 - Malware scanning and quarantine work.
 - Private files require authorized access.
 - Unauthorized users cannot retrieve private files.
 
-## Administration
+### Administration
 - Administrative routes require appropriate permissions.
 - Sensitive actions create audit records.
 - Permission overrides are recorded.
@@ -2177,11 +2177,11 @@ The following criteria establish baseline release expectations.
 
 ---
 
-# 35. Testing Strategy
+## 35. Testing Strategy
 
 Testing must be integrated into development rather than postponed until the end.
 
-## 35.1 Unit Testing
+### 35.1 Unit Testing
 
 Test:
 - Business logic.
@@ -2192,7 +2192,7 @@ Test:
 - Event eligibility.
 - Certificate eligibility.
 
-## 35.2 Integration Testing
+### 35.2 Integration Testing
 
 Test:
 - Supabase database operations.
@@ -2204,7 +2204,7 @@ Test:
 - Background jobs.
 - File storage.
 
-## 35.3 End-to-End Testing
+### 35.3 End-to-End Testing
 
 Test critical journeys:
 - Registration.
@@ -2218,7 +2218,7 @@ Test critical journeys:
 - Recruitment application.
 - Administrative publishing.
 
-## 35.4 Security Testing
+### 35.4 Security Testing
 
 Test:
 - Unauthorized route access.
@@ -2230,7 +2230,7 @@ Test:
 - Account linking conflicts.
 - Sensitive data exposure.
 
-## 35.5 Performance Testing
+### 35.5 Performance Testing
 
 Validate:
 - Homepage performance.
@@ -2241,7 +2241,7 @@ Validate:
 - GitHub synchronization.
 - Background job throughput.
 
-## 35.6 Accessibility Testing
+### 35.6 Accessibility Testing
 
 Validate:
 - Keyboard navigation.
@@ -2255,7 +2255,7 @@ All required tests must pass before production deployment.
 
 ---
 
-# 36. MVP and Phased Roadmap
+## 36. MVP and Phased Roadmap
 
 The complete platform vision is the long-term product scope.
 
@@ -2263,11 +2263,11 @@ The MVP is deliberately smaller.
 
 Delivery is flexible and based on acceptance criteria, not a fixed deadline.
 
-## Phase 1 – Foundation-First MVP
+### Phase 1 – Foundation-First MVP
 
 **Objective:** Establish the official public platform and core infrastructure.
 
-### Public Website
+#### Public Website
 - Homepage.
 - About.
 - Projects.
@@ -2278,7 +2278,7 @@ Delivery is flexible and based on acceptance criteria, not a fixed deadline.
 - Contact.
 - Join.
 
-### Authentication
+#### Authentication
 - Email/password.
 - Google OAuth.
 - GitHub OAuth.
@@ -2286,21 +2286,21 @@ Delivery is flexible and based on acceptance criteria, not a fixed deadline.
 - Basic profiles.
 - Secure sessions.
 
-### GitHub
+#### GitHub
 - Organization GitHub App.
 - Repository synchronization.
 - Repository directory.
 - GitHub identity verification.
 - Basic contribution visibility.
 
-### Projects
+#### Projects
 - Project listing.
 - Project details.
 - Basic project creation and administration.
 - External project proposal workflow.
 - Project visibility.
 
-### Events
+#### Events
 - Event listings.
 - Event details.
 - Registration.
@@ -2308,13 +2308,13 @@ Delivery is flexible and based on acceptance criteria, not a fixed deadline.
 - Basic organizer administration.
 - Manual attendance.
 
-### Membership
+#### Membership
 - Membership invitations.
 - Acceptance.
 - Approval.
 - Basic membership management.
 
-### Administration
+#### Administration
 - Basic dashboard.
 - User management.
 - Project management.
@@ -2322,7 +2322,7 @@ Delivery is flexible and based on acceptance criteria, not a fixed deadline.
 - Membership management.
 - Basic CMS.
 
-### Infrastructure
+#### Infrastructure
 - Supabase environments.
 - Database migrations.
 - RLS.
@@ -2334,7 +2334,7 @@ Delivery is flexible and based on acceptance criteria, not a fixed deadline.
 
 **Phase 1 release gate:** Core journeys work end to end, security tests pass, critical RLS policies are validated, public pages meet performance and accessibility targets, and production recovery procedures are documented.
 
-## Phase 2 – Collaboration and Club Operations
+### Phase 2 – Collaboration and Club Operations
 
 **Objective:** Expand the platform into a full member and contributor workspace.
 
@@ -2355,7 +2355,7 @@ Features:
 - Advanced membership lifecycle.
 - Project documentation management.
 
-## Phase 3 – Advanced Ecosystem
+### Phase 3 – Advanced Ecosystem
 
 **Objective:** Improve recognition, reporting, governance and sustainability.
 
@@ -2376,7 +2376,7 @@ Feature dependencies may require some supporting infrastructure from later phase
 
 ---
 
-# 37. MVP Success Metrics
+## 37. MVP Success Metrics
 
 Measure the initial release across five dimensions.
 
@@ -2398,9 +2398,9 @@ Analytics must distinguish between:
 
 ---
 
-# 38. Engineering Governance and Ownership
+## 38. Engineering Governance and Ownership
 
-## 38.1 Development Model
+### 38.1 Development Model
 
 Use a hybrid open-source model.
 
@@ -2427,7 +2427,7 @@ External contributors:
 - Follow contribution guidelines.
 - Submit pull requests.
 
-## 38.2 Code Review Rules
+### 38.2 Code Review Rules
 
 - Pull requests are mandatory.
 - Authors cannot approve their own PRs.
@@ -2437,7 +2437,7 @@ External contributors:
 - Only designated maintainers may merge.
 - Technical changes should receive appropriate Tech Lead review.
 
-## 38.3 Infrastructure Handover
+### 38.3 Infrastructure Handover
 
 All infrastructure must remain club-controlled.
 
@@ -2457,7 +2457,7 @@ Leadership transitions must include an infrastructure access review.
 
 ---
 
-# 39. Risks and Mitigation
+## 39. Risks and Mitigation
 
 | Risk | Mitigation |
 |---|---|
@@ -2477,7 +2477,7 @@ Leadership transitions must include an infrastructure access review.
 
 ---
 
-# 40. Open Decisions and Implementation Dependencies
+## 40. Open Decisions and Implementation Dependencies
 
 The product vision and major architecture decisions are established.
 
@@ -2507,7 +2507,7 @@ The existing `OSS_website` repository should be audited before implementation de
 
 ---
 
-# 41. Final Product Principles
+## 41. Final Product Principles
 
 All product and engineering decisions must follow these principles:
 
@@ -2524,7 +2524,7 @@ All product and engineering decisions must follow these principles:
 
 ---
 
-# 42. Definition of Product Completion
+## 42. Definition of Product Completion
 
 The platform's long-term vision is considered implemented when:
 
@@ -2546,7 +2546,7 @@ The MVP is complete independently when its Phase 1 release gates are satisfied.
 
 ---
 
-# Conclusion
+## Conclusion
 
 The OSS Club Platform is intended to become the central digital infrastructure of the Open Source Software Club at Sai Vidya Institute of Technology.
 

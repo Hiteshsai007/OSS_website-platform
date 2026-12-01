@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { eventEditorSchema } from "@/lib/event-schema";
 import { requireEventManager } from "@/lib/auth/require-event-manager";
+import { certificateTemplateInputSchema } from "@/lib/certificate-schema";
 
 export type EventActionState = {
   error?: string;
@@ -30,6 +31,7 @@ function parseEventForm(formData: FormData) {
     status: formString(formData, "status"),
     capacity: formString(formData, "capacity"),
     waitlist_enabled: formData.get("waitlist_enabled") === "on",
+    approval_required: formData.get("approval_required") === "on",
     registration_opens_at: formString(formData, "registration_opens_at"),
     registration_closes_at: formString(formData, "registration_closes_at"),
   });
@@ -155,4 +157,159 @@ export async function updateEventAttendanceAction(
   revalidatePath(`/admin/events/${eventId}`);
   revalidatePath("/dashboard/events");
   return { success: "Attendance updated." };
+}
+
+export async function reviewEventRegistrationAction(
+  eventId: string,
+  registrationId: string,
+  _previousState: EventActionState,
+  formData: FormData,
+): Promise<EventActionState> {
+  if (!z.string().uuid().safeParse(eventId).success || !z.string().uuid().safeParse(registrationId).success) {
+    return { error: "Invalid event or registration identifier." };
+  }
+
+  const parsedDecision = z.enum(["approve", "reject"]).safeParse(formString(formData, "decision"));
+  if (!parsedDecision.success) {
+    return { error: "Choose whether to approve or reject this registration." };
+  }
+
+  const supabase = await requireEventManager();
+  const { data, error } = await supabase.rpc("review_event_registration", {
+    target_event_id: eventId,
+    target_registration_id: registrationId,
+    target_decision: parsedDecision.data,
+  });
+
+  if (error) {
+    if (error.code === "42501") {
+      return { error: "You do not have permission to review event registrations." };
+    }
+    if (error.code === "22023") {
+      return { error: error.message };
+    }
+    throw new Error(`Unable to review event registration: ${error.message}`);
+  }
+
+  const reviewedStatus = z.enum(["approved", "rejected"]).parse(data);
+  revalidatePath(`/admin/events/${eventId}`);
+  revalidatePath("/dashboard/events");
+  return { success: `Registration ${reviewedStatus}.` };
+}
+
+export async function saveCertificateTemplateAction(
+  eventId: string,
+  _previousState: EventActionState,
+  formData: FormData,
+): Promise<EventActionState> {
+  if (!z.string().uuid().safeParse(eventId).success) {
+    return { error: "Invalid event identifier." };
+  }
+
+  const parsed = certificateTemplateInputSchema.safeParse({
+    title: formString(formData, "title"),
+    issuer_name: formString(formData, "issuer_name"),
+    signatory_name: formString(formData, "signatory_name"),
+    signatory_title: formString(formData, "signatory_title"),
+    accent_color: formString(formData, "accent_color"),
+    eligibility_conditions: formData.getAll("eligibility_conditions")
+      .filter((value): value is string => typeof value === "string"),
+  });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the certificate template details." };
+  }
+
+  const supabase = await requireEventManager();
+  const { error } = await supabase
+    .from("certificate_templates")
+    .upsert({
+      event_id: eventId,
+      ...parsed.data,
+    }, { onConflict: "event_id" });
+
+  if (error) {
+    if (error.code === "42501") {
+      return { error: "You do not have permission to change this certificate template." };
+    }
+    if (error.code === "23514" || error.code === "22023") {
+      return { error: error.message };
+    }
+    throw new Error(`Unable to save certificate template: ${error.message}`);
+  }
+
+  revalidatePath(`/admin/events/${eventId}`);
+  return { success: "Certificate template saved." };
+}
+
+export async function issueEventCertificateAction(
+  eventId: string,
+  registrationId: string,
+  _previousState: EventActionState,
+  _formData: FormData,
+): Promise<EventActionState> {
+  void _previousState;
+  void _formData;
+
+  if (!z.string().uuid().safeParse(eventId).success || !z.string().uuid().safeParse(registrationId).success) {
+    return { error: "Invalid event or registration identifier." };
+  }
+
+  const supabase = await requireEventManager();
+  const { data, error } = await supabase.rpc("issue_event_certificate", {
+    target_event_id: eventId,
+    target_registration_id: registrationId,
+  });
+
+  if (error) {
+    if (error.code === "42501") {
+      return { error: "You do not have permission to issue event certificates." };
+    }
+    if (error.code === "22023" || error.code === "23505") {
+      return { error: error.message };
+    }
+    throw new Error(`Unable to issue event certificate: ${error.message}`);
+  }
+
+  const certificateId = z.string().uuid().parse(data);
+  revalidatePath(`/admin/events/${eventId}`);
+  revalidatePath("/dashboard/events");
+  revalidatePath(`/certificates/${certificateId}`);
+  return { success: "Certificate issued." };
+}
+
+export async function revokeEventCertificateAction(
+  eventId: string,
+  certificateId: string,
+  _previousState: EventActionState,
+  formData: FormData,
+): Promise<EventActionState> {
+  if (!z.string().uuid().safeParse(eventId).success || !z.string().uuid().safeParse(certificateId).success) {
+    return { error: "Invalid event or certificate identifier." };
+  }
+
+  const parsedReason = z.string().trim().min(1).max(1000).safeParse(formString(formData, "reason"));
+  if (!parsedReason.success) {
+    return { error: "Enter a revocation reason of 1 to 1000 characters." };
+  }
+
+  const supabase = await requireEventManager();
+  const { error } = await supabase.rpc("revoke_event_certificate", {
+    target_certificate_id: certificateId,
+    revocation_reason: parsedReason.data,
+  });
+
+  if (error) {
+    if (error.code === "42501") {
+      return { error: "You do not have permission to revoke event certificates." };
+    }
+    if (error.code === "22023") {
+      return { error: error.message };
+    }
+    throw new Error(`Unable to revoke event certificate: ${error.message}`);
+  }
+
+  revalidatePath(`/admin/events/${eventId}`);
+  revalidatePath("/dashboard/events");
+  revalidatePath(`/certificates/${certificateId}`);
+  return { success: "Certificate revoked." };
 }

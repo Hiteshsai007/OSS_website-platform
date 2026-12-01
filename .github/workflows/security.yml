@@ -138,11 +138,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # The SBOM endpoint returns 404 when the dependency graph is off,
-          # which actions/dependency-review-action reports as "Dependency
-          # review is not supported on this repository". Checking first turns
-          # that into one actionable sentence.
-          if ! gh api "repos/${{ github.repository }}/dependency-graph/sbom" >/dev/null 2>&1; then
+          # The asynchronous SBOM endpoint returns 404 when the dependency
+          # graph is off. The legacy export endpoint was retired in November
+          # 2026, so use the report-generation endpoint as the availability
+          # check before running Dependency Review.
+          if ! gh api "repos/${{ github.repository }}/dependency-graph/sbom/generate-report" >/dev/null 2>&1; then
             echo "::error::The GitHub dependency graph is disabled for this repository, so 'Dependency Review' cannot run. Enable it at Settings → Code security → Dependency graph."
             exit 1
           fi

@@ -21,6 +21,14 @@ const eventSchema = z.object({
   status: z.string(),
 });
 
+const certificateSummarySchema = z.object({
+  id: z.string().uuid(),
+  event_id: z.string().uuid(),
+  certificate_number: z.string(),
+  status: z.enum(["issued", "revoked"]),
+  issued_at: z.string().datetime({ offset: true }),
+});
+
 function formatDate(value: string): string {
   return new Intl.DateTimeFormat("en", {
     dateStyle: "long",
@@ -54,6 +62,24 @@ export default async function DashboardEventsPage() {
   }
 
   const registrations = z.array(registrationSchema).parse(registrationData ?? []);
+  const { data: certificateData, error: certificateError } = await supabase
+    .from("certificates")
+    .select("id, event_id, certificate_number, status, issued_at")
+    .eq("user_id", userData.user.id)
+    .order("issued_at", { ascending: false });
+
+  if (certificateError) {
+    throw new Error(`Unable to load your certificates: ${certificateError.message}`);
+  }
+
+  const certificates = z.array(certificateSummarySchema).parse(certificateData ?? []);
+  const certificatesByEvent = new Map<string, typeof certificates>();
+  for (const certificate of certificates) {
+    const previous = certificatesByEvent.get(certificate.event_id) ?? [];
+    previous.push(certificate);
+    certificatesByEvent.set(certificate.event_id, previous);
+  }
+
   const eventIds = [...new Set(registrations.map((registration) => registration.event_id))];
   const { data: eventData, error: eventError } = eventIds.length > 0
     ? await supabase
@@ -111,6 +137,24 @@ export default async function DashboardEventsPage() {
                 <p className="mt-3 text-xs text-[var(--muted)]">
                   Registered <time dateTime={registration.registered_at}>{formatDate(registration.registered_at)}</time>
                 </p>
+                {(certificatesByEvent.get(registration.event_id) ?? []).length > 0 && (
+                  <ul className="mt-4 space-y-2 border-t border-[var(--border)] pt-3">
+                    {(certificatesByEvent.get(registration.event_id) ?? []).map((certificate) => (
+                      <li className="flex flex-wrap items-center gap-3 text-sm" key={certificate.id}>
+                        <span className="font-mono text-xs">{certificate.certificate_number}</span>
+                        <span className="capitalize text-[var(--muted)]">{certificate.status}</span>
+                        <Link className="text-[#56d364] hover:underline" href={`/certificates/${certificate.id}`}>
+                          Verify
+                        </Link>
+                        {certificate.status === "issued" && (
+                          <Link className="text-[#56d364] hover:underline" href={`/api/certificates/${certificate.id}/download`}>
+                            Download PDF
+                          </Link>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </li>
             );
           })}
