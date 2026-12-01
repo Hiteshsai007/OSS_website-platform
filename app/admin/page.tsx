@@ -1,6 +1,10 @@
 import Link from "next/link";
 
 const availableTools = [
+  ["Users", "/admin/users"],
+  ["Leadership & roles", "/admin/roles"],
+  ["Permission overrides", "/admin/permissions"],
+  ["Audit logs", "/admin/audit-logs"],
   ["Memberships", "/admin/memberships"],
   ["Contact inquiries", "/admin/contact"],
   ["Projects", "/admin/projects"],
@@ -11,11 +15,10 @@ const availableTools = [
 ] as const;
 
 const upcomingTools = [
-  "User and role administration",
   "Community moderation",
   "Announcements",
   "Sponsors",
-  "Analytics and audit logs",
+  "Analytics",
   "Platform settings",
 ] as const;
 
