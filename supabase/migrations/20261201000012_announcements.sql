@@ -147,7 +147,12 @@ begin
 end;
 $$;
 
-create or replace function public.list_admin_announcements()
+drop function if exists public.list_admin_announcements();
+
+create or replace function public.list_admin_announcements(
+  target_offset integer,
+  target_limit integer
+)
 returns table (
   announcement_id uuid,
   title text,
@@ -171,6 +176,9 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  safe_offset integer := greatest(coalesce(target_offset, 0), 0);
+  safe_limit integer := least(greatest(coalesce(target_limit, 100), 1), 100);
 begin
   if auth.role() is distinct from 'authenticated'
      or (select auth.uid()) is null
@@ -206,8 +214,36 @@ begin
   left join auth.users approver_user on approver_user.id = a.approved_by
   left join public.profiles approver_profile on approver_profile.id = a.approved_by
   order by a.pinned desc, a.updated_at desc
-  limit 100;
+  limit safe_limit
+  offset safe_offset;
 end;
+$$;
+
+create or replace function public.list_admin_announcements()
+returns table (
+  announcement_id uuid,
+  title text,
+  summary text,
+  body text,
+  audience text,
+  sensitivity text,
+  status text,
+  pinned boolean,
+  scheduled_at timestamptz,
+  published_at timestamptz,
+  expires_at timestamptz,
+  created_by_name text,
+  approved_by_name text,
+  approved_at timestamptz,
+  revision_count bigint,
+  created_at timestamptz,
+  updated_at timestamptz
+)
+language sql
+security definer
+set search_path = ''
+as $$
+  select * from public.list_admin_announcements(0, 100);
 $$;
 
 create or replace function public.save_announcement(
@@ -228,6 +264,7 @@ declare
   actor_id uuid := (select auth.uid());
   resolved_id uuid;
   next_revision integer;
+  existing_scheduled_at timestamptz;
 begin
   if auth.role() is distinct from 'authenticated'
      or actor_id is null
@@ -245,12 +282,11 @@ begin
       using errcode = '22023';
   end if;
 
-  if target_expires_at is not null and target_expires_at <= now() then
-    raise exception 'Expiration time must be in the future'
-      using errcode = '22023';
-  end if;
-
   if target_announcement_id is null then
+    if target_expires_at is not null and target_expires_at <= now() then
+      raise exception 'Expiration time must be in the future'
+        using errcode = '22023';
+    end if;
     insert into public.announcements (
       title, summary, body, audience, sensitivity, status, expires_at, created_by
     ) values (
@@ -259,6 +295,20 @@ begin
     )
     returning id into resolved_id;
   else
+    select scheduled_at into existing_scheduled_at
+    from public.announcements
+    where id = target_announcement_id;
+
+    if not found then
+      raise exception 'Announcement was not found'
+        using errcode = '22023';
+    end if;
+
+    if target_expires_at is not null and target_expires_at <= coalesce(existing_scheduled_at, now()) then
+      raise exception 'Expiration time must be after publication time'
+        using errcode = '22023';
+    end if;
+
     update public.announcements
     set title = btrim(target_title),
         summary = btrim(target_summary),
@@ -316,6 +366,7 @@ declare
   actor_id uuid := (select auth.uid());
   item public.announcements%rowtype;
   next_status text;
+  latest_editor uuid;
 begin
   if auth.role() is distinct from 'authenticated'
      or actor_id is null
@@ -334,6 +385,12 @@ begin
       using errcode = '22023';
   end if;
 
+  select edited_by into latest_editor
+  from public.announcement_revisions
+  where announcement_id = item.id
+  order by revision_number desc
+  limit 1;
+
   if item.status = 'archived' then
     raise exception 'Archived announcements cannot be published directly'
       using errcode = '22023';
@@ -350,7 +407,7 @@ begin
   end if;
 
   if item.sensitivity = 'sensitive'
-     and (not public.has_permission('announcements.approve') or item.created_by = actor_id) then
+     and (not public.has_permission('announcements.approve') or item.created_by = actor_id or latest_editor = actor_id) then
     update public.announcements
     set status = 'pending_approval',
         scheduled_at = target_scheduled_at,
@@ -385,6 +442,7 @@ declare
   actor_id uuid := (select auth.uid());
   item public.announcements%rowtype;
   next_status text;
+  latest_editor uuid;
 begin
   if auth.role() is distinct from 'authenticated'
      or actor_id is null
@@ -403,6 +461,12 @@ begin
       using errcode = '22023';
   end if;
 
+  select edited_by into latest_editor
+  from public.announcement_revisions
+  where announcement_id = item.id
+  order by revision_number desc
+  limit 1;
+
   if item.status <> 'pending_approval' then
     raise exception 'Only pending announcements can be approved'
       using errcode = '22023';
@@ -413,7 +477,7 @@ begin
       using errcode = '22023';
   end if;
 
-  if item.created_by = actor_id then
+  if item.created_by = actor_id or latest_editor = actor_id then
     raise exception 'Announcement authors cannot approve their own announcements'
       using errcode = '42501';
   end if;
@@ -493,6 +557,7 @@ end;
 $$;
 
 revoke execute on function public.list_visible_announcements(integer) from public;
+revoke execute on function public.list_admin_announcements(integer, integer) from public, anon;
 revoke execute on function public.list_admin_announcements() from public, anon;
 revoke execute on function public.save_announcement(uuid, text, text, text, text, text, timestamptz) from public, anon;
 revoke execute on function public.publish_announcement(uuid, timestamptz) from public, anon;
@@ -501,6 +566,7 @@ revoke execute on function public.archive_announcement(uuid) from public, anon;
 revoke execute on function public.toggle_announcement_pin(uuid, boolean) from public, anon;
 
 grant execute on function public.list_visible_announcements(integer) to anon, authenticated;
+grant execute on function public.list_admin_announcements(integer, integer) to authenticated;
 grant execute on function public.list_admin_announcements() to authenticated;
 grant execute on function public.save_announcement(uuid, text, text, text, text, text, timestamptz) to authenticated;
 grant execute on function public.publish_announcement(uuid, timestamptz) to authenticated;

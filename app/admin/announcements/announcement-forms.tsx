@@ -30,24 +30,33 @@ export function EditAnnouncementForm({ announcement }: { announcement: AdminAnno
 function AnnouncementForm({ announcement }: { announcement?: AdminAnnouncement }) {
   const action = saveAnnouncementAction.bind(null, announcement?.announcement_id ?? null);
   const [state, formAction, pending] = useActionState(action, initialState);
+  const values = state.values ?? {
+    title: announcement?.title ?? "",
+    summary: announcement?.summary ?? "",
+    body: announcement?.body ?? "",
+    audience: announcement?.audience ?? "public",
+    sensitivity: announcement?.sensitivity ?? "routine",
+    expires_at: toUtcDateTimeLocal(announcement?.expires_at),
+  };
+  const formKey = state.error ? JSON.stringify(values) : state.success ? "saved" : "initial";
 
   return (
-    <form action={formAction} className="mt-5 grid gap-4 rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 sm:grid-cols-2">
+    <form action={formAction} className="mt-5 grid gap-4 rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 sm:grid-cols-2" key={formKey}>
       <label className="block text-sm font-medium sm:col-span-2">
         Title
-        <input className={inputClass} defaultValue={announcement?.title} maxLength={160} minLength={3} name="title" required />
+        <input className={inputClass} defaultValue={values.title} maxLength={160} minLength={3} name="title" required />
       </label>
       <label className="block text-sm font-medium sm:col-span-2">
         Summary
-        <input className={inputClass} defaultValue={announcement?.summary} maxLength={400} minLength={10} name="summary" required />
+        <input className={inputClass} defaultValue={values.summary} maxLength={400} minLength={10} name="summary" required />
       </label>
       <label className="block text-sm font-medium sm:col-span-2">
         Body
-      <textarea className={textAreaClass} defaultValue={announcement?.body} maxLength={8000} minLength={10} name="body" required />
+      <textarea className={textAreaClass} defaultValue={values.body} maxLength={8000} minLength={10} name="body" required />
       </label>
       <label className="block text-sm font-medium">
         Audience
-        <select className={inputClass} defaultValue={announcement?.audience ?? "public"} name="audience">
+        <select className={inputClass} defaultValue={values.audience} name="audience">
           {announcementAudiences.map((audience) => (
             <option key={audience} value={audience}>{audience}</option>
           ))}
@@ -55,7 +64,7 @@ function AnnouncementForm({ announcement }: { announcement?: AdminAnnouncement }
       </label>
       <label className="block text-sm font-medium">
         Sensitivity
-        <select className={inputClass} defaultValue={announcement?.sensitivity ?? "routine"} name="sensitivity">
+        <select className={inputClass} defaultValue={values.sensitivity} name="sensitivity">
           {announcementSensitivities.map((sensitivity) => (
             <option key={sensitivity} value={sensitivity}>{sensitivity}</option>
           ))}
@@ -63,7 +72,7 @@ function AnnouncementForm({ announcement }: { announcement?: AdminAnnouncement }
       </label>
       <label className="block text-sm font-medium">
         Expires at (optional UTC)
-        <input className={inputClass} defaultValue={toUtcDateTimeLocal(announcement?.expires_at)} name="expires_at" type="datetime-local" />
+        <input className={inputClass} defaultValue={values.expires_at} name="expires_at" type="datetime-local" />
       </label>
       <div className="flex items-end">
         <button
@@ -123,7 +132,7 @@ export function AnnouncementAdminControls({
               disabled={publishing}
               type="submit"
             >
-              {publishing ? "Updating..." : announcement.sensitivity === "sensitive" && !canApprove ? "Submit for approval" : "Publish / Schedule"}
+              {publishing ? "Updating..." : announcement.sensitivity === "sensitive" ? "Submit for approval" : "Publish / Schedule"}
             </button>
           </form>
         )}

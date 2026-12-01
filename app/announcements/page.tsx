@@ -17,25 +17,30 @@ export const metadata: Metadata = {
 
 export const instant = false;
 
-async function listAnnouncements(): Promise<VisibleAnnouncement[]> {
+async function listAnnouncements(): Promise<{ announcements: VisibleAnnouncement[]; error: boolean }> {
   const supabase = await createSupabaseServerClient();
   if (!supabase) {
-    return [];
+    return { announcements: [], error: true };
   }
 
   const { data, error } = await supabase.rpc("list_visible_announcements", {
     target_limit: 30,
   });
   if (error) {
-    return [];
+    console.error("Unable to load announcements", error);
+    return { announcements: [], error: true };
   }
 
   const parsed = z.array(visibleAnnouncementSchema).safeParse(data ?? []);
-  return parsed.success ? parsed.data : [];
+  if (!parsed.success) {
+    console.error("Unexpected announcement payload", parsed.error);
+    return { announcements: [], error: true };
+  }
+  return { announcements: parsed.data, error: false };
 }
 
 export default async function AnnouncementsPage() {
-  const announcements = await listAnnouncements();
+  const { announcements, error } = await listAnnouncements();
 
   return (
     <PageShell
@@ -43,7 +48,17 @@ export default async function AnnouncementsPage() {
       description="Official club notices, schedule updates, and deadlines."
     >
       <div className="mt-10 space-y-6">
-        {announcements.length === 0 ? (
+        {error ? (
+          <section className="rounded-xl border border-dashed border-red-400/40 bg-[var(--surface)] px-6 py-10 text-center sm:px-10">
+            <div className="mx-auto grid size-12 place-items-center rounded-full border border-red-400/30 bg-red-400/10 text-red-400">
+              <Megaphone aria-hidden="true" className="size-5" />
+            </div>
+            <h2 className="mt-4 text-xl font-semibold">Announcements are temporarily unavailable</h2>
+            <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-[var(--muted)]">
+              Please try again later. The announcements service did not return a valid response.
+            </p>
+          </section>
+        ) : announcements.length === 0 ? (
           <section className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] px-6 py-10 text-center sm:px-10">
             <div className="mx-auto grid size-12 place-items-center rounded-full border border-[#56d364]/30 bg-[#56d364]/10 text-[#56d364]">
               <Megaphone aria-hidden="true" className="size-5" />

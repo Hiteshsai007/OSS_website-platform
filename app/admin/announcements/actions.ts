@@ -8,6 +8,14 @@ import { announcementInputSchema } from "@/lib/announcement-schema";
 export type AnnouncementActionState = {
   error?: string;
   success?: string;
+  values?: {
+    title: string;
+    summary: string;
+    body: string;
+    audience: string;
+    sensitivity: string;
+    expires_at: string;
+  };
 };
 
 const uuidSchema = z.string().uuid();
@@ -15,6 +23,17 @@ const uuidSchema = z.string().uuid();
 function formString(formData: FormData, key: string): string {
   const value = formData.get(key);
   return typeof value === "string" ? value : "";
+}
+
+function submittedValues(formData: FormData) {
+  return {
+    title: formString(formData, "title"),
+    summary: formString(formData, "summary"),
+    body: formString(formData, "body"),
+    audience: formString(formData, "audience"),
+    sensitivity: formString(formData, "sensitivity"),
+    expires_at: formString(formData, "expires_at"),
+  };
 }
 
 function parseUtcDateTime(value: string): { ok: true; iso: string | null } | { ok: false; error: string } {
@@ -49,8 +68,9 @@ export async function saveAnnouncementAction(
   _previousState: AnnouncementActionState,
   formData: FormData,
 ): Promise<AnnouncementActionState> {
+  const values = submittedValues(formData);
   if (announcementId !== null && !uuidSchema.safeParse(announcementId).success) {
-    return { error: "Invalid announcement identifier." };
+    return { error: "Invalid announcement identifier.", values };
   }
 
   const parsed = announcementInputSchema.safeParse({
@@ -62,17 +82,17 @@ export async function saveAnnouncementAction(
     expires_at: formString(formData, "expires_at"),
   });
   if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Check the announcement details." };
+    return { error: parsed.error.issues[0]?.message ?? "Check the announcement details.", values };
   }
 
   const expiresResult = parseUtcDateTime(parsed.data.expires_at ?? "");
   if (!expiresResult.ok) {
-    return { error: expiresResult.error };
+    return { error: expiresResult.error, values };
   }
 
   const { supabase, canManage } = await requireAnnouncementManager();
   if (!canManage) {
-    return { error: "Announcement management permission is required." };
+    return { error: "Announcement management permission is required.", values };
   }
 
   const { error } = await supabase.rpc("save_announcement", {
@@ -86,7 +106,7 @@ export async function saveAnnouncementAction(
   });
   if (error) {
     const message = expectedRpcError(error);
-    if (message) return { error: message };
+    if (message) return { error: message, values };
     throw new Error(`Unable to save announcement: ${error.message}`);
   }
 
