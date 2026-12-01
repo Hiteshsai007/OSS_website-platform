@@ -49,6 +49,9 @@ export default async function ProjectTaskPage({ params, searchParams }: ProjectT
         <Link className="text-sm font-semibold text-[#56d364] hover:underline" href={`/projects/${board.project.slug}`}>
           Public project details
         </Link>
+        <Link className="text-sm font-semibold text-[#56d364] hover:underline" href={`/dashboard/projects/${projectId}/discussions`}>
+          Project discussions
+        </Link>
       </div>
 
       {errorMessage && (

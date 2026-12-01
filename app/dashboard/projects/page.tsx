@@ -75,6 +75,13 @@ export default async function DashboardProjectsPage() {
                   Public details
                   <span className="sr-only">: {project.title}</span>
                 </Link>
+                <Link
+                  className="inline-flex min-h-11 items-center rounded-md border border-[var(--border)] px-4 text-sm font-semibold hover:border-[#56d364] hover:text-[#56d364]"
+                  href={`/dashboard/projects/${project.id}/discussions`}
+                >
+                  Discussions
+                  <span className="sr-only">: {project.title}</span>
+                </Link>
               </div>
             </li>
           ))}
