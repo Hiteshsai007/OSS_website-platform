@@ -1,6 +1,6 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
+import { isCronAuthorized } from "@/lib/cron-auth";
 import { createGitHubAppClient, GitHubApiError } from "@/lib/github-app";
 import {
   GitHubReconciliationError,
@@ -8,17 +8,6 @@ import {
 } from "@/lib/github-reconciliation";
 
 export const maxDuration = 120;
-
-function isAuthorized(request: NextRequest, secret: string): boolean {
-  const authorization = request.headers.get("authorization");
-  if (!authorization?.startsWith("Bearer ")) {
-    return false;
-  }
-  const supplied = authorization.slice("Bearer ".length);
-  const expectedDigest = createHash("sha256").update(secret).digest();
-  const suppliedDigest = createHash("sha256").update(supplied).digest();
-  return timingSafeEqual(expectedDigest, suppliedDigest);
-}
 
 function getErrorCode(error: unknown): string {
   if (error instanceof GitHubApiError || error instanceof GitHubReconciliationError) {
@@ -44,7 +33,7 @@ export async function GET(request: NextRequest) {
   if (!cronSecret || !supabaseUrl || !supabaseSecretKey) {
     return NextResponse.json({ error: "GitHub reconciliation is not configured." }, { status: 503 });
   }
-  if (!isAuthorized(request, cronSecret)) {
+  if (!isCronAuthorized(request.headers.get("authorization"), cronSecret)) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 

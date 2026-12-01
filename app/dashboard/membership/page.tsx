@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RequestMembershipRenewalForm } from "@/app/dashboard/membership/renewal-form";
 import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
 
 export const instant = false;
@@ -14,6 +15,15 @@ function statusLabel(status: string): string {
   return status.replaceAll("_", " ");
 }
 
+function formatLastActiveDay(value: string | null): string {
+  if (!value) {
+    return "Not set";
+  }
+  const date = new Date(value);
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toLocaleDateString("en", { dateStyle: "long", timeZone: "UTC" });
+}
+
 export default async function DashboardMembershipPage() {
   const supabase = await requireVerifiedUser();
   const { data: userData, error: userError } = await supabase.auth.getUser();
@@ -26,12 +36,25 @@ export default async function DashboardMembershipPage() {
 
   const { data: membership, error: membershipError } = await supabase
     .from("memberships")
-    .select("id, status, started_at, expires_at, grace_until, created_at")
+    .select("id, status, started_at, expires_at, grace_until, suspension_reason, created_at")
     .eq("user_id", userData.user.id)
     .maybeSingle();
 
   if (membershipError) {
     throw new Error(`Unable to load membership status: ${membershipError.message}`);
+  }
+
+  const renewalResult = membership
+    ? await supabase
+      .from("membership_renewal_requests")
+      .select("id, status, member_message, reviewer_note, requested_at, reviewed_at, approved_expires_at")
+      .eq("membership_id", membership.id)
+      .order("requested_at", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    : { data: null, error: null };
+  if (renewalResult.error) {
+    throw new Error(`Unable to load membership renewal history: ${renewalResult.error.message}`);
   }
 
   const historyResult = membership
@@ -45,6 +68,15 @@ export default async function DashboardMembershipPage() {
   if (historyResult.error) {
     throw new Error(`Unable to load membership history: ${historyResult.error.message}`);
   }
+
+  const canRequestRenewal = membership
+    && Boolean(membership.expires_at)
+    && (
+      membership.status === "active"
+      || membership.status === "expired"
+      || (membership.status === "suspended" && membership.suspension_reason === "expiry")
+    );
+  const renewalPending = renewalResult.data?.status === "pending";
 
   return (
     <main className="mx-auto max-w-4xl px-5 py-12 sm:px-8">
@@ -71,7 +103,7 @@ export default async function DashboardMembershipPage() {
               </div>
               <div>
                 <dt className="text-[var(--muted)]">Expires</dt>
-                <dd className="mt-1">{formatDate(membership.expires_at)}</dd>
+                <dd className="mt-1">{formatLastActiveDay(membership.expires_at)}</dd>
               </div>
               <div>
                 <dt className="text-[var(--muted)]">Grace period ends</dt>
@@ -79,6 +111,43 @@ export default async function DashboardMembershipPage() {
               </div>
             </dl>
           </section>
+
+          {renewalResult.data && (
+            <section className="mt-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+              <h2 className="font-semibold">Latest renewal request</h2>
+              <p className="mt-2 text-sm capitalize">{statusLabel(renewalResult.data.status)}</p>
+              <p className="mt-1 text-xs text-[var(--muted)]">
+                Submitted {formatDate(renewalResult.data.requested_at)}
+                {renewalResult.data.approved_expires_at
+                  ? ` · Renewed through ${formatLastActiveDay(renewalResult.data.approved_expires_at)}`
+                  : ""}
+              </p>
+              {renewalResult.data.member_message && (
+                <p className="mt-3 whitespace-pre-wrap text-sm leading-6">{renewalResult.data.member_message}</p>
+              )}
+              {renewalResult.data.reviewer_note && (
+                <p className="mt-3 border-l-2 border-[var(--accent)] pl-3 text-sm leading-6">
+                  Reviewer: {renewalResult.data.reviewer_note}
+                </p>
+              )}
+            </section>
+          )}
+
+          {canRequestRenewal && (
+            <section className="mt-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+              <h2 className="font-semibold">Renew your membership</h2>
+              {renewalPending ? (
+                <p className="mt-2 text-sm text-[var(--muted)]">A renewal request is already awaiting review.</p>
+              ) : (
+                <>
+                  <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
+                    Membership administrators will review the request and confirm a new last-active date.
+                  </p>
+                  <RequestMembershipRenewalForm />
+                </>
+              )}
+            </section>
+          )}
 
           <section className="mt-8">
             <h2 className="text-xl font-semibold">Membership history</h2>
