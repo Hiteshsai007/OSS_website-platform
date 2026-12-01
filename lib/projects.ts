@@ -31,7 +31,13 @@ const projectMembershipSchema = z.object({
   project: projectRowSchema,
 });
 
+const publicProjectMaintainerSchema = z.object({
+  display_name: z.string().trim().min(1),
+  role: z.enum(["lead", "maintainer"]),
+});
+
 export type ProjectMembership = z.infer<typeof projectMembershipSchema>;
+export type PublicProjectMaintainer = z.infer<typeof publicProjectMaintainerSchema>;
 
 export const projectColumns = [
   "id",
@@ -251,6 +257,16 @@ export async function getProjectBySlug(slug: string): Promise<Project | null> {
 
   throwQueryError("load project details", error);
   return data ? projectRowSchema.parse(data) : null;
+}
+
+export async function listPublicProjectMaintainers(projectId: string): Promise<PublicProjectMaintainer[]> {
+  const supabase = await getSupabaseClient();
+  const { data, error } = await supabase.rpc("list_public_project_maintainers", {
+    target_project_id: projectId,
+  });
+
+  throwQueryError("load public project maintainers", error);
+  return z.array(publicProjectMaintainerSchema).parse(data ?? []);
 }
 
 export async function listProjectGithubWorkItems(

@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, GitFork, GitPullRequest,
 import { PageShell } from "@/components/layout/page-shell";
 import {
   getProjectBySlug,
+  listPublicProjectMaintainers,
   listProjectGithubWorkItems,
   projectCategoryLabel,
   projectStatusLabel,
@@ -25,7 +26,10 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
 
-  const workItems = await listProjectGithubWorkItems(project, activityType);
+  const [workItems, maintainers] = await Promise.all([
+    listProjectGithubWorkItems(project, activityType),
+    listPublicProjectMaintainers(project.id),
+  ]);
   const stats = [
     { label: "Stars", value: project.github_stars, icon: Star },
     { label: "Forks", value: project.github_forks, icon: GitFork },
@@ -66,6 +70,29 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
               <p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-[var(--muted)]">
                 {project.description || project.summary}
               </p>
+            </section>
+
+            <section aria-labelledby="project-maintainers-heading">
+              <h2 className="text-lg font-semibold" id="project-maintainers-heading">Project maintainers</h2>
+              {maintainers.length > 0 ? (
+                <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {maintainers.map((maintainer, index) => (
+                    <li
+                      className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4"
+                      key={`${maintainer.role}-${index}`}
+                    >
+                      <span className="font-medium">{maintainer.display_name}</span>
+                      <span className="shrink-0 rounded-full border border-[var(--border)] px-2.5 py-1 text-xs text-[var(--muted)]">
+                        {maintainer.role === "lead" ? "Project lead" : "Maintainer"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-3 text-sm leading-6 text-[var(--muted)]">
+                  No maintainers have opted in to a public profile for this project yet.
+                </p>
+              )}
             </section>
 
             <section aria-labelledby="project-technologies-heading">
