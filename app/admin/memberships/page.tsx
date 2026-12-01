@@ -5,6 +5,11 @@ import {
   MembershipRequestReview,
   RevokeMembershipInvitation,
 } from "@/app/admin/memberships/membership-forms";
+import {
+  ManagedMembershipStatusControl,
+  MembershipLifecycleSettingsForm,
+  MembershipRenewalReview,
+} from "@/app/admin/memberships/membership-lifecycle-forms";
 import { requireMembershipManager } from "@/lib/auth/require-membership-manager";
 
 export const instant = false;
@@ -26,6 +31,37 @@ const invitationSchema = z.object({
   accepted_at: z.string().nullable(),
 });
 
+const managedMembershipSchema = z.object({
+  membership_id: z.string().uuid(),
+  user_id: z.string().uuid(),
+  email: z.string(),
+  display_name: z.string().nullable(),
+  status: z.string(),
+  started_at: z.string().nullable(),
+  expires_at: z.string().nullable(),
+  grace_until: z.string().nullable(),
+  created_at: z.string(),
+});
+
+const renewalRequestSchema = z.object({
+  request_id: z.string().uuid(),
+  membership_id: z.string().uuid(),
+  user_id: z.string().uuid(),
+  email: z.string(),
+  display_name: z.string().nullable(),
+  member_message: z.string(),
+  status: z.string(),
+  current_status: z.string(),
+  current_expires_at: z.string().nullable(),
+  requested_at: z.string(),
+});
+
+const lifecycleSettingsSchema = z.object({
+  grace_period_days: z.number().int(),
+  expiry_reminder_days: z.array(z.number().int()),
+  updated_at: z.string(),
+});
+
 type MembershipPageProps = {
   searchParams: Promise<{ updated?: string }>;
 };
@@ -37,29 +73,54 @@ function formatDate(value: string): string {
   });
 }
 
+function formatLastActiveDay(value: string): string {
+  const date = new Date(value);
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
+}
+
 export default async function MembershipManagementPage({ searchParams }: MembershipPageProps) {
   const [supabase, { updated }] = await Promise.all([
     requireMembershipManager(),
     searchParams,
   ]);
-  const [requestsResult, invitationsResult] = await Promise.all([
+  const [
+    requestsResult,
+    invitationsResult,
+    membershipsResult,
+    renewalRequestsResult,
+    lifecycleSettingsResult,
+  ] = await Promise.all([
     supabase.rpc("list_membership_requests"),
     supabase.rpc("list_membership_invitations"),
+    supabase.rpc("list_managed_memberships"),
+    supabase.rpc("list_membership_renewal_requests"),
+    supabase.rpc("get_membership_lifecycle_settings"),
   ]);
 
-  if (requestsResult.error) {
-    throw new Error(`Unable to load membership requests: ${requestsResult.error.message}`);
-  }
-  if (invitationsResult.error) {
-    throw new Error(`Unable to load membership invitations: ${invitationsResult.error.message}`);
+  const results = [
+    ["membership requests", requestsResult],
+    ["membership invitations", invitationsResult],
+    ["memberships", membershipsResult],
+    ["membership renewal requests", renewalRequestsResult],
+    ["membership lifecycle settings", lifecycleSettingsResult],
+  ] as const;
+  for (const [label, result] of results) {
+    if (result.error) {
+      throw new Error(`Unable to load ${label}: ${result.error.message}`);
+    }
   }
 
   const requests = z.array(membershipRequestSchema).parse(requestsResult.data ?? []);
   const invitations = z.array(invitationSchema).parse(invitationsResult.data ?? []);
+  const memberships = z.array(managedMembershipSchema).parse(membershipsResult.data ?? []);
+  const renewalRequests = z.array(renewalRequestSchema).parse(renewalRequestsResult.data ?? []);
+  const lifecycleSettings = z.array(lifecycleSettingsSchema).parse(lifecycleSettingsResult.data ?? [])[0] ?? null;
   const updateMessage = {
     approved: "Membership request approved.",
     rejected: "Membership request declined.",
     revoked: "Invitation revoked.",
+    "renewal-reviewed": "Membership renewal reviewed.",
   }[updated ?? ""];
 
   return (
@@ -80,11 +141,97 @@ export default async function MembershipManagementPage({ searchParams }: Members
       )}
 
       <section className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
+        <h2 className="text-xl font-semibold">Expiry and grace policy</h2>
+        <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
+          Set the club-approved grace period and reminder days. No automatic expiry actions run until this policy is saved.
+          Memberships keep their individually approved last-active dates.
+        </p>
+        <MembershipLifecycleSettingsForm
+          expiryReminderDays={lifecycleSettings?.expiry_reminder_days ?? []}
+          gracePeriodDays={lifecycleSettings?.grace_period_days ?? null}
+        />
+      </section>
+
+      <section className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
         <h2 className="text-xl font-semibold">Invite a member</h2>
         <p className="mt-2 text-sm text-[var(--muted)]">
           The invitation link is emailed using the configured Resend account. The token is stored only as a hash.
         </p>
         <MembershipInvitationForm />
+      </section>
+
+      <section className="mt-8">
+        <h2 className="text-xl font-semibold">Renewals awaiting review</h2>
+        {renewalRequests.length === 0 ? (
+          <p className="mt-3 text-sm text-[var(--muted)]">There are no renewal requests to review.</p>
+        ) : (
+          <ul className="mt-4 space-y-4">
+            {renewalRequests.map((request) => (
+              <li className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5" key={request.request_id}>
+                <p className="font-semibold">{request.display_name || request.email || "Club member"}</p>
+                <p className="mt-1 text-sm text-[var(--muted)]">{request.email}</p>
+                <p className="mt-1 text-xs text-[var(--muted)]">
+                  {request.current_status.replaceAll("_", " ")}
+                  {request.current_expires_at
+                    ? ` · Last active ${formatLastActiveDay(request.current_expires_at)}`
+                    : ""}
+                  {` · Requested ${formatDate(request.requested_at)}`}
+                </p>
+                {request.member_message && (
+                  <p className="mt-3 whitespace-pre-wrap text-sm leading-6">{request.member_message}</p>
+                )}
+                <MembershipRenewalReview requestId={request.request_id} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="mt-8">
+        <h2 className="text-xl font-semibold">Current and former members</h2>
+        {memberships.length === 0 ? (
+          <p className="mt-3 text-sm text-[var(--muted)]">No membership records are available.</p>
+        ) : (
+          <div className="mt-4 overflow-x-auto rounded-xl border border-[var(--border)]">
+            <table className="w-full min-w-[52rem] text-left text-sm">
+              <thead className="bg-[var(--surface)] text-[var(--muted)]">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Member</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium">Last active through</th>
+                  <th className="px-4 py-3 font-medium">Membership action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {memberships.map((membership) => (
+                  <tr className="border-t border-[var(--border)]" key={membership.membership_id}>
+                    <td className="px-4 py-3">
+                      <p className="font-medium">{membership.display_name || membership.email || "Club member"}</p>
+                      <p className="mt-1 text-xs text-[var(--muted)]">{membership.email}</p>
+                    </td>
+                    <td className="px-4 py-3 capitalize">{membership.status.replaceAll("_", " ")}</td>
+                    <td className="px-4 py-3">
+                      {membership.expires_at ? formatLastActiveDay(membership.expires_at) : "Not set"}
+                      {membership.grace_until && (
+                        <span className="mt-1 block text-xs text-[var(--muted)]">
+                          Grace ends {formatDate(membership.grace_until)}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      {["active", "expired", "suspended"].includes(membership.status)
+                        ? <ManagedMembershipStatusControl
+                            currentStatus={membership.status}
+                            membershipId={membership.membership_id}
+                          />
+                        : <span className="text-[var(--muted)]">No action available</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       <section className="mt-8">

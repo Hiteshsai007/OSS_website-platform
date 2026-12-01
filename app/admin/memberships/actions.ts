@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { sendMembershipInvitation } from "@/lib/email/membership-invitation";
 import { requireMembershipManager } from "@/lib/auth/require-membership-manager";
+import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
 
 export type MembershipActionState = {
   error?: string;
@@ -204,4 +205,163 @@ export async function revokeMembershipInvitationAction(
 
   revalidatePath("/admin/memberships");
   redirect("/admin/memberships?updated=revoked");
+}
+
+export async function updateMembershipLifecycleSettingsAction(
+  _previousState: MembershipActionState,
+  formData: FormData,
+): Promise<MembershipActionState> {
+  const graceInput = formString(formData, "grace_period_days").trim();
+  const graceDays = Number(graceInput);
+  if (!/^\d+$/.test(graceInput) || !Number.isInteger(graceDays) || graceDays < 0 || graceDays > 180) {
+    return { error: "Set a grace period between 0 and 180 days." };
+  }
+
+  const reminderInput = formString(formData, "expiry_reminder_days").trim();
+  const reminderDays = reminderInput
+    ? reminderInput.split(",").map((value) => Number(value.trim()))
+    : [];
+  if (
+    reminderDays.length > 5
+    || reminderDays.some((days) => !Number.isInteger(days) || days < 1 || days > 180)
+    || new Set(reminderDays).size !== reminderDays.length
+  ) {
+    return { error: "Enter up to five unique reminder offsets between 1 and 180 days, separated by commas." };
+  }
+
+  const supabase = await requireMembershipManager();
+  const { data, error } = await supabase.rpc("update_membership_lifecycle_settings", {
+    target_grace_period_days: graceDays,
+    target_expiry_reminder_days: reminderDays,
+  });
+  if (error) {
+    if (error.code === "42501" || error.code === "22023") {
+      return { error: error.message };
+    }
+    throw new Error(`Unable to update membership lifecycle settings: ${error.message}`);
+  }
+  if (data !== true) {
+    throw new Error("Membership lifecycle settings were not saved.");
+  }
+
+  revalidatePath("/admin/memberships");
+  return { success: "Membership lifecycle policy saved." };
+}
+
+export async function reviewMembershipRenewalAction(
+  requestId: string,
+  _previousState: MembershipActionState,
+  formData: FormData,
+): Promise<MembershipActionState> {
+  if (!uuidSchema.safeParse(requestId).success) {
+    return { error: "Invalid renewal request." };
+  }
+  const decision = formString(formData, "decision");
+  if (decision !== "approve" && decision !== "reject") {
+    return { error: "Choose approve or reject." };
+  }
+
+  const expirationValue = formString(formData, "expiration_date");
+  let expirationDate: string | null = null;
+  if (decision === "approve") {
+    const parsedDate = dateSchema.safeParse(expirationValue);
+    if (!parsedDate.success) {
+      return { error: parsedDate.error.issues[0]?.message ?? "Choose a valid expiration date." };
+    }
+    expirationDate = parsedDate.data;
+  } else if (expirationValue) {
+    return { error: "An expiration date is only used when approving a renewal." };
+  }
+
+  const reviewerNote = formString(formData, "reviewer_note").trim();
+  if (reviewerNote.length > 2000) {
+    return { error: "Reviewer notes must be 2,000 characters or fewer." };
+  }
+
+  const supabase = await requireMembershipManager();
+  const { data, error } = await supabase.rpc("review_membership_renewal", {
+    target_request_id: requestId,
+    target_decision: decision,
+    target_expiration_date: expirationDate,
+    target_reviewer_note: reviewerNote,
+  });
+  if (error) {
+    if (error.code === "42501" || error.code === "22023") {
+      return { error: error.message };
+    }
+    throw new Error(`Unable to review membership renewal: ${error.message}`);
+  }
+  if (data !== true) {
+    throw new Error("Membership renewal review did not complete successfully.");
+  }
+
+  revalidatePath("/admin/memberships");
+  revalidatePath("/dashboard/membership");
+  redirect("/admin/memberships?updated=renewal-reviewed");
+}
+
+export async function setManagedMembershipStatusAction(
+  membershipId: string,
+  _previousState: MembershipActionState,
+  formData: FormData,
+): Promise<MembershipActionState> {
+  if (!uuidSchema.safeParse(membershipId).success) {
+    return { error: "Invalid membership record." };
+  }
+  const status = formString(formData, "status");
+  if (!["suspended", "revoked", "alumni"].includes(status)) {
+    return { error: "Choose a valid membership status." };
+  }
+  const reason = formString(formData, "reason").trim();
+  if (reason.length === 0 || reason.length > 1000) {
+    return { error: "Provide a reason of 1,000 characters or fewer." };
+  }
+
+  const supabase = await requireMembershipManager();
+  const { data, error } = await supabase.rpc("set_managed_membership_status", {
+    target_membership_id: membershipId,
+    target_status: status,
+    target_reason: reason,
+  });
+  if (error) {
+    if (error.code === "42501" || error.code === "22023") {
+      return { error: error.message };
+    }
+    throw new Error(`Unable to change membership status: ${error.message}`);
+  }
+  if (data !== true) {
+    throw new Error("Membership status was not changed.");
+  }
+
+  revalidatePath("/admin/memberships");
+  revalidatePath("/dashboard/membership");
+  return { success: "Membership status updated; existing leadership and custom permissions were revoked." };
+}
+
+export async function requestMembershipRenewalAction(
+  _previousState: MembershipActionState,
+  formData: FormData,
+): Promise<MembershipActionState> {
+  const message = formString(formData, "member_message").trim();
+  if (message.length > 1000) {
+    return { error: "Your message must be 1,000 characters or fewer." };
+  }
+
+  const supabase = await requireVerifiedUser();
+  const { data, error } = await supabase.rpc("request_membership_renewal", {
+    target_member_message: message,
+  });
+  if (error) {
+    if (error.code === "42501" || error.code === "22023") {
+      return { error: error.message };
+    }
+    throw new Error(`Unable to request membership renewal: ${error.message}`);
+  }
+  if (typeof data !== "string") {
+    throw new Error("Membership renewal request did not return an identifier.");
+  }
+
+  revalidatePath("/admin/memberships");
+  revalidatePath("/dashboard/membership");
+  return { success: "Your renewal request was sent to membership administrators." };
 }

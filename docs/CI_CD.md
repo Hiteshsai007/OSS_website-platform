@@ -668,8 +668,10 @@ None of these are required for the gate to work; they upgrade specific checks.
 
 | Where | Name | Effect |
 |---|---|---|
-| Repository variable | `SITE_URL` | enables the `reconcile.yml` scheduler and the post-migration reconcile |
-| Repository secret | `CRON_SECRET` | bearer token for `/api/cron/reconcile` |
+| Repository variable | `SITE_URL` | target for the reconciliation and membership lifecycle schedulers and the post-migration reconcile |
+| Repository secret | `CRON_SECRET` | bearer token for `/api/cron/reconcile` and `/api/cron/membership-lifecycle` |
+| Repository variable | `MEMBERSHIP_LIFECYCLE_ENABLED` | set to `true` after configuring membership lifecycle policy to enable its daily scheduler |
+| Vercel environment variable | `SUPABASE_SECRET_KEY` | server-only Supabase key required by both cron endpoints |
 | Repository secret | `GITLEAKS_LICENSE` | enables the full-history Gitleaks sweep in `security.yml` |
 | Repository secret | `SUPABASE_ACCESS_TOKEN` | production migrations |
 | Environment secret | `SUPABASE_DB_PASSWORD` | production migrations |
