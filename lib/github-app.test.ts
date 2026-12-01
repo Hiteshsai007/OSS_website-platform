@@ -11,7 +11,7 @@ const env = {
 
 function tokenResponse(): Response {
   return new Response(JSON.stringify({
-    token: "installation-token",
+    token: "PLACEHOLDER_INSTALLATION_TOKEN",
     expires_at: "2027-01-01T00:00:00Z",
   }), { status: 201, headers: { "content-type": "application/json" } });
 }

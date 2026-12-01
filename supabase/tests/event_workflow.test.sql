@@ -1,6 +1,6 @@
 begin;
 
-select plan(23);
+select plan(32);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -238,6 +238,137 @@ select is(
   (select status from public.events where id = '22000000-0000-0000-0000-000000000004'),
   'published',
   'event publication status is updated'
+);
+
+reset role;
+insert into public.events (
+  id, slug, title, summary, starts_at, ends_at, eligibility, status,
+  registration_opens_at, registration_closes_at
+) values
+  (
+    '22000000-0000-0000-0000-000000000005',
+    'finished-event', 'Finished Event', 'An event ready for attendance.',
+    now() - interval '3 days', now() - interval '2 days', 'public', 'completed',
+    now() - interval '5 days', now() - interval '4 days'
+  ),
+  (
+    '22000000-0000-0000-0000-000000000006',
+    'future-attendance-event', 'Future Event', 'An event not yet ready for attendance.',
+    now() + interval '1 day', now() + interval '1 day 2 hours', 'public', 'published',
+    now() - interval '1 hour', now() + interval '12 hours'
+  );
+insert into public.event_registrations (id, event_id, user_id, status)
+values
+  (
+    '32000000-0000-0000-0000-000000000001',
+    '22000000-0000-0000-0000-000000000005',
+    '12000000-0000-0000-0000-000000000002',
+    'registered'
+  ),
+  (
+    '32000000-0000-0000-0000-000000000002',
+    '22000000-0000-0000-0000-000000000005',
+    '12000000-0000-0000-0000-000000000003',
+    'pending_approval'
+  ),
+  (
+    '32000000-0000-0000-0000-000000000003',
+    '22000000-0000-0000-0000-000000000006',
+    '12000000-0000-0000-0000-000000000002',
+    'registered'
+  );
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"12000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
+  true
+);
+select lives_ok(
+  $$select public.mark_event_attendance(
+    '22000000-0000-0000-0000-000000000005',
+    '32000000-0000-0000-0000-000000000001',
+    'attended'
+  )$$,
+  'an authorized manager can record attendance after an event ends'
+);
+select is(
+  (select status from public.event_registrations
+   where id = '32000000-0000-0000-0000-000000000001'),
+  'attended',
+  'attendance status is saved'
+);
+reset role;
+select is(
+  (select count(*) from public.notifications
+   where user_id = '12000000-0000-0000-0000-000000000002'
+     and category = 'attendance'),
+  1::bigint,
+  'recording attendance creates an in-app notification'
+);
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"12000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
+  true
+);
+select lives_ok(
+  $$select public.mark_event_attendance(
+    '22000000-0000-0000-0000-000000000005',
+    '32000000-0000-0000-0000-000000000001',
+    'absent'
+  )$$,
+  'an authorized manager can correct an attendance decision'
+);
+select is(
+  (select status from public.event_registrations
+   where id = '32000000-0000-0000-0000-000000000001'),
+  'absent',
+  'corrected attendance status is saved'
+);
+select throws_ok(
+  $$select public.mark_event_attendance(
+    '22000000-0000-0000-0000-000000000005',
+    '32000000-0000-0000-0000-000000000002',
+    'attended'
+  )$$,
+  '22023',
+  'Only confirmed registrations can be marked for attendance',
+  'pending registrations cannot be marked for attendance'
+);
+select throws_ok(
+  $$select public.mark_event_attendance(
+    '22000000-0000-0000-0000-000000000006',
+    '32000000-0000-0000-0000-000000000003',
+    'attended'
+  )$$,
+  '22023',
+  'Attendance can only be recorded after the event ends',
+  'attendance cannot be recorded before an event ends'
+);
+select throws_ok(
+  $$select public.mark_event_attendance(
+    '22000000-0000-0000-0000-000000000005',
+    '32000000-0000-0000-0000-000000000001',
+    'registered'
+  )$$,
+  '22023',
+  'Attendance status must be attended or absent',
+  'the RPC rejects non-attendance statuses'
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"12000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
+  true
+);
+select throws_ok(
+  $$select public.mark_event_attendance(
+    '22000000-0000-0000-0000-000000000005',
+    '32000000-0000-0000-0000-000000000001',
+    'attended'
+  )$$,
+  '42501',
+  'Event-management permission is required',
+  'attendees cannot change attendance'
 );
 
 select * from finish();

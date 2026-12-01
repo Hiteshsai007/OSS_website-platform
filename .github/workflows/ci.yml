@@ -391,7 +391,7 @@ jobs:
           # hatch from lib/env.ts for exactly this situation.
           NEXT_PUBLIC_SITE_URL: http://localhost:3000
           NEXT_PUBLIC_SUPABASE_URL: https://ci-placeholder.supabase.co
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder-publishable-key
           SKIP_ENV_VALIDATION: '1'
         run: bash scripts/ci/run-script.sh build
 
