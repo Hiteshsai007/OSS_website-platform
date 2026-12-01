@@ -88,10 +88,11 @@ select ok(
 
 set local role anon;
 
-select is(
-  (select count(*) from public.leadership_assignments),
-  0::bigint,
-  'row-level security hides leadership assignments from anonymous visitors'
+select throws_ok(
+  $$select * from public.leadership_assignments$$,
+  '42501',
+  'permission denied for function has_permission',
+  'anonymous visitors cannot read leadership assignments directly'
 );
 
 select is(
