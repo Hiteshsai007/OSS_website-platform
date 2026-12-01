@@ -24,6 +24,10 @@ export default async function EditProjectPage({ params, searchParams }: EditProj
       <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
         Update catalog metadata. GitHub repository statistics remain controlled by synchronization.
       </p>
+      <nav aria-label="Project workspace actions" className="mt-5 flex flex-wrap gap-4 text-sm font-semibold">
+        <Link className="text-[#56d364] hover:underline" href={`/admin/projects/${id}/members`}>Manage team</Link>
+        <Link className="text-[#56d364] hover:underline" href={`/dashboard/projects/${id}/tasks`}>Open task board</Link>
+      </nav>
       {saved && (
         <p aria-live="polite" className="mt-5 rounded-md border border-green-500/40 bg-green-950/20 px-4 py-3 text-sm text-green-200" role="status">
           Project {saved === "created" ? "created" : "updated"}.

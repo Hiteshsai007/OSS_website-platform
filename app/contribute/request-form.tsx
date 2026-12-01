@@ -1,6 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
+import Link from "next/link";
+import { ChevronDown } from "lucide-react";
 import {
   submitContributionRequestAction,
   type ContributionActionState,
@@ -20,11 +22,12 @@ export function ContributionRequestForm({
   );
 
   return (
-    <details className="mt-5 border-t border-[var(--border)] pt-4">
-      <summary className="cursor-pointer text-sm font-semibold text-[#56d364]">
-        Request to work on this issue
+    <details className="relative">
+      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md border border-[var(--border)] px-4 text-sm font-semibold text-[#56d364] hover:bg-[var(--background)]">
+        Request assignment
+        <ChevronDown aria-hidden="true" className="size-4" />
       </summary>
-      <form action={action} className="mt-4 grid gap-4">
+      <form action={action} className="mt-3 grid gap-4 rounded-lg border border-[var(--border)] bg-[var(--background)] p-4">
         <input name="project_id" type="hidden" value={issue.project_id} />
         <input name="github_item_id" type="hidden" value={issue.github_item_id} />
         <label className="grid gap-1.5 text-sm font-medium">
@@ -42,7 +45,7 @@ export function ContributionRequestForm({
           <span className="text-xs font-normal text-[var(--muted)]">
             {verifiedGithubUsername
               ? "This username comes from your verified GitHub account; the request will retain that account’s stable ID."
-              : <>Self-reported until you connect GitHub in your <a className="text-[#56d364] hover:underline" href="/dashboard/profile">profile</a>.</>}
+              : <>Self-reported until you connect GitHub in your <Link className="text-[#56d364] hover:underline" href="/dashboard/profile">profile</Link>.</>}
           </span>
         </label>
         <label className="grid gap-1.5 text-sm font-medium">

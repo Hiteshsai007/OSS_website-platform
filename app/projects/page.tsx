@@ -1,6 +1,15 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Search, Star } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  GitFork,
+  GitPullRequest,
+  Search,
+  Star,
+  Users,
+} from "lucide-react";
 import { PageShell } from "@/components/layout/page-shell";
 import {
   listProjects,
@@ -35,6 +44,29 @@ export default async function ProjectsPage({ searchParams }: ProjectsPageProps) 
       description="Explore approved projects, find the technologies you want to work with, and follow work from planning through completion."
     >
       <div className="mt-8 space-y-8">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+          <div>
+            <p className="font-mono text-xs uppercase tracking-widest text-[var(--muted)]">Build in the open</p>
+            <p className="mt-1 text-sm text-[var(--muted)]">
+              Explore club projects or find an open issue that matches your skills.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Link
+              className="inline-flex min-h-11 items-center gap-2 rounded-md border border-[var(--border)] px-4 text-sm font-semibold hover:bg-[var(--background)]"
+              href="/contribute"
+            >
+              Find open issues <ArrowUpRight aria-hidden="true" className="size-4" />
+            </Link>
+            <Link
+              className="inline-flex min-h-11 items-center rounded-md bg-[#1f6f3a] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#238636]"
+              href="/dashboard/projects/proposals/new"
+            >
+              Propose a project
+            </Link>
+          </div>
+        </div>
+
         <form
           action="/projects"
           className="grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:grid-cols-2 lg:grid-cols-[minmax(14rem,2fr)_repeat(3,minmax(9rem,1fr))_auto]"
@@ -190,6 +222,8 @@ export default async function ProjectsPage({ searchParams }: ProjectsPageProps) 
 }
 
 function ProjectCard({ project, featured = false }: { project: Project; featured?: boolean }) {
+  const canContribute = project.source === "github_org" && project.status === "active";
+
   return (
     <article className={`flex h-full flex-col rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-colors hover:border-[#56d364]/60 ${featured ? "lg:p-6" : ""}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -216,27 +250,72 @@ function ProjectCard({ project, featured = false }: { project: Project; featured
           )}
         </ul>
       )}
-      <div className="mt-5 flex items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
-        {project.github_synced_at ? (
-          <div className="flex items-center gap-3 font-mono text-xs text-[var(--muted)]" aria-label="GitHub repository statistics">
-            <span className="inline-flex items-center gap-1"><Star aria-hidden="true" className="size-3.5" />{project.github_stars}</span>
-            <span>{project.github_open_issues} issues</span>
-          </div>
-        ) : project.source === "github_org" ? (
-          <span className="text-xs text-[var(--muted)]">Repository stats pending sync</span>
-        ) : <span />}
-        {project.repository_url && (
-          <a
-            aria-label={`Open ${project.title} repository on GitHub`}
-            className="inline-flex items-center gap-1 text-sm font-semibold text-[#56d364] hover:underline"
-            href={project.repository_url}
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            Repository <ArrowUpRight aria-hidden="true" className="size-4" />
-          </a>
-        )}
+      <ProjectStats project={project} />
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
+        <Link className="text-sm font-semibold text-[var(--muted)] hover:text-[#56d364]" href={`/projects/${project.slug}`}>
+          Project details
+        </Link>
+        <div className="flex flex-wrap items-center gap-4">
+          {canContribute && (
+            <Link className="text-sm font-semibold text-[#56d364] hover:underline" href={`/contribute?project=${project.slug}`}>
+              Find issues
+            </Link>
+          )}
+          {project.repository_url && (
+            <a
+              aria-label={`Open ${project.title} repository on GitHub`}
+              className="inline-flex items-center gap-1 text-sm font-semibold text-[#56d364] hover:underline"
+              href={project.repository_url}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              Repository <ArrowUpRight aria-hidden="true" className="size-4" />
+            </a>
+          )}
+        </div>
       </div>
     </article>
   );
+}
+
+function ProjectStats({ project }: { project: Project }) {
+  if (!project.github_synced_at) {
+    return project.source === "github_org" ? (
+      <p className="mt-4 text-xs text-[var(--muted)]">Repository statistics will appear after the first GitHub sync.</p>
+    ) : null;
+  }
+
+  const stats = [
+    { label: "Stars", value: project.github_stars, icon: Star },
+    { label: "Forks", value: project.github_forks, icon: GitFork },
+    { label: "Open issues", value: project.github_open_issues, icon: GitPullRequest },
+    { label: "Open PRs", value: project.github_open_pull_requests, icon: ArrowUpRight },
+    { label: "Contributors", value: project.github_contributors, icon: Users },
+  ];
+
+  return (
+    <div className="mt-4">
+      <dl aria-label={`GitHub statistics for ${project.title}`} className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg bg-[var(--background)] p-3 sm:grid-cols-3">
+        {stats.map(({ label, value, icon: Icon }) => (
+          <div key={label}>
+            <dt className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
+              <Icon aria-hidden="true" className="size-3.5" />
+              {label}
+            </dt>
+            <dd className="mt-1 font-mono text-sm font-semibold">{new Intl.NumberFormat("en").format(value)}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-2 text-right text-xs text-[var(--muted)]">
+        Synced <time dateTime={project.github_synced_at}>{formatProjectDate(project.github_synced_at)}</time>
+      </p>
+    </div>
+  );
+}
+
+function formatProjectDate(value: string): string {
+  return new Intl.DateTimeFormat("en", {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).format(new Date(value));
 }
