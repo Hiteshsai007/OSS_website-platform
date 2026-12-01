@@ -1,0 +1,282 @@
+"use client";
+
+import Link from "next/link";
+import { useActionState } from "react";
+import {
+  issueEventCertificateAction,
+  revokeEventCertificateAction,
+  saveCertificateTemplateAction,
+  type EventActionState,
+} from "@/app/admin/events/actions";
+import { type Certificate, type CertificateHistoryEntry, type CertificateTemplate } from "@/lib/certificate-schema";
+import { registrationStatuses } from "@/lib/event-schema";
+
+const initialState: EventActionState = {};
+
+type CertificateRegistration = {
+  id: string;
+  displayName: string | null;
+  status: (typeof registrationStatuses)[number];
+  eligibilityReason: string | null;
+};
+
+export function CertificateManager({
+  eventId,
+  registrations,
+  template,
+  certificates,
+  history,
+}: {
+  eventId: string;
+  registrations: CertificateRegistration[];
+  template: CertificateTemplate | null;
+  certificates: Certificate[];
+  history: CertificateHistoryEntry[];
+}) {
+  const certificateByRegistration = new Map<string, Certificate[]>();
+  const certificateById = new Map(certificates.map((certificate) => [certificate.id, certificate]));
+
+  for (const certificate of certificates) {
+    const previous = certificateByRegistration.get(certificate.registration_id) ?? [];
+    previous.push(certificate);
+    certificateByRegistration.set(certificate.registration_id, previous);
+  }
+
+  return (
+    <section aria-labelledby="event-certificates-heading" className="mt-10">
+      <h2 className="text-xl font-semibold" id="event-certificates-heading">Certificates</h2>
+      <p className="mt-2 text-sm text-[var(--muted)]">
+        Configure the certificate appearance and eligibility rules, then issue certificates to qualifying participants.
+        Current rules support attendance and organizer-approved registration; all selected rules must be met.
+      </p>
+
+      <CertificateTemplateForm eventId={eventId} template={template} />
+
+      <h3 className="mt-8 text-lg font-semibold">Participant eligibility and issuance</h3>
+      {registrations.length === 0 ? (
+        <p className="mt-4 rounded-lg border border-dashed border-[var(--border)] p-6 text-sm text-[var(--muted)]">
+          There are no registrations to evaluate.
+        </p>
+      ) : (
+        <ul className="mt-4 divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
+          {registrations.map((registration) => (
+            <RegistrationCertificate
+              certificates={certificateByRegistration.get(registration.id) ?? []}
+              eventId={eventId}
+              key={registration.id}
+              registration={registration}
+            />
+          ))}
+        </ul>
+      )}
+
+      {history.length > 0 && (
+        <div className="mt-8">
+          <h3 className="text-lg font-semibold">Issuance and revocation history</h3>
+          <ol className="mt-3 space-y-2 text-sm">
+            {history.map((entry) => {
+              const certificate = certificateById.get(entry.certificate_id);
+              const participantName = registrations.find(
+                (registration) => registration.id === certificate?.registration_id,
+              )?.displayName || certificate?.participant_name || "Participant";
+
+              return (
+                <li className="rounded-lg border border-[var(--border)] p-3" key={entry.id}>
+                  <span className="font-medium capitalize">{entry.action}</span>
+                  {" "}certificate for {participantName}
+                  <span className="text-[var(--muted)]">
+                    {" "}· {formatDate(entry.created_at)}
+                    {entry.reason ? ` · ${entry.reason}` : ""}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function CertificateTemplateForm({
+  eventId,
+  template,
+}: {
+  eventId: string;
+  template: CertificateTemplate | null;
+}) {
+  const action = saveCertificateTemplateAction.bind(null, eventId);
+  const [state, formAction, pending] = useActionState(action, initialState);
+  const conditions = template?.eligibility_conditions ?? ["attendance"];
+
+  return (
+    <form action={formAction} className="mt-5 grid gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:grid-cols-2">
+      <h3 className="text-lg font-semibold sm:col-span-2">Certificate template</h3>
+      <Field defaultValue={template?.title ?? "Certificate of Participation"} label="Certificate title" name="title" maxLength={120} required />
+      <Field defaultValue={template?.issuer_name ?? "Open Source Software Club"} label="Issuing organization" name="issuer_name" maxLength={120} required />
+      <Field defaultValue={template?.signatory_name ?? ""} label="Signatory name" name="signatory_name" maxLength={120} />
+      <Field defaultValue={template?.signatory_title ?? ""} label="Signatory title" name="signatory_title" maxLength={120} />
+      <label className="block">
+        <span className="text-sm font-medium">Accent color</span>
+        <input
+          className="mt-2 h-11 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-2"
+          defaultValue={template?.accent_color ?? "#2da44e"}
+          name="accent_color"
+          type="color"
+        />
+      </label>
+      <fieldset className="space-y-2 sm:col-span-2">
+        <legend className="text-sm font-medium">Eligibility requirements</legend>
+        <label className="flex items-center gap-2 text-sm">
+          <input defaultChecked={conditions.includes("attendance")} name="eligibility_conditions" type="checkbox" value="attendance" />
+          Marked attended
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input defaultChecked={conditions.includes("registration_approval")} name="eligibility_conditions" type="checkbox" value="registration_approval" />
+          Registration approved by an organizer
+        </label>
+        <p className="text-xs leading-5 text-[var(--muted)]">
+          Participation duration, assignments, assessments, and project submission are not tracked yet.
+        </p>
+      </fieldset>
+      {state.error && <p className="text-sm text-red-500 sm:col-span-2" role="alert">{state.error}</p>}
+      {state.success && <p className="text-sm text-[#2da44e] sm:col-span-2" role="status">{state.success}</p>}
+      <div className="sm:col-span-2">
+        <button className="rounded-md bg-[#1f6f3a] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#238636] disabled:opacity-60" disabled={pending} type="submit">
+          {pending ? "Saving..." : "Save template"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function RegistrationCertificate({
+  eventId,
+  registration,
+  certificates,
+}: {
+  eventId: string;
+  registration: CertificateRegistration;
+  certificates: Certificate[];
+}) {
+  const activeCertificate = certificates.find((certificate) => certificate.status === "issued");
+  const latestCertificate = certificates[0];
+  const participantName = registration.displayName || "Attendee";
+
+  return (
+    <li className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between">
+      <div>
+        <p className="font-medium">{participantName}</p>
+        <p className="mt-1 text-xs capitalize text-[var(--muted)]">
+          Registration: {registration.status.replaceAll("_", " ")}
+        </p>
+        {registration.eligibilityReason && (
+          <p className="mt-2 text-xs text-[var(--muted)]">
+            Not eligible: {registration.eligibilityReason}
+          </p>
+        )}
+        {latestCertificate?.status === "revoked" && (
+          <p className="mt-2 text-xs text-amber-500">
+            Previous certificate revoked: {latestCertificate.revocation_reason}
+          </p>
+        )}
+      </div>
+
+      {activeCertificate ? (
+        <div className="flex flex-wrap items-start gap-3">
+          <Link
+            className="rounded-md border border-[var(--border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--surface)]"
+            href={`/api/certificates/${activeCertificate.id}/download`}
+          >
+            Download PDF
+          </Link>
+          <RevokeCertificate eventId={eventId} certificate={activeCertificate} />
+        </div>
+      ) : registration.eligibilityReason ? null : (
+        <IssueCertificate eventId={eventId} registration={registration} />
+      )}
+    </li>
+  );
+}
+
+function IssueCertificate({
+  eventId,
+  registration,
+}: {
+  eventId: string;
+  registration: CertificateRegistration;
+}) {
+  const action = issueEventCertificateAction.bind(null, eventId, registration.id);
+  const [state, formAction, pending] = useActionState(action, initialState);
+
+  return (
+    <div className="flex flex-col items-end gap-2">
+      <form action={formAction}>
+        <button className="rounded-md bg-[#1f6f3a] px-3 py-2 text-xs font-semibold text-white hover:bg-[#238636] disabled:opacity-60" disabled={pending} type="submit">
+          {pending ? "Issuing..." : "Issue certificate"}
+        </button>
+      </form>
+      {state.error && <p className="max-w-xs text-right text-xs text-red-500" role="alert">{state.error}</p>}
+      {state.success && <p className="text-right text-xs text-[#2da44e]" role="status">{state.success}</p>}
+    </div>
+  );
+}
+
+function RevokeCertificate({
+  eventId,
+  certificate,
+}: {
+  eventId: string;
+  certificate: Certificate;
+}) {
+  const action = revokeEventCertificateAction.bind(null, eventId, certificate.id);
+  const [state, formAction, pending] = useActionState(action, initialState);
+
+  return (
+    <form action={formAction} className="flex flex-col items-end gap-2">
+      <input
+        aria-label={`Reason for revoking ${certificate.certificate_number}`}
+        className="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs sm:w-64"
+        maxLength={1000}
+        name="reason"
+        placeholder="Revocation reason"
+        required
+      />
+      <button className="rounded-md border border-red-500/50 px-3 py-2 text-xs font-semibold text-red-400 hover:bg-red-950/30 disabled:opacity-60" disabled={pending} type="submit">
+        {pending ? "Revoking..." : "Revoke"}
+      </button>
+      {state.error && <p className="max-w-xs text-right text-xs text-red-500" role="alert">{state.error}</p>}
+      {state.success && <p className="text-right text-xs text-[#2da44e]" role="status">{state.success}</p>}
+    </form>
+  );
+}
+
+function Field({
+  label,
+  name,
+  ...attributes
+}: {
+  label: string;
+  name: string;
+  defaultValue?: string;
+  maxLength?: number;
+  required?: boolean;
+}) {
+  return (
+    <label className="block">
+      <span className="text-sm font-medium">{label}</span>
+      <input
+        className="mt-2 h-11 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 text-sm"
+        name={name}
+        {...attributes}
+      />
+    </label>
+  );
+}
+
+function formatDate(value: string): string {
+  return new Intl.DateTimeFormat("en", {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).format(new Date(value));
+}
