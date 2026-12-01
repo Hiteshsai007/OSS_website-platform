@@ -88,34 +88,41 @@ if (!publishableKey) {
   process.exit(1);
 }
 
-if (existsSync(envLocalPath) && !forceWrite) {
-  console.log("\n.env.local already exists (left unchanged). Pass `--force` to overwrite it with local Supabase defaults.");
-} else {
-  const template = existsSync(envExamplePath)
-    ? readFileSync(envExamplePath, "utf8")
-    : "";
-  const apiUrl = statusEnv.API_URL;
-  const replacements = {
-    NEXT_PUBLIC_SITE_URL: "http://localhost:3000",
-    NEXT_PUBLIC_SUPABASE_URL: apiUrl,
-    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: publishableKey,
-    SUPABASE_URL: apiUrl,
-    SUPABASE_PUBLISHABLE_KEY: publishableKey,
-    SUPABASE_JWKS_URL: `${apiUrl}/auth/v1/.well-known/jwks.json`,
-  };
+const template = existsSync(envExamplePath)
+  ? readFileSync(envExamplePath, "utf8")
+  : "";
+const apiUrl = statusEnv.API_URL;
+const replacements = {
+  NEXT_PUBLIC_SITE_URL: "http://localhost:3000",
+  NEXT_PUBLIC_SUPABASE_URL: apiUrl,
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: publishableKey,
+  SUPABASE_URL: apiUrl,
+  SUPABASE_PUBLISHABLE_KEY: publishableKey,
+  SUPABASE_JWKS_URL: `${apiUrl}/auth/v1/.well-known/jwks.json`,
+};
 
-  const lines = template
-    ? template.split(/\r?\n/).map((line) => {
-      const match = line.match(/^([A-Z0-9_]+)=/);
-      if (match && Object.hasOwn(replacements, match[1])) {
-        return `${match[1]}=${replacements[match[1]]}`;
-      }
-      return line;
-    })
-    : Object.entries(replacements).map(([k, v]) => `${k}=${v}`);
+const lines = template
+  ? template.split(/\r?\n/).map((line) => {
+    const match = line.match(/^([A-Z0-9_]+)=/);
+    if (match && Object.hasOwn(replacements, match[1])) {
+      return `${match[1]}=${replacements[match[1]]}`;
+    }
+    return line;
+  })
+  : Object.entries(replacements).map(([k, v]) => `${k}=${v}`);
 
-  writeFileSync(envLocalPath, `${lines.join("\n").replace(/\n+$/, "")}\n`, "utf8");
+try {
+  writeFileSync(envLocalPath, `${lines.join("\n").replace(/\n+$/, "")}\n`, {
+    encoding: "utf8",
+    flag: forceWrite ? "w" : "wx",
+  });
   console.log("\nWrote .env.local configured for the local Supabase stack.");
+} catch (error) {
+  if (typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST") {
+    console.log("\n.env.local already exists (left unchanged). Pass `--force` to overwrite it with local Supabase defaults.");
+  } else {
+    throw error;
+  }
 }
 
 console.log("\nLocal setup complete. Start the app with: pnpm dev");
