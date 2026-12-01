@@ -8,6 +8,7 @@ const links = [
   { icon: GitPullRequest, label: "Contributions", description: "Track issue assignment requests and review decisions.", href: "/dashboard/contributions" },
   { icon: CalendarDays, label: "My events", description: "Review your event registrations and status.", href: "/dashboard/events" },
   { icon: Users, label: "Membership", description: "View your membership status and history.", href: "/dashboard/membership" },
+  { icon: Users, label: "Recruitment", description: "Track your recruitment application and interview details.", href: "/recruitment" },
   { icon: Bell, label: "Notifications", description: "Read account and community updates.", href: "/dashboard/notifications" },
   { icon: UserRound, label: "Privacy", description: "Manage profile visibility and leaderboard participation.", href: "/dashboard/privacy" },
   { icon: ShieldCheck, label: "Security and MFA", description: "Strengthen your account with multi-factor authentication.", href: "/dashboard/security/mfa" },

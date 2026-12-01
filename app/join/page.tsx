@@ -55,6 +55,9 @@ export default function JoinPage() {
               Membership and GitHub identity remain distinct.
             </li>
           </ul>
+          <Link className="mt-6 inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[var(--border)] px-4 text-sm font-semibold hover:bg-[var(--surface)]" href="/recruitment">
+            Recruitment applications <ArrowRight aria-hidden="true" className="size-4" />
+          </Link>
         </section>
       </div>
     </PageShell>
