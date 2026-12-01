@@ -64,6 +64,7 @@ export const eventEditorSchema = z.object({
     z.coerce.number().int().min(1).max(100000),
   ]),
   waitlist_enabled: z.boolean(),
+  approval_required: z.boolean().default(false),
   registration_opens_at: istDateTime,
   registration_closes_at: optionalIstDateTime,
 }).superRefine((event, context) => {

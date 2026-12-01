@@ -30,6 +30,7 @@ function parseEventForm(formData: FormData) {
     status: formString(formData, "status"),
     capacity: formString(formData, "capacity"),
     waitlist_enabled: formData.get("waitlist_enabled") === "on",
+    approval_required: formData.get("approval_required") === "on",
     registration_opens_at: formString(formData, "registration_opens_at"),
     registration_closes_at: formString(formData, "registration_closes_at"),
   });
@@ -155,4 +156,42 @@ export async function updateEventAttendanceAction(
   revalidatePath(`/admin/events/${eventId}`);
   revalidatePath("/dashboard/events");
   return { success: "Attendance updated." };
+}
+
+export async function reviewEventRegistrationAction(
+  eventId: string,
+  registrationId: string,
+  _previousState: EventActionState,
+  formData: FormData,
+): Promise<EventActionState> {
+  if (!z.string().uuid().safeParse(eventId).success || !z.string().uuid().safeParse(registrationId).success) {
+    return { error: "Invalid event or registration identifier." };
+  }
+
+  const parsedDecision = z.enum(["approve", "reject"]).safeParse(formString(formData, "decision"));
+  if (!parsedDecision.success) {
+    return { error: "Choose whether to approve or reject this registration." };
+  }
+
+  const supabase = await requireEventManager();
+  const { data, error } = await supabase.rpc("review_event_registration", {
+    target_event_id: eventId,
+    target_registration_id: registrationId,
+    target_decision: parsedDecision.data,
+  });
+
+  if (error) {
+    if (error.code === "42501") {
+      return { error: "You do not have permission to review event registrations." };
+    }
+    if (error.code === "22023") {
+      return { error: error.message };
+    }
+    throw new Error(`Unable to review event registration: ${error.message}`);
+  }
+
+  const reviewedStatus = z.enum(["approved", "rejected"]).parse(data);
+  revalidatePath(`/admin/events/${eventId}`);
+  revalidatePath("/dashboard/events");
+  return { success: `Registration ${reviewedStatus}.` };
 }

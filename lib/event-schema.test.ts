@@ -14,6 +14,7 @@ const validEvent = {
   status: "published",
   capacity: "40",
   waitlist_enabled: true,
+  approval_required: true,
   registration_opens_at: "2026-11-30T10:00",
   registration_closes_at: "2026-12-09T18:00",
 };
@@ -25,6 +26,7 @@ describe("eventEditorSchema", () => {
     expect(event.starts_at).toBe("2026-12-10T04:30:00.000Z");
     expect(event.ends_at).toBe("2026-12-10T06:30:00.000Z");
     expect(event.capacity).toBe(40);
+    expect(event.approval_required).toBe(true);
     expect(event.registration_closes_at).toBe("2026-12-09T12:30:00.000Z");
   });
 
@@ -51,10 +53,12 @@ describe("eventEditorSchema", () => {
     const event = eventEditorSchema.parse({
       ...validEvent,
       capacity: "",
+      approval_required: undefined,
       registration_closes_at: "",
     });
 
     expect(event.capacity).toBeNull();
+    expect(event.approval_required).toBe(false);
     expect(event.registration_closes_at).toBeNull();
   });
 

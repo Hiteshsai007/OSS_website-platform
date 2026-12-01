@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EventEditor } from "@/app/admin/events/event-editor";
 import { EventAttendance } from "@/app/admin/events/[id]/attendance";
+import { EventRegistrationReview } from "@/app/admin/events/[id]/registration-review";
 import { requireEventManager } from "@/lib/auth/require-event-manager";
 import { getManagedEventById } from "@/lib/events";
 import { registrationStatuses } from "@/lib/event-schema";
@@ -50,6 +51,12 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
     display_name: z.string().nullable(),
   })).parse(profileData ?? []);
   const profileNames = new Map(profiles.map((profile) => [profile.id, profile.display_name]));
+  const registrationRows = registrations.map((registration) => ({
+    id: registration.id,
+    displayName: profileNames.get(registration.user_id) ?? null,
+    status: registration.status,
+    registeredAt: registration.registered_at,
+  }));
 
   return (
     <main className="mx-auto max-w-4xl px-5 py-12 sm:px-8">
@@ -66,15 +73,14 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
       <div className="mt-8">
         <EventEditor event={event} />
       </div>
+      <EventRegistrationReview
+        eventId={event.id}
+        registrations={registrationRows}
+      />
       <EventAttendance
         eventEndsAt={event.ends_at}
         eventId={event.id}
-        registrations={registrations.map((registration) => ({
-          id: registration.id,
-          displayName: profileNames.get(registration.user_id) ?? null,
-          status: registration.status,
-          registeredAt: registration.registered_at,
-        }))}
+        registrations={registrationRows}
       />
     </main>
   );
