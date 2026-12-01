@@ -20,26 +20,34 @@ const inputClass = "mt-2 h-11 w-full rounded-md border border-[var(--border)] bg
 const textAreaClass = "mt-2 min-h-24 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm";
 
 export function CreateAnnouncementForm() {
-  const action = saveAnnouncementAction.bind(null, null);
+  return <AnnouncementForm />;
+}
+
+export function EditAnnouncementForm({ announcement }: { announcement: AdminAnnouncement }) {
+  return <AnnouncementForm announcement={announcement} />;
+}
+
+function AnnouncementForm({ announcement }: { announcement?: AdminAnnouncement }) {
+  const action = saveAnnouncementAction.bind(null, announcement?.announcement_id ?? null);
   const [state, formAction, pending] = useActionState(action, initialState);
 
   return (
     <form action={formAction} className="mt-5 grid gap-4 rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 sm:grid-cols-2">
       <label className="block text-sm font-medium sm:col-span-2">
         Title
-        <input className={inputClass} maxLength={160} minLength={3} name="title" required />
+        <input className={inputClass} defaultValue={announcement?.title} maxLength={160} minLength={3} name="title" required />
       </label>
       <label className="block text-sm font-medium sm:col-span-2">
         Summary
-        <input className={inputClass} maxLength={400} minLength={10} name="summary" required />
+        <input className={inputClass} defaultValue={announcement?.summary} maxLength={400} minLength={10} name="summary" required />
       </label>
       <label className="block text-sm font-medium sm:col-span-2">
         Body
-        <textarea className={textAreaClass} maxLength={8000} minLength={10} name="body" required />
+      <textarea className={textAreaClass} defaultValue={announcement?.body} maxLength={8000} minLength={10} name="body" required />
       </label>
       <label className="block text-sm font-medium">
         Audience
-        <select className={inputClass} defaultValue="public" name="audience">
+        <select className={inputClass} defaultValue={announcement?.audience ?? "public"} name="audience">
           {announcementAudiences.map((audience) => (
             <option key={audience} value={audience}>{audience}</option>
           ))}
@@ -47,7 +55,7 @@ export function CreateAnnouncementForm() {
       </label>
       <label className="block text-sm font-medium">
         Sensitivity
-        <select className={inputClass} defaultValue="routine" name="sensitivity">
+        <select className={inputClass} defaultValue={announcement?.sensitivity ?? "routine"} name="sensitivity">
           {announcementSensitivities.map((sensitivity) => (
             <option key={sensitivity} value={sensitivity}>{sensitivity}</option>
           ))}
@@ -55,7 +63,7 @@ export function CreateAnnouncementForm() {
       </label>
       <label className="block text-sm font-medium">
         Expires at (optional UTC)
-        <input className={inputClass} name="expires_at" type="datetime-local" />
+        <input className={inputClass} defaultValue={toUtcDateTimeLocal(announcement?.expires_at)} name="expires_at" type="datetime-local" />
       </label>
       <div className="flex items-end">
         <button
@@ -63,12 +71,19 @@ export function CreateAnnouncementForm() {
           disabled={pending}
           type="submit"
         >
-          {pending ? "Saving..." : "Save draft"}
+          {pending ? "Saving..." : announcement ? "Save changes" : "Save draft"}
         </button>
       </div>
       <Feedback className="sm:col-span-2" state={state} />
     </form>
   );
+}
+
+function toUtcDateTimeLocal(value: string | null | undefined): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toISOString().slice(0, 16);
 }
 
 export function AnnouncementAdminControls({

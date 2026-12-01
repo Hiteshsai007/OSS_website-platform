@@ -1,6 +1,6 @@
 begin;
 
-select plan(14);
+select plan(20);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -114,6 +114,110 @@ select is(
 )
 from public.list_admin_announcements()
 where title = 'Sensitive policy update';
+
+select is(
+  public.publish_announcement(
+    public.save_announcement(
+      null,
+      'Self approval check',
+      'A sensitive announcement for approval checks.',
+      'The author must not be able to approve this announcement alone.',
+      'members',
+      'sensitive',
+      null
+    ),
+    null
+  ),
+  'pending_approval',
+  'authors cannot publish their own sensitive announcements directly'
+);
+
+select throws_ok(
+  $$select public.approve_announcement(announcement_id)
+    from public.list_admin_announcements()
+    where title = 'Self approval check'$$,
+  '42501',
+  'Announcement authors cannot approve their own announcements',
+  'authors cannot approve their own sensitive announcements'
+);
+
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"51000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
+  true
+);
+
+select set_config(
+  'tests.scheduled_id',
+  public.save_announcement(
+    null,
+    'Scheduled sensitive update',
+    'A scheduled announcement for edit checks.',
+    'This sensitive content must be reviewed again after editing.',
+    'members',
+    'sensitive',
+    null
+  )::text,
+  true
+);
+
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"51000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
+  true
+);
+
+select is(
+  public.publish_announcement(current_setting('tests.scheduled_id')::uuid, now() + interval '1 day'),
+  'scheduled',
+  'president can schedule another author''s sensitive announcement'
+);
+
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"51000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
+  true
+);
+
+select public.save_announcement(
+  current_setting('tests.scheduled_id')::uuid,
+  'Edited scheduled sensitive update',
+  'The scheduled announcement has changed.',
+  'Changing sensitive content must clear the prior approval.',
+  'members',
+  'sensitive',
+  null
+);
+
+select is(
+  (select status from public.list_admin_announcements() where announcement_id = current_setting('tests.scheduled_id')::uuid),
+  'pending_approval',
+  'editing scheduled sensitive content requires approval again'
+);
+
+select is(
+  (select approved_by_name from public.list_admin_announcements() where announcement_id = current_setting('tests.scheduled_id')::uuid),
+  null::text,
+  'editing scheduled sensitive content clears approval'
+);
+
+reset role;
+update public.announcements
+set expires_at = now() - interval '1 minute'
+where id = current_setting('tests.scheduled_id')::uuid;
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"51000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
+  true
+);
+
+select throws_ok(
+  $$select public.approve_announcement(current_setting('tests.scheduled_id')::uuid)$$,
+  '22023',
+  'Expired announcements cannot be approved',
+  'expired sensitive announcements return an actionable approval error'
+);
 
 select is(
   public.publish_announcement(

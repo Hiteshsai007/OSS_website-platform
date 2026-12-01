@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   AnnouncementAdminControls,
   CreateAnnouncementForm,
+  EditAnnouncementForm,
 } from "@/app/admin/announcements/announcement-forms";
 import {
   adminAnnouncementSchema,
@@ -155,6 +156,14 @@ export default async function AdminAnnouncementsPage() {
                   canApprove={canApprove}
                   canManage={canManage}
                 />
+                {canManage && announcement.status !== "archived" ? (
+                  <details className="mt-4 border-t border-[var(--border)] pt-4">
+                    <summary className="cursor-pointer text-sm font-semibold text-[#56d364]">
+                      Edit announcement
+                    </summary>
+                    <EditAnnouncementForm announcement={announcement} />
+                  </details>
+                ) : null}
               </li>
             ))}
           </ul>

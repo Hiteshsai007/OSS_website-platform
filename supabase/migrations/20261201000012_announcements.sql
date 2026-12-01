@@ -267,15 +267,15 @@ begin
         sensitivity = target_sensitivity,
         expires_at = target_expires_at,
         status = case
-          when target_sensitivity = 'sensitive' and status = 'published' then 'pending_approval'
+          when target_sensitivity = 'sensitive' and status in ('published', 'scheduled') then 'pending_approval'
           else status
         end,
         approved_by = case
-          when target_sensitivity = 'sensitive' and status = 'published' then null
+          when target_sensitivity = 'sensitive' and status in ('published', 'scheduled') then null
           else approved_by
         end,
         approved_at = case
-          when target_sensitivity = 'sensitive' and status = 'published' then null
+          when target_sensitivity = 'sensitive' and status in ('published', 'scheduled') then null
           else approved_at
         end
     where id = target_announcement_id
@@ -349,7 +349,8 @@ begin
       using errcode = '22023';
   end if;
 
-  if item.sensitivity = 'sensitive' and not public.has_permission('announcements.approve') then
+  if item.sensitivity = 'sensitive'
+     and (not public.has_permission('announcements.approve') or item.created_by = actor_id) then
     update public.announcements
     set status = 'pending_approval',
         scheduled_at = target_scheduled_at,
@@ -405,6 +406,16 @@ begin
   if item.status <> 'pending_approval' then
     raise exception 'Only pending announcements can be approved'
       using errcode = '22023';
+  end if;
+
+  if item.expires_at is not null and item.expires_at <= now() then
+    raise exception 'Expired announcements cannot be approved'
+      using errcode = '22023';
+  end if;
+
+  if item.created_by = actor_id then
+    raise exception 'Announcement authors cannot approve their own announcements'
+      using errcode = '42501';
   end if;
 
   next_status := case
