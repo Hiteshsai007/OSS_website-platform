@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { connection } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { eventColumns, eventRowSchema } from "@/lib/event-schema";
 
@@ -11,6 +12,7 @@ async function getSupabaseClient() {
 }
 
 export async function listPublishedEvents() {
+  await connection();
   const supabase = await getSupabaseClient();
   const { data, error } = await supabase
     .from("events")
@@ -27,6 +29,7 @@ export async function listPublishedEvents() {
 }
 
 export async function getEventBySlug(slug: string) {
+  await connection();
   const supabase = await getSupabaseClient();
   const { data, error } = await supabase
     .from("events")
