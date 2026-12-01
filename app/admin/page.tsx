@@ -6,12 +6,12 @@ const availableTools = [
   ["Projects", "/admin/projects"],
   ["Project proposals", "/admin/projects/proposals"],
   ["Events", "/admin/events"],
+  ["Recruitment", "/admin/recruitment"],
   ["Homepage content", "/admin/homepage"],
 ] as const;
 
 const upcomingTools = [
   "User and role administration",
-  "Recruitment",
   "Community moderation",
   "Announcements",
   "Sponsors",
