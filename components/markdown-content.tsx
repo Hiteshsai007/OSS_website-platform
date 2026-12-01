@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-type ProjectDiscussionMarkdownProps = {
+type MarkdownContentProps = {
   body: string;
   memberNames: Record<string, string>;
 };
@@ -57,7 +57,7 @@ function renderInline(text: string, memberNames: Record<string, string>, prefix:
   return nodes;
 }
 
-export function ProjectDiscussionMarkdown({ body, memberNames }: ProjectDiscussionMarkdownProps) {
+export function MarkdownContent({ body, memberNames }: MarkdownContentProps) {
   const lines = body.split(/\r?\n/);
   const blocks: ReactNode[] = [];
   let paragraph: string[] = [];
