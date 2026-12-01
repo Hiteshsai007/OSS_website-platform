@@ -101,6 +101,12 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                     Documentation <BookOpen aria-hidden="true" className="size-4" />
                   </a>
                 )}
+                <Link
+                  className="inline-flex w-full items-center justify-between gap-2 rounded-md border border-[var(--border)] px-4 py-3 text-sm font-semibold hover:bg-[var(--background)]"
+                  href={`/projects/${project.slug}/documentation`}
+                >
+                  Project guides <BookOpen aria-hidden="true" className="size-4" />
+                </Link>
                 {!project.repository_url && !project.docs_url && !canContribute && (
                   <p className="text-sm leading-6 text-[var(--muted)]">Project links have not been published yet.</p>
                 )}

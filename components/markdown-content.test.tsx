@@ -1,12 +1,12 @@
 import "@testing-library/jest-dom/vitest";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { ProjectDiscussionMarkdown } from "./project-discussion-markdown";
+import { MarkdownContent } from "./markdown-content";
 
-describe("ProjectDiscussionMarkdown", () => {
+describe("MarkdownContent", () => {
   it("renders supported Markdown and resolves teammate mentions", () => {
     render(
-      <ProjectDiscussionMarkdown
+      <MarkdownContent
         body={"**Ready** with `npm test` and [the docs](https://example.test/docs). @{71000000-0000-0000-0000-000000000001}"}
         memberNames={{ "71000000-0000-0000-0000-000000000001": "Ada" }}
       />,
@@ -23,7 +23,7 @@ describe("ProjectDiscussionMarkdown", () => {
 
   it("does not interpret raw HTML or unsafe links as executable markup", () => {
     const { container } = render(
-      <ProjectDiscussionMarkdown
+      <MarkdownContent
         body={'<img src=x onerror="alert(1)"> [unsafe](javascript:alert(1))'}
         memberNames={{}}
       />,

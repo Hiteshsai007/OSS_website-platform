@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { PageShell } from "@/components/layout/page-shell";
-import { ProjectDiscussionMarkdown } from "@/components/project-discussion-markdown";
+import { MarkdownContent } from "@/components/markdown-content";
 import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
 import { getProjectDiscussionData } from "@/lib/project-discussions";
 import {
@@ -223,7 +223,7 @@ export default async function ProjectDiscussionPage({
                         )}
                       </header>
                       <div className="mt-4">
-                        <ProjectDiscussionMarkdown body={post.body_markdown} memberNames={data.memberNames} />
+                        <MarkdownContent body={post.body_markdown} memberNames={data.memberNames} />
                       </div>
 
                       {postMentions.length > 0 && (
