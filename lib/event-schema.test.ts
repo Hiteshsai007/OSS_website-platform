@@ -62,6 +62,15 @@ describe("eventEditorSchema", () => {
     expect(event.registration_closes_at).toBeNull();
   });
 
+  it("rejects a string approval flag instead of coercing it", () => {
+    const result = eventEditorSchema.safeParse({ ...validEvent, approval_required: "false" });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0]?.path).toEqual(["approval_required"]);
+    }
+  });
+
   it("round-trips timestamps in India Standard Time for administration", () => {
     const input = toEventDateTimeInput("2026-12-10T04:30:00.000Z");
 
