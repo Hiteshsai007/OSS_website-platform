@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { connection } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import {
+  runPublicSupabaseQuery,
+  throwSupabaseQueryError,
+  type PublicSetupIssue,
+} from "@/lib/supabase/public-fallback";
 import { eventColumns, eventRowSchema } from "@/lib/event-schema";
 
 async function getSupabaseClient() {
@@ -11,21 +16,26 @@ async function getSupabaseClient() {
   return supabase;
 }
 
-export async function listPublishedEvents() {
+export async function listPublishedEvents(options?: {
+  onSetupIssue?: (issue: PublicSetupIssue) => void;
+}) {
   await connection();
-  const supabase = await getSupabaseClient();
-  const { data, error } = await supabase
-    .from("events")
-    .select(eventColumns)
-    .eq("status", "published")
-    .gte("ends_at", new Date().toISOString())
-    .order("starts_at", { ascending: true });
+  return runPublicSupabaseQuery({
+    fallback: [],
+    operation: "Event discovery",
+    onSetupIssue: options?.onSetupIssue,
+    run: async (supabase) => {
+      const { data, error } = await supabase
+        .from("events")
+        .select(eventColumns)
+        .eq("status", "published")
+        .gte("ends_at", new Date().toISOString())
+        .order("starts_at", { ascending: true });
 
-  if (error) {
-    throw new Error(`Unable to load events: ${error.message}`);
-  }
-
-  return z.array(eventRowSchema).parse(data ?? []);
+      throwSupabaseQueryError("load events", error);
+      return z.array(eventRowSchema).parse(data ?? []);
+    },
+  });
 }
 
 export async function getEventBySlug(slug: string) {

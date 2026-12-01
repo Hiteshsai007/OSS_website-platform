@@ -82,7 +82,13 @@ The repository represents our commitment to modern web development standards, in
 
 ## Current Implementation
 
-This repository is being delivered in phases. The current branch establishes public route shells, a responsive navigation, Supabase authentication entry points, the initial identity/RBAC migration and CI tooling. Data-backed project, event, member and administration workflows are not complete yet.
+This repository is being delivered in phases against the
+[Product Requirements Document](docs/PRD.md). Core public routes, authentication
+and MFA, membership lifecycle, RBAC foundation, project workflows, read-only
+GitHub synchronization, contribution requests, event registration/attendance/
+certificates, recruitment workflows, homepage CMS, contact inquiries, and
+CI/pgTAP gates are implemented; see
+[implementation status](docs/IMPLEMENTATION_STATUS.md) for verified coverage.
 
 The PRD explicitly excludes learning-resource pages, direct messaging, QR attendance, website-driven GitHub write operations and microservices. Do not treat older planning documents in `docs/` as current requirements; the supplied [PRD](docs/PRD.md) is authoritative.
 
@@ -109,14 +115,14 @@ Supabase Storage, Realtime, Edge Functions, Resend, Sentry and shadcn/ui are in 
 
 Before running the project locally, verify that your development environment meets the following requirements:
 
-- **Node.js**: `v18.17.0` or higher (LTS recommended, e.g., `v20.x`). Check with `node -v`.
-- **pnpm**: `v8.0.0` or higher. Check with `pnpm -v`. If not installed, run:
+- **Node.js**: `v22` LTS recommended (`v18.17.0` or higher). Check with `node -v`.
+- **pnpm**: `v10.28.0` (matching `packageManager` in `package.json`). Check with `pnpm -v`. If not installed, run:
   ```bash
   corepack enable
-  corepack prepare pnpm@latest --activate
+  corepack prepare pnpm@10.28.0 --activate
   ```
 - **Git**: `v2.30.0` or higher. Check with `git --version`.
-- **Supabase Account / CLI** (Optional for local development; a shared development instance or mock is available for club contributors).
+- **Docker + Supabase CLI** (Recommended for full local database, auth, storage, and pgTAP tests via `pnpm setup:local`).
 
 ---
 
@@ -140,15 +146,30 @@ cd OSS_website-platform
 pnpm install
 ```
 
-### 3. Configure Environment Variables
+### 3. Configure Supabase & Environment Variables
 
-Create a local environment file by copying the example template:
+#### Option A: Full Local Stack (Recommended, requires Docker)
+
+Run the one-command local bootstrap to start Supabase, apply all migrations in `supabase/migrations/`, and generate `.env.local` if it does not exist:
+
+```bash
+pnpm setup:local
+```
+
+You can also manage the local database individually with `pnpm db:start`, `pnpm db:reset`, `pnpm db:test`, `pnpm db:status`, and `pnpm db:stop`.
+
+#### Option B: Hosted Supabase Project
+
+Copy `.env.example` to `.env.local`, configure your hosted project URL and publishable key, and push the migrations:
 
 ```bash
 cp .env.example .env.local
+pnpm dlx supabase@3.4.0 link --project-ref <your-project-ref>
+pnpm dlx supabase@3.4.0 db push
 ```
 
-Open `.env.local` in your editor and configure the necessary keys (see [Environment Variables](#-environment-variables) below for details). For local UI development, default placeholder values will allow the website to boot.
+> [!NOTE]
+> In local development (`pnpm dev`), if `.env.local` is missing or the database migrations have not been applied yet, public discovery pages (`/`, `/projects`, `/events`, `/contribute`, `/team`) will show a setup banner with empty states instead of crashing with a 500 error. Sign-in, member dashboards, and admin workflows require a migrated Supabase instance.
 
 ### 4. Run the Development Server
 

@@ -17,6 +17,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { formatEventDate } from "@/lib/event-schema";
@@ -25,6 +26,7 @@ import type { listPublicGithubActivity } from "@/lib/github-activity";
 import { homepageSectionKeys, type HomepageContent } from "@/lib/homepage-content-schema";
 import { projectCategoryLabel, projectStatusLabel } from "@/lib/projects";
 import type { listFeaturedProjects } from "@/lib/projects";
+import type { PublicSetupIssue } from "@/lib/supabase/public-fallback";
 
 const pathways = [
   {
@@ -59,6 +61,7 @@ type HomepageViewProps = {
   githubActivity: Awaited<ReturnType<typeof listPublicGithubActivity>>;
   upcomingEvents: Awaited<ReturnType<typeof listPublishedEvents>>;
   preview?: boolean;
+  setupIssue?: PublicSetupIssue | null;
 };
 
 function PublicInfoSection({
@@ -103,6 +106,7 @@ export function HomepageView({
   githubActivity,
   upcomingEvents,
   preview = false,
+  setupIssue = null,
 }: HomepageViewProps) {
   const sections: Record<(typeof homepageSectionKeys)[number], ReactNode> = {
     featured_projects: (
@@ -348,6 +352,7 @@ export function HomepageView({
       ) : null}
       <SiteHeader />
       <main className="flex-1">
+        <DevSetupBanner issue={setupIssue} />
         <section className="relative overflow-hidden border-b border-[var(--border)]">
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_75%_35%,rgba(45,164,78,0.12),transparent_44%)]" />
           {content.hero_image_url ? (

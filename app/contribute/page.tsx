@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Search } from "lucide-react";
+import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { SiteHeader } from "@/components/layout/site-header";
 import { SiteFooter } from "@/components/layout/site-footer";
 import {
@@ -11,7 +12,11 @@ import {
 } from "@/lib/contribution-schema";
 import { listOpenContributionIssues } from "@/lib/contributions";
 import { listActiveOfficialProjects, projectCategoryLabel, type Project } from "@/lib/projects";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import {
+  runPublicSupabaseQuery,
+  throwSupabaseQueryError,
+  type PublicSetupIssue,
+} from "@/lib/supabase/public-fallback";
 import { ContributionRequestForm } from "./request-form";
 
 export const instant = false;
@@ -21,40 +26,49 @@ type ContributePageProps = {
 };
 
 export default async function ContributePage({ searchParams }: ContributePageProps) {
+  let setupIssue: PublicSetupIssue | null = null;
+  const recordSetupIssue = (issue: PublicSetupIssue) => {
+    setupIssue ??= issue;
+  };
   const filters = parseContributionFilters(await searchParams);
-  const [issueResult, projects] = await Promise.all([
-    listOpenContributionIssues(filters),
-    listActiveOfficialProjects(),
+  const [issueResult, projects, viewerState] = await Promise.all([
+    listOpenContributionIssues(filters, { onSetupIssue: recordSetupIssue }),
+    listActiveOfficialProjects({ onSetupIssue: recordSetupIssue }),
+    runPublicSupabaseQuery({
+      fallback: {
+        user: null as { id: string; email_confirmed_at?: string | null } | null,
+        isVerifiedUser: false,
+        verifiedGithubUsername: null as string | null,
+      },
+      operation: "Contribution discovery",
+      onSetupIssue: recordSetupIssue,
+      run: async (supabase) => {
+        const { data: authData, error: authError } = await supabase.auth.getUser();
+        if (authError && authError.name !== "AuthSessionMissingError") {
+          throw authError;
+        }
+        const user = authData.user;
+        const isVerifiedUser = Boolean(user?.email_confirmed_at);
+        let verifiedGithubUsername: string | null = null;
+        if (user) {
+          const { data: account, error: accountError } = await supabase
+            .from("github_accounts")
+            .select("username")
+            .eq("user_id", user.id)
+            .is("disconnected_at", null)
+            .maybeSingle();
+          throwSupabaseQueryError("load the linked GitHub account", accountError);
+          verifiedGithubUsername = account?.username ?? null;
+        }
+        return { user, isVerifiedUser, verifiedGithubUsername };
+      },
+    }),
   ]);
   if (issueResult.totalCount > 0 && filters.page > issueResult.totalPages) {
     redirect(contributionPageHref(filters, issueResult.totalPages));
   }
 
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) {
-    throw new Error("Contribution discovery requires NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.");
-  }
-
-  const { data: authData, error: authError } = await supabase.auth.getUser();
-  if (authError && authError.name !== "AuthSessionMissingError") {
-    throw authError;
-  }
-
-  const user = authData.user;
-  const isVerifiedUser = Boolean(user?.email_confirmed_at);
-  let verifiedGithubUsername: string | null = null;
-  if (user) {
-    const { data: account, error: accountError } = await supabase
-      .from("github_accounts")
-      .select("username")
-      .eq("user_id", user.id)
-      .is("disconnected_at", null)
-      .maybeSingle();
-    if (accountError) {
-      throw new Error(`Unable to load the linked GitHub account: ${accountError.message}`);
-    }
-    verifiedGithubUsername = account?.username ?? null;
-  }
+  const { user, isVerifiedUser, verifiedGithubUsername } = viewerState;
 
   const categories = [...new Set(projects.map((project) => project.category))].sort();
   const technologies = [...new Set(projects.flatMap((project) => project.technologies))].sort();
@@ -75,6 +89,7 @@ export default async function ContributePage({ searchParams }: ContributePagePro
     <div className="flex min-h-screen flex-col">
       <SiteHeader />
       <main className="mx-auto w-full max-w-7xl flex-1 px-5 py-12 sm:px-8">
+        <DevSetupBanner className="mb-6" issue={setupIssue} />
         <header className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8">
           <p className="font-mono text-xs uppercase tracking-[0.16em] text-[#56d364]">
             Contribution hub · {issueResult.totalCount} open issues

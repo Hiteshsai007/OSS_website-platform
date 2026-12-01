@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, CalendarDays, MapPin, Users } from "lucide-react";
+import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { PageShell } from "@/components/layout/page-shell";
 import { formatEventDate } from "@/lib/event-schema";
 import { listPublishedEvents } from "@/lib/events";
+import type { PublicSetupIssue } from "@/lib/supabase/public-fallback";
 
 export const metadata: Metadata = {
   title: "Events",
@@ -19,13 +21,19 @@ const eventDetails = [
 ];
 
 export default async function EventsPage() {
-  const events = await listPublishedEvents();
+  let setupIssue: PublicSetupIssue | null = null;
+  const events = await listPublishedEvents({
+    onSetupIssue: (issue) => {
+      setupIssue ??= issue;
+    },
+  });
 
   return (
     <PageShell
       title="Events"
       description="Workshops, talks and shared project time are all part of learning in the open."
     >
+      <DevSetupBanner className="mt-6" issue={setupIssue} />
       <div className="mt-10 space-y-10">
         {events.length > 0 ? (
           <section aria-labelledby="upcoming-events-heading">
