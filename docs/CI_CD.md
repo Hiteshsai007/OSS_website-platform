@@ -810,8 +810,9 @@ Four rules that are not negotiable:
 - **The `accessibility` job is advisory.** Lighthouse in CI is a rough proxy; the
   roadmap still requires a manual NVDA/VoiceOver pass before launch.
 - **Lighthouse uses a disposable local Supabase stack.** Its migrations and
-  anonymous key let the server-rendered homepage load without production
-  credentials; the stack is stopped when the job finishes.
+  anonymous key are set before building and running the server-rendered
+  homepage, so it needs no production credentials; the stack is stopped when
+  the job finishes.
 - **The four rulesets are applied** (2026-11-15). They cannot be re-applied from
   an automation token — GitHub App installation tokens get `Resource not
   accessible by integration` on the rulesets API even with admin permission — so
