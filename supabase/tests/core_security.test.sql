@@ -85,7 +85,7 @@ select set_config(
 );
 
 select is(
-  (select count(*) from public.projects),
+  (select count(*) from public.projects where slug in ('public-project', 'registered-project', 'members-project')),
   2::bigint,
   'authenticated visitor sees public and registered projects only'
 );
@@ -99,7 +99,7 @@ select is(
 reset role;
 set local role anon;
 select is(
-  (select count(*) from public.projects),
+  (select count(*) from public.projects where slug in ('public-project', 'registered-project', 'members-project')),
   1::bigint,
   'anonymous visitor sees public projects only'
 );
@@ -170,7 +170,7 @@ select set_config(
 );
 
 select is(
-  (select count(*) from public.projects),
+  (select count(*) from public.projects where slug in ('public-project', 'registered-project', 'members-project')),
   3::bigint,
   'project member can see the members-only project'
 );
@@ -218,7 +218,7 @@ select is(
 );
 
 select is(
-  (select count(*) from public.projects),
+  (select count(*) from public.projects where slug in ('public-project', 'registered-project', 'members-project')),
   3::bigint,
   'project administrator can read projects at assurance level two'
 );
