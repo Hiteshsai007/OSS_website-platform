@@ -7,7 +7,11 @@ import {
   parsedDefaultHomepageContent,
 } from "@/lib/homepage-content-schema";
 import { listFeaturedProjects } from "@/lib/projects";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import {
+  runPublicSupabaseQuery,
+  throwSupabaseQueryError,
+  type PublicSetupIssue,
+} from "@/lib/supabase/public-fallback";
 
 export const metadata: Metadata = {
   title: "Open Source Software Club",
@@ -17,27 +21,33 @@ export const metadata: Metadata = {
 export const instant = false;
 
 export default async function HomePage() {
-  const [featuredProjects, githubActivity, upcomingEvents, supabase] = await Promise.all([
-    listFeaturedProjects(),
-    listPublicGithubActivity(),
-    listPublishedEvents(),
-    createSupabaseServerClient(),
-  ]);
-  if (!supabase) {
-    throw new Error("Homepage content requires NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.");
-  }
+  let setupIssue: PublicSetupIssue | null = null;
+  const recordSetupIssue = (issue: PublicSetupIssue) => {
+    setupIssue ??= issue;
+  };
 
-  const { data, error } = await supabase.rpc("get_public_homepage_content");
-  if (error) {
-    throw new Error(`Unable to load public homepage content: ${error.message}`);
-  }
-  const content = data === null ? parsedDefaultHomepageContent : homepageContentSchema.parse(data);
+  const [featuredProjects, githubActivity, upcomingEvents, content] = await Promise.all([
+    listFeaturedProjects(3, { onSetupIssue: recordSetupIssue }),
+    listPublicGithubActivity(5, { onSetupIssue: recordSetupIssue }),
+    listPublishedEvents({ onSetupIssue: recordSetupIssue }),
+    runPublicSupabaseQuery({
+      fallback: parsedDefaultHomepageContent,
+      operation: "Homepage content",
+      onSetupIssue: recordSetupIssue,
+      run: async (supabase) => {
+        const { data, error } = await supabase.rpc("get_public_homepage_content");
+        throwSupabaseQueryError("load public homepage content", error);
+        return data === null ? parsedDefaultHomepageContent : homepageContentSchema.parse(data);
+      },
+    }),
+  ]);
 
   return (
     <HomepageView
       content={content}
       featuredProjects={featuredProjects}
       githubActivity={githubActivity}
+      setupIssue={setupIssue}
       upcomingEvents={upcomingEvents}
     />
   );

@@ -10,6 +10,11 @@ import {
   type ContributionRequestHistory,
   type ContributionRequestStatus,
 } from "@/lib/contribution-schema";
+import {
+  runPublicSupabaseQuery,
+  throwSupabaseQueryError,
+  type PublicSetupIssue,
+} from "@/lib/supabase/public-fallback";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 async function getClient() {
@@ -20,50 +25,62 @@ async function getClient() {
   return supabase;
 }
 
-export async function listOpenContributionIssues(filters: ContributionFilters): Promise<{
+export async function listOpenContributionIssues(
+  filters: ContributionFilters,
+  options?: { onSetupIssue?: (issue: PublicSetupIssue) => void },
+): Promise<{
   issues: ContributionIssue[];
   totalCount: number;
   totalPages: number;
   page: number;
 }> {
-  const supabase = await getClient();
-  const offset = (filters.page - 1) * contributionPageSize;
-  let query = supabase
-    .from("open_contribution_issues")
-    .select("github_item_id,item_number,title,html_url,author_login,labels,created_at,updated_at,repository_full_name,project_id,project_slug,project_title,project_category,project_technologies", { count: "exact" })
-    .order("updated_at", { ascending: false })
-    .range(offset, offset + contributionPageSize - 1);
+  return runPublicSupabaseQuery({
+    fallback: {
+      issues: [],
+      totalCount: 0,
+      totalPages: 1,
+      page: filters.page,
+    },
+    operation: "Contributions",
+    onSetupIssue: options?.onSetupIssue,
+    run: async (supabase) => {
+      const offset = (filters.page - 1) * contributionPageSize;
+      let query = supabase
+        .from("open_contribution_issues")
+        .select("github_item_id,item_number,title,html_url,author_login,labels,created_at,updated_at,repository_full_name,project_id,project_slug,project_title,project_category,project_technologies", { count: "exact" })
+        .order("updated_at", { ascending: false })
+        .range(offset, offset + contributionPageSize - 1);
 
-  if (filters.q) {
-    const escapedSearch = filters.q.replace(/[\\%_]/g, "\\$&");
-    query = query.ilike("title", `%${escapedSearch}%`);
-  }
-  if (filters.category) {
-    query = query.eq("project_category", filters.category);
-  }
-  if (filters.technology) {
-    query = query.contains("project_technologies", [filters.technology]);
-  }
-  if (filters.project) {
-    query = query.eq("project_slug", filters.project);
-  }
-  if (filters.difficulty === "beginner") {
-    query = query.overlaps("labels", ["good first issue", "beginner"]);
-  }
+      if (filters.q) {
+        const escapedSearch = filters.q.replace(/[\\%_]/g, "\\$&");
+        query = query.ilike("title", `%${escapedSearch}%`);
+      }
+      if (filters.category) {
+        query = query.eq("project_category", filters.category);
+      }
+      if (filters.technology) {
+        query = query.contains("project_technologies", [filters.technology]);
+      }
+      if (filters.project) {
+        query = query.eq("project_slug", filters.project);
+      }
+      if (filters.difficulty === "beginner") {
+        query = query.overlaps("labels", ["good first issue", "beginner"]);
+      }
 
-  const { data, error, count } = await query;
-  if (error) {
-    throw new Error(`Unable to load open contribution issues: ${error.message}`);
-  }
+      const { data, error, count } = await query;
+      throwSupabaseQueryError("load open contribution issues", error);
 
-  const issues = z.array(contributionIssueSchema).parse(data ?? []);
-  const totalCount = count ?? issues.length;
-  return {
-    issues,
-    totalCount,
-    totalPages: Math.max(1, Math.ceil(totalCount / contributionPageSize)),
-    page: filters.page,
-  };
+      const issues = z.array(contributionIssueSchema).parse(data ?? []);
+      const totalCount = count ?? issues.length;
+      return {
+        issues,
+        totalCount,
+        totalPages: Math.max(1, Math.ceil(totalCount / contributionPageSize)),
+        page: filters.page,
+      };
+    },
+  });
 }
 
 export async function listContributionRequests(

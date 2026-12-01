@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import {
+  runPublicSupabaseQuery,
+  throwSupabaseQueryError,
+  type PublicSetupIssue,
+} from "@/lib/supabase/public-fallback";
 
 const publicTeamMemberSchema = z.object({
   display_name: z.string().trim().min(1),
@@ -9,15 +13,17 @@ const publicTeamMemberSchema = z.object({
 
 export type PublicTeamMember = z.infer<typeof publicTeamMemberSchema>;
 
-export async function listPublicTeamMembers(): Promise<PublicTeamMember[]> {
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) {
-    throw new Error("The public team directory requires Supabase configuration.");
-  }
-
-  const { data, error } = await supabase.rpc("list_public_team_members");
-  if (error) {
-    throw new Error(`Unable to load public team profiles: ${error.message}`);
-  }
-  return z.array(publicTeamMemberSchema).parse(data ?? []);
+export async function listPublicTeamMembers(options?: {
+  onSetupIssue?: (issue: PublicSetupIssue) => void;
+}): Promise<PublicTeamMember[]> {
+  return runPublicSupabaseQuery({
+    fallback: [],
+    operation: "The public team directory",
+    onSetupIssue: options?.onSetupIssue,
+    run: async (supabase) => {
+      const { data, error } = await supabase.rpc("list_public_team_members");
+      throwSupabaseQueryError("load public team profiles", error);
+      return z.array(publicTeamMemberSchema).parse(data ?? []);
+    },
+  });
 }

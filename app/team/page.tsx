@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, BookOpen, ClipboardList, Code2, ShieldCheck, Users, Wrench } from "lucide-react";
+import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { PageShell } from "@/components/layout/page-shell";
+import type { PublicSetupIssue } from "@/lib/supabase/public-fallback";
 import { listPublicTeamMembers } from "@/lib/team";
 
 export const instant = false;
@@ -21,13 +23,19 @@ const roles = [
 ];
 
 export default async function TeamPage() {
-  const teamMembers = await listPublicTeamMembers();
+  let setupIssue: PublicSetupIssue | null = null;
+  const teamMembers = await listPublicTeamMembers({
+    onSetupIssue: (issue) => {
+      setupIssue ??= issue;
+    },
+  });
 
   return (
     <PageShell
       title="Core team"
       description="Club leadership is organized around clear responsibilities, shared work and accountable handovers."
     >
+      <DevSetupBanner className="mt-6" issue={setupIssue} />
       <div className="mt-10 space-y-8">
         <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8">
           <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">Leadership directory</p>

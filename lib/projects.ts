@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
+  runPublicSupabaseQuery,
+  throwSupabaseQueryError,
+  type PublicSetupIssue,
+} from "@/lib/supabase/public-fallback";
+import {
   projectRowSchema,
   projectStatuses,
   type Project,
@@ -155,96 +160,127 @@ async function getSupabaseClient() {
   return supabase;
 }
 
-function throwQueryError(operation: string, error: { message: string } | null): void {
-  if (error) {
-    throw new Error(`Unable to ${operation}: ${error.message}`);
-  }
+function throwQueryError(operation: string, error: { code?: string; message: string } | null): void {
+  throwSupabaseQueryError(operation, error);
 }
 
-export async function listProjects(filters: ProjectFilters) {
-  const supabase = await getSupabaseClient();
-  const offset = (filters.page - 1) * projectPageSize;
-  let projectQuery = supabase
-    .from("projects")
-    .select(projectColumns, { count: "exact" })
-    .order("featured", { ascending: false })
-    .order("display_order", { ascending: true })
-    .order("title", { ascending: true })
-    .range(offset, offset + projectPageSize - 1);
+export async function listProjects(
+  filters: ProjectFilters,
+  options?: { onSetupIssue?: (issue: PublicSetupIssue) => void },
+) {
+  return runPublicSupabaseQuery({
+    fallback: {
+      projects: [],
+      categories: [],
+      technologies: [],
+      totalCount: 0,
+      totalPages: 1,
+      page: filters.page,
+    },
+    operation: "Project discovery",
+    onSetupIssue: options?.onSetupIssue,
+    run: async (supabase) => {
+      const offset = (filters.page - 1) * projectPageSize;
+      let projectQuery = supabase
+        .from("projects")
+        .select(projectColumns, { count: "exact" })
+        .order("featured", { ascending: false })
+        .order("display_order", { ascending: true })
+        .order("title", { ascending: true })
+        .range(offset, offset + projectPageSize - 1);
 
-  if (filters.query) {
-    projectQuery = projectQuery.textSearch("search_document", filters.query, {
-      config: "simple",
-      type: "websearch",
-    });
-  }
-  if (filters.category) {
-    projectQuery = projectQuery.eq("category", filters.category);
-  }
-  if (filters.technology) {
-    projectQuery = projectQuery.contains("technologies", [filters.technology]);
-  }
-  if (filters.status === "current") {
-    projectQuery = projectQuery.neq("status", "archived");
-  } else if (filters.status !== "all") {
-    projectQuery = projectQuery.eq("status", filters.status);
-  }
+      if (filters.query) {
+        projectQuery = projectQuery.textSearch("search_document", filters.query, {
+          config: "simple",
+          type: "websearch",
+        });
+      }
+      if (filters.category) {
+        projectQuery = projectQuery.eq("category", filters.category);
+      }
+      if (filters.technology) {
+        projectQuery = projectQuery.contains("technologies", [filters.technology]);
+      }
+      if (filters.status === "current") {
+        projectQuery = projectQuery.neq("status", "archived");
+      } else if (filters.status !== "all") {
+        projectQuery = projectQuery.eq("status", filters.status);
+      }
 
-  const [projectResult, facetResult] = await Promise.all([
-    projectQuery,
-    supabase.from("projects").select("category, technologies").limit(500),
-  ]);
-  throwQueryError("load projects", projectResult.error);
-  throwQueryError("load project filters", facetResult.error);
+      const [projectResult, facetResult] = await Promise.all([
+        projectQuery,
+        supabase.from("projects").select("category, technologies").limit(500),
+      ]);
+      throwQueryError("load projects", projectResult.error);
+      throwQueryError("load project filters", facetResult.error);
 
-  const projects = z.array(projectRowSchema).parse(projectResult.data ?? []);
-  const facetRows = z.array(projectFacetSchema).parse(facetResult.data ?? []);
-  const categories = [...new Set(facetRows.map((row) => row.category))].sort();
-  const technologies = [...new Set(facetRows.flatMap((row) => row.technologies))].sort();
-  const totalCount = projectResult.count ?? projects.length;
-  const totalPages = Math.max(1, Math.ceil(totalCount / projectPageSize));
+      const projects = z.array(projectRowSchema).parse(projectResult.data ?? []);
+      const facetRows = z.array(projectFacetSchema).parse(facetResult.data ?? []);
+      const categories = [...new Set(facetRows.map((row) => row.category))].sort();
+      const technologies = [...new Set(facetRows.flatMap((row) => row.technologies))].sort();
+      const totalCount = projectResult.count ?? projects.length;
+      const totalPages = Math.max(1, Math.ceil(totalCount / projectPageSize));
 
-  return {
-    projects,
-    categories,
-    technologies,
-    totalCount,
-    totalPages,
-    page: filters.page,
-  };
+      return {
+        projects,
+        categories,
+        technologies,
+        totalCount,
+        totalPages,
+        page: filters.page,
+      };
+    },
+  });
 }
 
-export async function listActiveOfficialProjects(): Promise<Project[]> {
-  const supabase = await getSupabaseClient();
-  const { data, error } = await supabase
-    .from("projects")
-    .select(projectColumns)
-    .eq("source", "github_org")
-    .eq("visibility", "public")
-    .eq("status", "active")
-    .not("repository_url", "is", null)
-    .order("featured", { ascending: false })
-    .order("display_order", { ascending: true })
-    .order("title", { ascending: true });
+export async function listActiveOfficialProjects(options?: {
+  onSetupIssue?: (issue: PublicSetupIssue) => void;
+}): Promise<Project[]> {
+  return runPublicSupabaseQuery({
+    fallback: [],
+    operation: "Project discovery",
+    onSetupIssue: options?.onSetupIssue,
+    run: async (supabase) => {
+      const { data, error } = await supabase
+        .from("projects")
+        .select(projectColumns)
+        .eq("source", "github_org")
+        .eq("visibility", "public")
+        .eq("status", "active")
+        .not("repository_url", "is", null)
+        .order("featured", { ascending: false })
+        .order("display_order", { ascending: true })
+        .order("title", { ascending: true });
 
-  throwQueryError("load active official repositories", error);
-  return z.array(projectRowSchema).parse(data ?? []);
+      throwQueryError("load active official repositories", error);
+      return z.array(projectRowSchema).parse(data ?? []);
+    },
+  });
 }
 
-export async function listFeaturedProjects(limit = 3) {
-  const supabase = await getSupabaseClient();
-  const { data, error } = await supabase
-    .from("projects")
-    .select(projectColumns)
-    .eq("visibility", "public")
-    .eq("featured", true)
-    .neq("status", "archived")
-    .order("display_order", { ascending: true })
-    .order("title", { ascending: true })
-    .limit(limit);
+export async function listFeaturedProjects(
+  limit = 3,
+  options?: { onSetupIssue?: (issue: PublicSetupIssue) => void },
+) {
+  return runPublicSupabaseQuery({
+    fallback: [],
+    operation: "Project discovery",
+    onSetupIssue: options?.onSetupIssue,
+    run: async (supabase) => {
+      const { data, error } = await supabase
+        .from("projects")
+        .select(projectColumns)
+        .eq("visibility", "public")
+        .eq("featured", true)
+        .neq("status", "archived")
+        .order("display_order", { ascending: true })
+        .order("title", { ascending: true })
+        .limit(limit);
 
-  throwQueryError("load featured projects", error);
-  return z.array(projectRowSchema).parse(data ?? []);
+      throwQueryError("load featured projects", error);
+      return z.array(projectRowSchema).parse(data ?? []);
+    },
+  });
 }
 
 export async function getProjectBySlug(slug: string): Promise<Project | null> {

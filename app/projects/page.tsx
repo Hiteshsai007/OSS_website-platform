@@ -10,6 +10,7 @@ import {
   Star,
   Users,
 } from "lucide-react";
+import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { PageShell } from "@/components/layout/page-shell";
 import {
   listProjects,
@@ -20,6 +21,7 @@ import {
   projectStatusLabel,
   type Project,
 } from "@/lib/projects";
+import type { PublicSetupIssue } from "@/lib/supabase/public-fallback";
 
 type ProjectsPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -28,8 +30,13 @@ type ProjectsPageProps = {
 export const instant = false;
 
 export default async function ProjectsPage({ searchParams }: ProjectsPageProps) {
+  let setupIssue: PublicSetupIssue | null = null;
   const filters = parseProjectFilters(await searchParams);
-  const result = await listProjects(filters);
+  const result = await listProjects(filters, {
+    onSetupIssue: (issue) => {
+      setupIssue ??= issue;
+    },
+  });
   if (result.totalCount > 0 && filters.page > result.totalPages) {
     redirect(projectPageHref(filters, result.totalPages));
   }
@@ -43,6 +50,7 @@ export default async function ProjectsPage({ searchParams }: ProjectsPageProps) 
       title="Open-source projects"
       description="Explore approved projects, find the technologies you want to work with, and follow work from planning through completion."
     >
+      <DevSetupBanner className="mt-6" issue={setupIssue} />
       <div className="mt-8 space-y-8">
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
           <div>
