@@ -86,12 +86,13 @@ select ok(
   'authenticated users can call the restricted public team function'
 );
 
-select ok(
-  not has_table_privilege('anon', 'public.leadership_assignments', 'SELECT'),
-  'anonymous visitors cannot read leadership assignments directly'
-);
-
 set local role anon;
+
+select is(
+  (select count(*) from public.leadership_assignments),
+  0::bigint,
+  'row-level security hides leadership assignments from anonymous visitors'
+);
 
 select is(
   (select count(*) from public.list_public_team_members()),
