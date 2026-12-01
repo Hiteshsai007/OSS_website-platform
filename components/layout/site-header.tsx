@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
+import { ThemeToggle } from "@/components/layout/theme-toggle";
 
 const primaryLinks = [
   ["About", "/about"],
@@ -52,6 +53,7 @@ export function SiteHeader() {
             <MoreNavigation />
           </nav>
           <div className="flex items-center gap-2">
+            <ThemeToggle />
             <Link className="rounded-md px-3 py-2 text-sm font-semibold text-[var(--muted)] transition-colors hover:text-[var(--foreground)]" href="/login">
               Sign in
             </Link>

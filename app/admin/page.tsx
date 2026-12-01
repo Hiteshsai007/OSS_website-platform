@@ -1,33 +1,51 @@
 import Link from "next/link";
 
-const links = [
-  ["Users", "/admin/users"],
+const availableTools = [
   ["Memberships", "/admin/memberships"],
   ["Contact inquiries", "/admin/contact"],
-  ["Roles", "/admin/roles"],
-  ["Permissions", "/admin/permissions"],
   ["Projects", "/admin/projects"],
   ["Project proposals", "/admin/projects/proposals"],
   ["Events", "/admin/events"],
   ["Homepage content", "/admin/homepage"],
-  ["Recruitment", "/admin/recruitment"],
-  ["Community", "/admin/community"],
-  ["Announcements", "/admin/announcements"],
-  ["Sponsors", "/admin/sponsors"],
-  ["Analytics", "/admin/analytics"],
-  ["Audit logs", "/admin/audit-logs"],
-  ["Settings", "/admin/settings"],
+] as const;
+
+const upcomingTools = [
+  "User and role administration",
+  "Recruitment",
+  "Community moderation",
+  "Announcements",
+  "Sponsors",
+  "Analytics and audit logs",
+  "Platform settings",
 ] as const;
 
 export default function AdminPage() {
   return (
     <main className="mx-auto max-w-6xl px-5 py-12 sm:px-8">
-      <h1 className="text-3xl font-semibold">Administration</h1>
-      <nav className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Administration navigation">
-        {links.map(([label, href]) => (
-          <Link className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5 font-semibold hover:border-[var(--accent)]" href={href} key={href}>{label}</Link>
+      <header className="border-b border-[var(--border)] pb-8">
+        <h1 className="text-3xl font-semibold">Administration</h1>
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--muted)]">
+          Manage the club workflows currently available to authorized administrators.
+        </p>
+      </header>
+      <nav className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Available administration tools">
+        {availableTools.map(([label, href]) => (
+          <Link className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 font-semibold transition-colors hover:border-[var(--accent)]" href={href} key={href}>
+            {label}
+          </Link>
         ))}
       </nav>
+      <section aria-labelledby="upcoming-admin-tools" className="mt-10">
+        <h2 className="text-lg font-semibold" id="upcoming-admin-tools">More tools in development</h2>
+        <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {upcomingTools.map((label) => (
+            <li className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--border)] px-4 py-4 text-sm" key={label}>
+              <span>{label}</span>
+              <span className="shrink-0 rounded-full bg-[var(--background)] px-2.5 py-1 text-xs text-[var(--muted)]">Planned</span>
+            </li>
+          ))}
+        </ul>
+      </section>
     </main>
   );
 }

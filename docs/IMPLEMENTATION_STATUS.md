@@ -10,7 +10,7 @@ Statuses reflect verified repository work only. A route shell does not mean its 
 | Development/staging/production configuration | Blocked | Only local Supabase public configuration is available; club-owned environments and secrets remain to be configured. |
 | Environment template and validation | In Progress | `.env.example` includes Supabase, GitHub App installation/webhook, cron-secret, and membership invitation email settings; hosted values remain to be configured. |
 | Supabase migrations and RLS foundation | In Progress | Identity, membership, project catalog and project-management migrations pass GitHub Actions pgTAP checks; additional domain schemas and hosted configuration remain. |
-| Design system | In Progress | Dark-first tokens and responsive navigation exist; theme toggle, full component system and WCAG validation remain. |
+| Design system | In Progress | Dark-first tokens, responsive navigation and a persisted dark/light theme toggle exist; full component system and WCAG validation remain. |
 | Lint, type-check, tests and CI | Tested | `pnpm lint`, `pnpm type-check`, `pnpm test` and `pnpm build` pass; repository shell gate could not run because WSL failed to mount. |
 | Deployment workflow | Not Started | Vercel ownership/configuration and environment-specific deployment checks remain. |
 
@@ -25,7 +25,7 @@ Statuses reflect verified repository work only. A route shell does not mean its 
 | Backend-enforced RBAC | In Progress | Database permission checks require AAL2, support individual grant/deny overrides and protect profile/membership reads; core RLS tests pass in CI, while role-management workflows remain. |
 | Membership lifecycle | In Progress | Invitation creation/delivery, verified-email acceptance, administrator approval/decline, explicit membership expiry, status history and in-app notices are implemented and covered by pgTAP. Configurable grace periods, renewal, suspension, revocation, alumni and expiry reminders remain. |
 | MFA for privileged accounts | In Progress | Administration routes require MFA for privileged accounts; TOTP enrollment/challenge UI and database AAL2 enforcement are implemented and covered by CI; hosted configuration remains unverified. |
-| Audit logging and notifications | In Progress | Membership, invitation, leadership, permission and GitHub-account audit records are present; membership acceptance and review write in-app notices, and invitation email delivery uses Resend. The notification center and other delivery workflows remain. |
+| Audit logging and notifications | In Progress | Membership, invitation, leadership, permission and GitHub-account audit records are present; membership acceptance and review write in-app notices, and invitation email delivery uses Resend. The member notification center supports read state and per-category email/in-app preferences; other delivery workflows remain. |
 | Administration foundation | In Progress | Project catalog create/edit/archive and project proposal review are gated by the project-management permission; membership invitation/request review, event creation/edit/publication, a restricted contact inquiry inbox and homepage content management are implemented with their respective permissions. User, event attendance/review and other administration workflows remain. |
 
 ## Later phases
