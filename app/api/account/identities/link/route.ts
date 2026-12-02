@@ -5,6 +5,7 @@ import { getSafeReturnPath } from "@/lib/auth/redirect";
 import { parseJsonBody } from "@/lib/auth/route-helpers";
 import { apiError, apiSuccess } from "@/lib/http/api-response";
 import { consumeSharedRateLimit } from "@/lib/security/rate-limit";
+import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 
 const linkSchema = z.object({
   provider: z.enum(["github", "google"]),
@@ -30,7 +31,7 @@ export async function POST(request: NextRequest) {
   }
 
   const rateLimit = await consumeSharedRateLimit({
-    supabase: guard.supabase,
+    supabase: createSupabaseSecretClient(),
     scope: "identity-link",
     identifier: guard.user.id,
     maxAttempts: 10,

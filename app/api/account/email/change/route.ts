@@ -5,6 +5,7 @@ import { normalizeEmail, parseJsonBody, verifyUserPassword } from "@/lib/auth/ro
 import { apiError, apiSuccess } from "@/lib/http/api-response";
 import { recordSecurityAudit } from "@/lib/security/audit";
 import { consumeSharedRateLimit } from "@/lib/security/rate-limit";
+import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 
 const emailChangeSchema = z.object({
   newEmail: z.string().trim().email("Enter a valid email address.").max(320),
@@ -34,8 +35,9 @@ export async function POST(request: NextRequest) {
     return apiError("SAME_EMAIL", "Enter a different email address from your current email.", 400);
   }
 
+  const secretClient = createSupabaseSecretClient();
   const rateLimit = await consumeSharedRateLimit({
-    supabase: guard.supabase,
+    supabase: secretClient,
     scope: "email-change",
     identifier: guard.user.id,
     maxAttempts: 3,
@@ -66,7 +68,8 @@ export async function POST(request: NextRequest) {
   }
 
   await recordSecurityAudit({
-    supabase: guard.supabase,
+    supabase: secretClient,
+    actorId: guard.user.id,
     action: "auth.email_change_requested",
     targetType: "profile",
     targetId: guard.user.id,

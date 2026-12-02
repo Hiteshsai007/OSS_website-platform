@@ -10,6 +10,7 @@ import {
 import { apiError, apiSuccess } from "@/lib/http/api-response";
 import { recordSecurityAudit } from "@/lib/security/audit";
 import { extractClientIp } from "@/lib/security/rate-limit";
+import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const loginSchema = z.object({
@@ -18,6 +19,8 @@ const loginSchema = z.object({
   turnstileToken: z.string().optional().nullable(),
   redirectPath: z.string().optional().nullable(),
 });
+
+const VALID_STATUSES = new Set(["active", "restricted", "suspended", "deletion_pending", "deleted"]);
 
 export async function POST(request: NextRequest) {
   const parsedBody = await parseJsonBody(request);
@@ -39,6 +42,7 @@ export async function POST(request: NextRequest) {
 
   const email = normalizeEmail(validated.data.email);
   const ip = extractClientIp(request);
+  const secretClient = createSupabaseSecretClient();
 
   const blocked = await enforceProtection({
     request,
@@ -65,7 +69,7 @@ export async function POST(request: NextRequest) {
 
   if (error || !data.user) {
     await recordSecurityAudit({
-      supabase,
+      supabase: secretClient,
       action: "auth.login_failed",
       metadata: { reason: error?.message ?? "invalid_credentials" },
     });
@@ -90,21 +94,64 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { data: profileRow } = await supabase
+  const initialProfile = await supabase
     .from("profiles")
     .select("account_status")
     .eq("id", data.user.id)
     .maybeSingle();
 
-  let accountStatus = typeof profileRow?.account_status === "string" ? profileRow.account_status : null;
+  if (initialProfile.error) {
+    await supabase.auth.signOut({ scope: "local" }).catch(() => null);
+    return apiError(
+      "ACCOUNT_UNAVAILABLE",
+      "Account status could not be verified. Please try again.",
+      503,
+    );
+  }
+
+  let accountStatus =
+    typeof initialProfile.data?.account_status === "string"
+      ? initialProfile.data.account_status
+      : null;
+
   if (!accountStatus) {
-    await supabase.rpc("ensure_user_profile").then(() => null, () => null);
-    const { data: repaired } = await supabase
+    const { error: repairError } = await supabase.rpc("ensure_user_profile");
+    if (repairError) {
+      await supabase.auth.signOut({ scope: "local" }).catch(() => null);
+      return apiError(
+        "ACCOUNT_UNAVAILABLE",
+        "Account status could not be verified. Please try again.",
+        503,
+      );
+    }
+    const repaired = await supabase
       .from("profiles")
       .select("account_status")
       .eq("id", data.user.id)
       .maybeSingle();
-    accountStatus = typeof repaired?.account_status === "string" ? repaired.account_status : "active";
+
+    if (
+      repaired.error ||
+      typeof repaired.data?.account_status !== "string" ||
+      !VALID_STATUSES.has(repaired.data.account_status)
+    ) {
+      await supabase.auth.signOut({ scope: "local" }).catch(() => null);
+      return apiError(
+        "ACCOUNT_UNAVAILABLE",
+        "Account status could not be verified. Please try again.",
+        503,
+      );
+    }
+    accountStatus = repaired.data.account_status;
+  }
+
+  if (!VALID_STATUSES.has(accountStatus)) {
+    await supabase.auth.signOut({ scope: "local" }).catch(() => null);
+    return apiError(
+      "ACCOUNT_UNAVAILABLE",
+      "Account status could not be verified. Please try again.",
+      503,
+    );
   }
 
   if (accountStatus === "suspended" || accountStatus === "deleted") {
@@ -119,7 +166,8 @@ export async function POST(request: NextRequest) {
   }
 
   await recordSecurityAudit({
-    supabase,
+    supabase: secretClient,
+    actorId: data.user.id,
     action: "auth.login",
     targetType: "profile",
     targetId: data.user.id,
@@ -131,10 +179,17 @@ export async function POST(request: NextRequest) {
     user: data.user,
   });
 
-  const { data: aalData } = await supabase.auth.mfa
-    .getAuthenticatorAssuranceLevel()
-    .catch(() => ({ data: null }));
-  const requiresMfa = aalData?.nextLevel === "aal2" && aalData?.currentLevel !== "aal2";
+  let requiresMfa = false;
+  if (supabase.auth.mfa?.getAuthenticatorAssuranceLevel) {
+    const { data: aalData, error: aalError } = await supabase.auth.mfa
+      .getAuthenticatorAssuranceLevel()
+      .catch(() => ({ data: null, error: new Error("AAL lookup failed") }));
+
+    // Fail closed to MFA challenge when assurance lookup fails.
+    requiresMfa =
+      Boolean(aalError) ||
+      (aalData?.nextLevel === "aal2" && aalData?.currentLevel !== "aal2");
+  }
 
   const safeRedirect = getSafeReturnPath(validated.data.redirectPath ?? null, request.nextUrl.origin);
   return apiSuccess({

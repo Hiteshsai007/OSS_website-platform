@@ -5,6 +5,7 @@ import { enforceProtection, normalizeEmail, parseJsonBody } from "@/lib/auth/rou
 import { apiError, apiSuccess } from "@/lib/http/api-response";
 import { recordSecurityAudit } from "@/lib/security/audit";
 import { extractClientIp } from "@/lib/security/rate-limit";
+import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const registerSchema = z.object({
@@ -93,7 +94,8 @@ export async function POST(request: NextRequest) {
   if (data.session && data.user) {
     await supabase.rpc("ensure_user_profile").then(() => null, () => null);
     await recordSecurityAudit({
-      supabase,
+      supabase: createSupabaseSecretClient(),
+      actorId: data.user.id,
       action: "auth.register",
       targetType: "profile",
       targetId: data.user.id,

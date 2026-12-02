@@ -4,6 +4,7 @@ import { enforceProtection, normalizeEmail, parseJsonBody } from "@/lib/auth/rou
 import { apiError, apiSuccess } from "@/lib/http/api-response";
 import { recordSecurityAudit } from "@/lib/security/audit";
 import { extractClientIp } from "@/lib/security/rate-limit";
+import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const forgotPasswordSchema = z.object({
@@ -47,12 +48,8 @@ export async function POST(request: NextRequest) {
     redirectTo: `${request.nextUrl.origin}/auth/callback?next=%2Freset-password`,
   });
 
-  if (error && error.status === 429) {
-    return apiError("RATE_LIMITED", "Too many password reset requests. Try again later.", 429);
-  }
-
   await recordSecurityAudit({
-    supabase,
+    supabase: createSupabaseSecretClient(),
     action: "auth.password_reset_requested",
     metadata: { outcome: error ? "suppressed" : "dispatched" },
   });

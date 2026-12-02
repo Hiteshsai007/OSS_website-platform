@@ -221,10 +221,12 @@ describe("auth API routes", () => {
     expect(json.data.redirectTo).toContain("/dashboard/security/mfa");
   });
 
-  it("returns uniform success from forgot-password even when suppressed", async () => {
+  it("returns uniform success from forgot-password even when provider returns 429", async () => {
     createSupabaseServerClientMock.mockResolvedValue({
       auth: {
-        resetPasswordForEmail: vi.fn().mockResolvedValue({ error: null }),
+        resetPasswordForEmail: vi.fn().mockResolvedValue({
+          error: { message: "For security purposes, you can only request this after 60 seconds.", status: 429 },
+        }),
       },
     });
 
@@ -263,7 +265,7 @@ describe("auth API routes", () => {
           return {
             select: vi.fn().mockReturnValue({
               eq: vi.fn().mockReturnValue({
-                is: vi.fn().mockResolvedValue({ data: [] }),
+                is: vi.fn().mockResolvedValue({ data: [], error: null }),
               }),
             }),
           };
@@ -272,11 +274,10 @@ describe("auth API routes", () => {
           return {
             select: vi.fn().mockReturnValue({
               eq: vi.fn().mockReturnValue({
-                eq: vi.fn().mockReturnValue({
-                  is: vi.fn().mockReturnValue({
-                    maybeSingle: vi.fn().mockResolvedValue({
-                      data: { github_username: "Tarun4201", avatar_url: null },
-                    }),
+                is: vi.fn().mockReturnValue({
+                  maybeSingle: vi.fn().mockResolvedValue({
+                    data: { username: "Tarun4201", avatar_url: null },
+                    error: null,
                   }),
                 }),
               }),

@@ -7,11 +7,23 @@ export async function GET() {
     return apiError(guard.code, guard.message, guard.status);
   }
 
-  const [{ data: sessionData }, { data: aalData }, { data: factorsData }] = await Promise.all([
+  const [
+    { data: sessionData, error: sessionError },
+    { data: aalData, error: aalError },
+    { data: factorsData, error: factorsError },
+  ] = await Promise.all([
     guard.supabase.auth.getSession(),
-    guard.supabase.auth.mfa.getAuthenticatorAssuranceLevel().catch(() => ({ data: null })),
-    guard.supabase.auth.mfa.listFactors().catch(() => ({ data: null })),
+    guard.supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
+    guard.supabase.auth.mfa.listFactors(),
   ]);
+
+  if (sessionError || aalError || factorsError) {
+    return apiError(
+      "SESSION_SECURITY_UNAVAILABLE",
+      "Session security metadata is temporarily unavailable.",
+      503,
+    );
+  }
 
   const verifiedFactors = (factorsData?.all ?? []).filter(
     (factor) => factor.status === "verified",

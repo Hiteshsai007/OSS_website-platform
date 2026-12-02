@@ -26,13 +26,17 @@ export type AccountGuardResult =
         | "AUTH_UNCONFIGURED"
         | "UNAUTHENTICATED"
         | "EMAIL_NOT_VERIFIED"
+        | "MFA_REQUIRED"
         | "ACCOUNT_SUSPENDED"
-        | "ACCOUNT_DELETED";
+        | "ACCOUNT_DELETED"
+        | "ACCOUNT_UNAVAILABLE";
       message: string;
       status: number;
     };
 
-export async function getVerifiedAccountContext(): Promise<AccountGuardResult> {
+export async function getVerifiedAccountContext(
+  options: { allowMfaStepUp?: boolean } = {},
+): Promise<AccountGuardResult> {
   const supabase = await createSupabaseServerClient();
   if (!supabase) {
     return {
@@ -72,10 +76,33 @@ export async function getVerifiedAccountContext(): Promise<AccountGuardResult> {
     };
   }
 
+  if (!options.allowMfaStepUp && supabase.auth.mfa?.getAuthenticatorAssuranceLevel) {
+    const { data: aalData, error: aalError } = await supabase.auth.mfa
+      .getAuthenticatorAssuranceLevel()
+      .catch(() => ({ data: null, error: new Error("AAL lookup failed") }));
+
+    if (aalError) {
+      return {
+        ok: false,
+        code: "ACCOUNT_UNAVAILABLE",
+        message: "Security assurance level could not be verified.",
+        status: 503,
+      };
+    }
+
+    if (aalData?.nextLevel === "aal2" && aalData?.currentLevel !== "aal2") {
+      return {
+        ok: false,
+        code: "MFA_REQUIRED",
+        message: "Complete two-factor authentication before accessing this feature.",
+        status: 403,
+      };
+    }
+  }
+
   const selectFields =
     "display_name, username, avatar_url, account_status, student_verified, student_verified_at, github_verified_at";
 
-  let profileData: Record<string, unknown> | null = null;
   const initialQuery = await supabase
     .from("profiles")
     .select(selectFields)
@@ -83,39 +110,62 @@ export async function getVerifiedAccountContext(): Promise<AccountGuardResult> {
     .maybeSingle();
 
   if (initialQuery.error) {
-    const legacyQuery = await supabase
-      .from("profiles")
-      .select("display_name, student_verified_at, github_verified_at")
-      .eq("id", user.id)
-      .maybeSingle();
-    profileData = (legacyQuery.data as Record<string, unknown> | null) ?? null;
-  } else {
-    profileData = (initialQuery.data as Record<string, unknown> | null) ?? null;
+    return {
+      ok: false,
+      code: "ACCOUNT_UNAVAILABLE",
+      message: "Account status could not be verified.",
+      status: 503,
+    };
   }
 
+  let profileData = (initialQuery.data as Record<string, unknown> | null) ?? null;
+
   if (!profileData) {
-    await supabase.rpc("ensure_user_profile").then(
-      () => null,
-      () => null,
-    );
+    const { error: repairError } = await supabase.rpc("ensure_user_profile");
+    if (repairError) {
+      return {
+        ok: false,
+        code: "ACCOUNT_UNAVAILABLE",
+        message: "Account profile could not be initialized.",
+        status: 503,
+      };
+    }
+
     const repaired = await supabase
       .from("profiles")
       .select(selectFields)
       .eq("id", user.id)
       .maybeSingle();
+
+    if (repaired.error) {
+      return {
+        ok: false,
+        code: "ACCOUNT_UNAVAILABLE",
+        message: "Account status could not be verified.",
+        status: 503,
+      };
+    }
+
     profileData = (repaired.data as Record<string, unknown> | null) ?? null;
   }
 
-  const rawStatus = typeof profileData?.account_status === "string" ? profileData.account_status : "active";
-  const accountStatus: AccountStatus =
-    rawStatus === "restricted" ||
-    rawStatus === "suspended" ||
-    rawStatus === "deletion_pending" ||
-    rawStatus === "deleted"
-      ? rawStatus
-      : "active";
+  const rawStatus = profileData?.account_status;
+  if (
+    rawStatus !== "active" &&
+    rawStatus !== "restricted" &&
+    rawStatus !== "suspended" &&
+    rawStatus !== "deletion_pending" &&
+    rawStatus !== "deleted"
+  ) {
+    return {
+      ok: false,
+      code: "ACCOUNT_UNAVAILABLE",
+      message: "Account status could not be verified.",
+      status: 503,
+    };
+  }
 
-  if (accountStatus === "suspended") {
+  if (rawStatus === "suspended") {
     return {
       ok: false,
       code: "ACCOUNT_SUSPENDED",
@@ -124,7 +174,7 @@ export async function getVerifiedAccountContext(): Promise<AccountGuardResult> {
     };
   }
 
-  if (accountStatus === "deleted") {
+  if (rawStatus === "deleted") {
     return {
       ok: false,
       code: "ACCOUNT_DELETED",
@@ -141,7 +191,7 @@ export async function getVerifiedAccountContext(): Promise<AccountGuardResult> {
       display_name: typeof profileData?.display_name === "string" ? profileData.display_name : null,
       username: typeof profileData?.username === "string" ? profileData.username : null,
       avatar_url: typeof profileData?.avatar_url === "string" ? profileData.avatar_url : null,
-      account_status: accountStatus,
+      account_status: rawStatus,
       student_verified:
         profileData?.student_verified === true || Boolean(profileData?.student_verified_at),
       student_verified_at:

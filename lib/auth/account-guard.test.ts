@@ -66,6 +66,70 @@ describe("getVerifiedAccountContext", () => {
     }
   });
 
+  it("enforces AAL2 when the account requires MFA step-up", async () => {
+    createSupabaseServerClientMock.mockResolvedValue({
+      auth: {
+        getUser: vi.fn().mockResolvedValue({
+          data: {
+            user: {
+              id: "user-mfa",
+              email: "admin@svit.edu.in",
+              email_confirmed_at: "2026-12-01T10:00:00.000Z",
+            },
+          },
+          error: null,
+        }),
+        mfa: {
+          getAuthenticatorAssuranceLevel: vi.fn().mockResolvedValue({
+            data: { currentLevel: "aal1", nextLevel: "aal2" },
+            error: null,
+          }),
+        },
+      },
+    });
+
+    const result = await getVerifiedAccountContext();
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.code).toBe("MFA_REQUIRED");
+      expect(result.status).toBe(403);
+    }
+  });
+
+  it("fails closed with 503 when profile status lookup errors", async () => {
+    createSupabaseServerClientMock.mockResolvedValue({
+      auth: {
+        getUser: vi.fn().mockResolvedValue({
+          data: {
+            user: {
+              id: "user-err",
+              email: "tarun@svit.edu.in",
+              email_confirmed_at: "2026-12-01T10:00:00.000Z",
+            },
+          },
+          error: null,
+        }),
+      },
+      from: vi.fn().mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({
+            maybeSingle: vi.fn().mockResolvedValue({
+              data: null,
+              error: { message: "transient failure" },
+            }),
+          }),
+        }),
+      }),
+    });
+
+    const result = await getVerifiedAccountContext();
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.code).toBe("ACCOUNT_UNAVAILABLE");
+      expect(result.status).toBe(503);
+    }
+  });
+
   it("auto-repairs a missing profile via ensure_user_profile RPC", async () => {
     const maybeSingle = vi
       .fn()

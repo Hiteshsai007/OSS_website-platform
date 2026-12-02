@@ -31,11 +31,11 @@ alter table public.linked_accounts
 create or replace function public.guard_profile_privileged_columns()
 returns trigger
 language plpgsql
-security definer
+security invoker
 set search_path = ''
 as $$
 begin
-  if (select auth.uid()) is not null then
+  if current_user in ('authenticated', 'anon') then
     if new.account_status is distinct from old.account_status
       or new.student_verified is distinct from old.student_verified
       or new.student_verified_at is distinct from old.student_verified_at
@@ -227,7 +227,7 @@ $$;
 revoke execute on function public.sync_google_account_identity() from public, anon;
 grant execute on function public.sync_google_account_identity() to authenticated;
 
-create or replace function public.disconnect_linked_provider(target_provider text)
+create or replace function public.disconnect_linked_provider(p_provider text)
 returns void
 language plpgsql
 security definer
@@ -235,32 +235,16 @@ set search_path = ''
 as $$
 declare
   actor_id uuid := (select auth.uid());
-  has_password boolean := false;
-  identity_count integer := 0;
 begin
   if actor_id is null then
     raise exception 'Authentication required' using errcode = '42501';
   end if;
 
-  if target_provider not in ('github', 'google') then
+  if p_provider not in ('github', 'google') then
     raise exception 'Unsupported provider' using errcode = '22023';
   end if;
 
-  select (coalesce(u.encrypted_password, '') <> '')
-  into has_password
-  from auth.users u
-  where u.id = actor_id;
-
-  select count(*)
-  into identity_count
-  from auth.identities i
-  where i.user_id = actor_id;
-
-  if not has_password and identity_count <= 1 then
-    raise exception 'Cannot disconnect your only sign-in method' using errcode = '22023';
-  end if;
-
-  if target_provider = 'github' then
+  if p_provider = 'github' then
     perform public.disconnect_github_account();
   else
     update public.linked_accounts
@@ -319,6 +303,15 @@ begin
     raise exception 'Rate limit key is required' using errcode = '22023';
   end if;
 
+  delete from public.auth_rate_limits
+  where ctid in (
+    select ctid
+    from public.auth_rate_limits
+    where (locked_until is not null and locked_until < now_ts - interval '1 hour')
+       or (locked_until is null and window_started_at < now_ts - interval '1 day')
+    limit 100
+  );
+
   insert into public.auth_rate_limits (key, attempts, window_started_at, updated_at)
   values (safe_key, 0, now_ts, now_ts)
   on conflict (key) do nothing;
@@ -366,8 +359,7 @@ begin
 end;
 $$;
 
-revoke execute on function public.consume_auth_rate_limit(text, integer, integer, integer) from public;
-grant execute on function public.consume_auth_rate_limit(text, integer, integer, integer) to anon, authenticated;
+revoke execute on function public.consume_auth_rate_limit(text, integer, integer, integer) from public, anon, authenticated;
 
 create table if not exists public.account_deletion_requests (
   id uuid primary key default gen_random_uuid(),
@@ -441,7 +433,8 @@ create or replace function public.record_auth_audit_event(
   p_action text,
   p_target_type text default 'auth',
   p_target_id text default null,
-  p_metadata jsonb default '{}'::jsonb
+  p_metadata jsonb default '{}'::jsonb,
+  p_actor_id uuid default null
 )
 returns void
 language plpgsql
@@ -449,8 +442,9 @@ security definer
 set search_path = ''
 as $$
 declare
-  actor_id uuid := (select auth.uid());
+  actor_id uuid := coalesce((select auth.uid()), p_actor_id);
   safe_action text := btrim(coalesce(p_action, ''));
+  safe_metadata jsonb := coalesce(p_metadata, '{}'::jsonb);
 begin
   if safe_action not in (
     'auth.login',
@@ -466,10 +460,15 @@ begin
     'identity.disconnected',
     'identity.github_replaced',
     'mfa.enrolled',
+    'mfa.verified',
     'mfa.unenrolled',
     'account.deletion_requested'
   ) then
     raise exception 'Unsupported audit action' using errcode = '22023';
+  end if;
+
+  if octet_length(safe_metadata::text) > 4096 then
+    safe_metadata := jsonb_build_object('truncated', true);
   end if;
 
   insert into public.audit_logs (actor_id, action, target_type, target_id, metadata)
@@ -478,10 +477,9 @@ begin
     safe_action,
     left(coalesce(btrim(p_target_type), 'auth'), 60),
     left(nullif(btrim(coalesce(p_target_id, '')), ''), 120),
-    coalesce(p_metadata, '{}'::jsonb)
+    safe_metadata
   );
 end;
 $$;
 
-revoke execute on function public.record_auth_audit_event(text, text, text, jsonb) from public;
-grant execute on function public.record_auth_audit_event(text, text, text, jsonb) to anon, authenticated;
+revoke execute on function public.record_auth_audit_event(text, text, text, jsonb, uuid) from public, anon, authenticated;

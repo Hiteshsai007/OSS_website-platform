@@ -92,22 +92,33 @@ export function HeaderAuthActions({
   const [account, setAccount] = useState<HeaderMePayload | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const fetchGenerationRef = useRef(0);
 
-  const loadAccount = useCallback(async () => {
+  const loadAccount = useCallback(async (isActive: () => boolean) => {
     if (typeof fetch !== "function") return;
+    const generation = ++fetchGenerationRef.current;
+
     try {
       const response = await fetch("/api/auth/me", { credentials: "same-origin" });
+      if (!isActive() || generation !== fetchGenerationRef.current) return;
+
       if (!response?.ok) {
         setAccount(null);
         return;
       }
+
       const payload = (await response.json().catch(() => null)) as {
         success?: boolean;
         data?: HeaderMePayload;
       } | null;
+
+      if (!isActive() || generation !== fetchGenerationRef.current) return;
+
       if (payload?.success && payload.data?.user) {
         setAccount(payload.data);
+        setSignOutError(null);
       } else {
         setAccount(null);
       }
@@ -118,10 +129,10 @@ export function HeaderAuthActions({
 
   useEffect(() => {
     let active = true;
+    const isActive = () => active;
 
     async function syncSession() {
-      if (!active) return;
-      await loadAccount();
+      await loadAccount(isActive);
     }
 
     void syncSession();
@@ -130,10 +141,12 @@ export function HeaderAuthActions({
     const subscription = supabase?.auth.onAuthStateChange((event) => {
       if (!active) return;
       if (event === "SIGNED_OUT") {
+        fetchGenerationRef.current += 1;
         setAccount(null);
         setMenuOpen(false);
+        setSignOutError(null);
       } else if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "TOKEN_REFRESHED") {
-        void loadAccount();
+        void loadAccount(isActive);
       }
     });
 
@@ -168,12 +181,25 @@ export function HeaderAuthActions({
 
   async function handleSignOut() {
     setSigningOut(true);
+    setSignOutError(null);
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as {
+          error?: { message?: string };
+        } | null;
+        setSignOutError(payload?.error?.message ?? "Sign-out failed. Please retry.");
+        return;
+      }
+
+      fetchGenerationRef.current += 1;
       setAccount(null);
       setMenuOpen(false);
       onNavigate?.();
-      window.location.href = "/";
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/");
+    } catch {
+      setSignOutError("Could not reach the server to sign out. Please retry.");
     } finally {
       setSigningOut(false);
     }
@@ -236,7 +262,7 @@ export function HeaderAuthActions({
   if (variant === "mobile") {
     return (
       <div className="w-full space-y-3">
-        <div className="flex items-center gap-3 rounded-lg border border-border bg-surface p-3">
+        <div className="flex items-center gap-3 rounded border border-border bg-surface p-3">
           <UserAvatar
             avatarUrl={account.profile.avatarUrl}
             displayName={account.profile.displayName}
@@ -249,6 +275,11 @@ export function HeaderAuthActions({
             </p>
           </div>
         </div>
+        {signOutError ? (
+          <p className="text-xs font-medium text-danger-fg" role="alert">
+            {signOutError}
+          </p>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           <Link
             className={buttonClasses({ variant: "primary", size: "md", className: "flex-1" })}
@@ -282,7 +313,7 @@ export function HeaderAuthActions({
       <button
         aria-expanded={menuOpen}
         aria-haspopup="menu"
-        className="inline-flex min-h-10 max-w-[15rem] items-center gap-2 rounded-md border border-border bg-surface px-2.5 py-1.5 text-sm font-medium text-foreground transition-colors hover:border-border-strong hover:bg-surface-elevated"
+        className="inline-flex min-h-10 max-w-[15rem] items-center gap-2 rounded border border-border bg-surface px-2.5 py-1.5 text-sm font-medium text-foreground transition-colors hover:border-control-border hover:bg-surface-elevated"
         onClick={() => setMenuOpen((prev) => !prev)}
         type="button"
       >
@@ -303,7 +334,7 @@ export function HeaderAuthActions({
 
       {menuOpen ? (
         <div
-          className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-72 rounded-xl border border-border bg-background p-2 shadow-[var(--shadow-elevated)]"
+          className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-72 rounded border border-border bg-background p-2 shadow-[var(--shadow-elevated)]"
           role="menu"
         >
           <div className="border-b border-border px-3 py-2.5">
@@ -328,7 +359,7 @@ export function HeaderAuthActions({
 
           <div className="mt-1 space-y-0.5">
             <Link
-              className="flex items-center gap-2.5 rounded-md px-3 py-2 text-sm text-foreground transition-colors hover:bg-surface"
+              className="flex items-center gap-2.5 rounded px-3 py-2 text-sm text-foreground transition-colors hover:bg-surface"
               href="/dashboard"
               onClick={() => setMenuOpen(false)}
               role="menuitem"
@@ -337,7 +368,7 @@ export function HeaderAuthActions({
               <span>Dashboard</span>
             </Link>
             <Link
-              className="flex items-center gap-2.5 rounded-md px-3 py-2 text-sm text-foreground transition-colors hover:bg-surface"
+              className="flex items-center gap-2.5 rounded px-3 py-2 text-sm text-foreground transition-colors hover:bg-surface"
               href="/dashboard/profile"
               onClick={() => setMenuOpen(false)}
               role="menuitem"
@@ -346,7 +377,7 @@ export function HeaderAuthActions({
               <span>Profile settings</span>
             </Link>
             <Link
-              className="flex items-center gap-2.5 rounded-md px-3 py-2 text-sm text-foreground transition-colors hover:bg-surface"
+              className="flex items-center gap-2.5 rounded px-3 py-2 text-sm text-foreground transition-colors hover:bg-surface"
               href="/dashboard/privacy"
               onClick={() => setMenuOpen(false)}
               role="menuitem"
@@ -357,15 +388,20 @@ export function HeaderAuthActions({
           </div>
 
           <div className="mt-1 border-t border-border pt-1">
+            {signOutError ? (
+              <p className="px-3 py-1.5 text-xs text-danger-fg" role="alert">
+                {signOutError}
+              </p>
+            ) : null}
             <button
-              className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm text-danger transition-colors hover:bg-surface"
+              className="flex w-full items-center gap-2.5 rounded px-3 py-2 text-left text-sm text-danger transition-colors hover:bg-surface"
               disabled={signingOut}
               onClick={() => void handleSignOut()}
               role="menuitem"
               type="button"
             >
               <LogOut aria-hidden="true" className="size-4" />
-              <span>{signingOut ? "Signing out..." : "Sign out"}</span>
+              <span>{signingOut ? "Signing out..." : signOutError ? "Retry sign out" : "Sign out"}</span>
             </button>
           </div>
         </div>

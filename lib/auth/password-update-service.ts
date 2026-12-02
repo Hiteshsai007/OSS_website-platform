@@ -2,6 +2,7 @@ import { after, type NextRequest } from "next/server";
 import { z } from "zod";
 import { sendAuthNotification } from "@/lib/email/auth-notifications";
 import { recordSecurityAudit } from "@/lib/security/audit";
+import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const passwordUpdateSchema = z.object({
@@ -86,7 +87,8 @@ export async function performPasswordUpdate(
   }
 
   await recordSecurityAudit({
-    supabase,
+    supabase: createSupabaseSecretClient(),
+    actorId: user.id,
     action: "auth.password_updated",
     targetType: "profile",
     targetId: user.id,

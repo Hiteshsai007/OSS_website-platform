@@ -14,32 +14,38 @@ export type SecurityAuditAction =
   | "identity.disconnected"
   | "identity.github_replaced"
   | "mfa.enrolled"
+  | "mfa.verified"
   | "mfa.unenrolled"
   | "account.deletion_requested";
 
 export async function recordSecurityAudit({
   supabase,
+  actorId = null,
   action,
   targetType = "auth",
   targetId = null,
   metadata = {},
 }: {
   supabase: SupabaseClient | null;
+  actorId?: string | null;
   action: SecurityAuditAction;
   targetType?: string;
   targetId?: string | null;
-  metadata?: Record<string, string | number | boolean | null>;
-}): Promise<void> {
+  metadata?: Record<string, unknown>;
+}) {
   if (!supabase) return;
-
   try {
-    await supabase.rpc("record_auth_audit_event", {
+    const { error } = await supabase.rpc("record_auth_audit_event", {
       p_action: action,
       p_target_type: targetType,
       p_target_id: targetId,
       p_metadata: metadata,
+      p_actor_id: actorId,
     });
+    if (error) {
+      console.warn("Security audit RPC failed", { action, code: error.code });
+    }
   } catch {
-    // Audit helper must never leak internal stack traces or break verified user flows
+    console.warn("Security audit logging threw unexpectedly", { action });
   }
 }

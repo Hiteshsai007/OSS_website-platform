@@ -4,6 +4,7 @@ import { getVerifiedAccountContext } from "@/lib/auth/account-guard";
 import { parseJsonBody, verifyUserPassword } from "@/lib/auth/route-helpers";
 import { apiError, apiSuccess } from "@/lib/http/api-response";
 import { recordSecurityAudit } from "@/lib/security/audit";
+import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 
 const replaceSchema = z.object({
   currentPassword: z.string().optional().nullable(),
@@ -49,12 +50,22 @@ export async function POST(request: NextRequest) {
     return apiError(reauth.code, reauth.message, reauth.status);
   }
 
+  let unlinkedPrevious = false;
   if (githubIdentity) {
     const { error: unlinkError } = await guard.supabase.auth.unlinkIdentity(githubIdentity);
     if (unlinkError) {
       return apiError("GITHUB_REPLACE_FAILED", unlinkError.message, 400);
     }
-    await guard.supabase.rpc("disconnect_github_account").then(() => null, () => null);
+    unlinkedPrevious = true;
+
+    const { error: disconnectError } = await guard.supabase.rpc("disconnect_github_account");
+    if (disconnectError) {
+      return apiError(
+        "GITHUB_CLEANUP_FAILED",
+        disconnectError.message || "Previous GitHub auth identity was unlinked, but club cleanup failed. Retry disconnect to complete cleanup.",
+        502,
+      );
+    }
   }
 
   const redirectTo = `${request.nextUrl.origin}/auth/callback?intent=github-link&next=${encodeURIComponent("/dashboard/profile")}`;
@@ -67,6 +78,13 @@ export async function POST(request: NextRequest) {
   });
 
   if (linkError || !linkData?.url) {
+    if (unlinkedPrevious) {
+      return apiError(
+        "GITHUB_UNLINKED_LINK_FAILED",
+        "Your previous GitHub account was disconnected, but starting the new GitHub link failed. Use Connect GitHub to finish linking your new account.",
+        409,
+      );
+    }
     return apiError(
       "IDENTITY_LINK_FAILED",
       linkError?.message ?? "Could not start replacement GitHub linking.",
@@ -75,7 +93,8 @@ export async function POST(request: NextRequest) {
   }
 
   await recordSecurityAudit({
-    supabase: guard.supabase,
+    supabase: createSupabaseSecretClient(),
+    actorId: guard.user.id,
     action: "identity.github_replaced",
     targetType: "github_account",
     targetId: guard.user.id,

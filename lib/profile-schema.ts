@@ -13,10 +13,10 @@ const optionalHttpsUrl = z
 const optionalUsername = z
   .string()
   .trim()
-  .max(39, "Username must be 39 characters or fewer.")
+  .max(30, "Username must be 30 characters or fewer.")
   .refine(
-    (value) => value === "" || /^[a-z0-9](?:[a-z0-9_-]{1,37}[a-z0-9])?$/i.test(value),
-    "Use 3-39 letters, numbers, hyphens, or underscores.",
+    (value) => value === "" || /^[a-z0-9][a-z0-9_-]{2,29}$/i.test(value),
+    "Use 3-30 letters, numbers, hyphens, or underscores, starting with a letter or number.",
   )
   .transform((value) => (value ? value.toLowerCase() : null));
 

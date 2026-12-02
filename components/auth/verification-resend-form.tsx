@@ -9,13 +9,23 @@ import { Field, Input } from "@/components/ui/form-controls";
 export function VerificationResendForm({ redirectTo = "/dashboard" }: { redirectTo?: string }) {
   const [email, setEmail] = useState("");
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [message, setMessage] = useState("");
   const [variant, setVariant] = useState<"success" | "error">("success");
   const [busy, setBusy] = useState(false);
 
+  const requiresTurnstile = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage("");
+
+    if (requiresTurnstile && !turnstileToken) {
+      setVariant("error");
+      setMessage("Complete the security check before submitting.");
+      return;
+    }
+
     setBusy(true);
 
     try {
@@ -46,6 +56,8 @@ export function VerificationResendForm({ redirectTo = "/dashboard" }: { redirect
       setVariant("error");
       setMessage(caught instanceof Error ? caught.message : "Could not send a verification email.");
     } finally {
+      setTurnstileToken(null);
+      setTurnstileResetKey((n) => n + 1);
       setBusy(false);
     }
   }
@@ -62,9 +74,15 @@ export function VerificationResendForm({ redirectTo = "/dashboard" }: { redirect
           onChange={(event) => setEmail(event.target.value)}
         />
       </Field>
-      <TurnstileWidget onToken={setTurnstileToken} />
+      <TurnstileWidget onToken={setTurnstileToken} resetKey={turnstileResetKey} />
       {message ? <Alert variant={variant}>{message}</Alert> : null}
-      <Button className="w-full" loading={busy} type="submit" variant="primary">
+      <Button
+        className="w-full"
+        disabled={requiresTurnstile && !turnstileToken}
+        loading={busy}
+        type="submit"
+        variant="primary"
+      >
         {busy ? "Sending..." : "Resend verification email"}
       </Button>
     </form>

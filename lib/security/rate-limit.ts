@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { NextRequest } from "next/server";
 
@@ -8,10 +8,27 @@ export interface RateLimitResult {
   retryAfterSeconds: number;
 }
 
+const MAX_MEMORY_BUCKETS = 2000;
 const memoryWindows = new Map<
   string,
-  { count: number; windowStartMs: number; lockedUntilMs: number | null }
+  { count: number; windowStartMs: number; lockedUntilMs: number }
 >();
+
+function pruneMemoryWindows(nowMs: number, windowMs: number) {
+  for (const [key, entry] of memoryWindows.entries()) {
+    const windowExpired = nowMs - entry.windowStartMs >= windowMs;
+    const lockExpired = entry.lockedUntilMs === 0 || nowMs >= entry.lockedUntilMs;
+    if (windowExpired && lockExpired) {
+      memoryWindows.delete(key);
+    }
+  }
+
+  while (memoryWindows.size >= MAX_MEMORY_BUCKETS) {
+    const oldestKey = memoryWindows.keys().next().value;
+    if (!oldestKey) break;
+    memoryWindows.delete(oldestKey);
+  }
+}
 
 export function extractClientIp(request: NextRequest): string {
   const forwarded = request.headers.get("x-forwarded-for");
@@ -24,31 +41,37 @@ export function extractClientIp(request: NextRequest): string {
   return "unknown";
 }
 
-export function hashRateLimitKey(scope: string, rawIdentifier: string): string {
-  const digest = createHash("sha256")
-    .update(`${scope}:${rawIdentifier.trim().toLowerCase()}`)
-    .digest("hex")
-    .slice(0, 32);
+export function hashRateLimitKey(scope: string, identifier: string): string {
+  const normalized = `${scope}:${identifier.trim().toLowerCase()}`;
+  const hmacSecret =
+    process.env.RATE_LIMIT_SECRET?.trim() ||
+    process.env.SUPABASE_SECRET_KEY?.trim() ||
+    process.env.CRON_SECRET?.trim();
+
+  const digest = hmacSecret
+    ? createHmac("sha256", hmacSecret).update(normalized).digest("hex").slice(0, 40)
+    : createHash("sha256").update(normalized).digest("hex").slice(0, 40);
+
   return `${scope}:${digest}`;
 }
 
-function consumeMemoryRateLimit({
-  key,
-  maxAttempts,
-  windowSeconds,
-  lockSeconds,
-}: {
-  key: string;
-  maxAttempts: number;
-  windowSeconds: number;
-  lockSeconds: number;
-}): RateLimitResult {
+function consumeMemoryRateLimit(
+  key: string,
+  maxAttempts: number,
+  windowSeconds: number,
+  lockSeconds: number,
+): RateLimitResult {
   const now = Date.now();
   const windowMs = windowSeconds * 1000;
   const lockMs = lockSeconds * 1000;
+
+  if (memoryWindows.size > 250) {
+    pruneMemoryWindows(now, windowMs);
+  }
+
   const current = memoryWindows.get(key);
 
-  if (current?.lockedUntilMs && current.lockedUntilMs > now) {
+  if (current && current.lockedUntilMs > now) {
     return {
       allowed: false,
       remaining: 0,
@@ -56,12 +79,8 @@ function consumeMemoryRateLimit({
     };
   }
 
-  if (
-    !current ||
-    current.windowStartMs + windowMs <= now ||
-    (current.lockedUntilMs !== null && current.lockedUntilMs <= now)
-  ) {
-    memoryWindows.set(key, { count: 1, windowStartMs: now, lockedUntilMs: null });
+  if (!current || now - current.windowStartMs >= windowMs || (current.lockedUntilMs > 0 && now >= current.lockedUntilMs)) {
+    memoryWindows.set(key, { count: 1, windowStartMs: now, lockedUntilMs: 0 });
     return {
       allowed: true,
       remaining: Math.max(0, maxAttempts - 1),
@@ -122,10 +141,13 @@ export async function consumeSharedRateLimit({
           retryAfterSeconds: Number(row.retry_after_seconds ?? 0),
         };
       }
+      if (error) {
+        console.warn("Shared rate limit RPC failed; using local fallback.", { scope, code: error.code });
+      }
     } catch {
-      // Fallback to process window only if DB RPC is unavailable locally
+      // Fallback to bounded in-memory window if RPC is unavailable
     }
   }
 
-  return consumeMemoryRateLimit({ key, maxAttempts, windowSeconds, lockSeconds });
+  return consumeMemoryRateLimit(key, maxAttempts, windowSeconds, lockSeconds);
 }

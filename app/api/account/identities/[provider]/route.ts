@@ -4,10 +4,25 @@ import { getVerifiedAccountContext } from "@/lib/auth/account-guard";
 import { verifyUserPassword } from "@/lib/auth/route-helpers";
 import { apiError, apiSuccess } from "@/lib/http/api-response";
 import { recordSecurityAudit } from "@/lib/security/audit";
+import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 
 const disconnectSchema = z.object({
   currentPassword: z.string().optional().nullable(),
 });
+
+async function runCleanupRpc(
+  guardSupabase: Awaited<ReturnType<typeof getVerifiedAccountContext>> extends infer R
+    ? R extends { ok: true; supabase: infer S }
+      ? S
+      : never
+    : never,
+  provider: "github" | "google",
+) {
+  if (provider === "github") {
+    return guardSupabase.rpc("disconnect_github_account");
+  }
+  return guardSupabase.rpc("disconnect_linked_provider", { p_provider: provider });
+}
 
 export async function DELETE(
   request: NextRequest,
@@ -44,8 +59,49 @@ export async function DELETE(
 
   const identities = identitiesData?.identities ?? [];
   const target = identities.find((item) => item.provider === provider);
+
   if (!target) {
-    return apiError("IDENTITY_NOT_FOUND", `No linked ${provider} identity found.`, 404);
+    // Allow completing partial disconnect cleanup if an active DB row remains after unlink.
+    const { data: staleLink } = await guard.supabase
+      .from("linked_accounts")
+      .select("id")
+      .eq("user_id", guard.user.id)
+      .eq("provider", provider)
+      .is("disconnected_at", null)
+      .maybeSingle();
+
+    if (!staleLink) {
+      return apiError("IDENTITY_NOT_FOUND", `No linked ${provider} identity found.`, 404);
+    }
+
+    const reauth = await verifyUserPassword(
+      guard.supabase,
+      guard.user,
+      validated.data.currentPassword,
+    );
+    if (!reauth.ok) {
+      return apiError(reauth.code, reauth.message, reauth.status);
+    }
+
+    const { error: cleanupError } = await runCleanupRpc(guard.supabase, provider);
+    if (cleanupError) {
+      return apiError(
+        "IDENTITY_CLEANUP_FAILED",
+        cleanupError.message || `Could not finish disconnecting ${provider}.`,
+        400,
+      );
+    }
+
+    await recordSecurityAudit({
+      supabase: createSupabaseSecretClient(),
+      actorId: guard.user.id,
+      action: "identity.disconnected",
+      targetType: "linked_account",
+      targetId: guard.user.id,
+      metadata: { provider, recoveryCleanup: true },
+    });
+
+    return apiSuccess({ disconnected: true, provider });
   }
 
   if (identities.length <= 1) {
@@ -70,16 +126,18 @@ export async function DELETE(
     return apiError("IDENTITY_UNLINK_FAILED", unlinkError.message, 400);
   }
 
-  if (provider === "github") {
-    await guard.supabase.rpc("disconnect_github_account").then(() => null, () => null);
-  } else {
-    await guard.supabase
-      .rpc("disconnect_linked_provider", { p_provider: provider })
-      .then(() => null, () => null);
+  const { error: cleanupError } = await runCleanupRpc(guard.supabase, provider);
+  if (cleanupError) {
+    return apiError(
+      "IDENTITY_CLEANUP_FAILED",
+      cleanupError.message || `Auth identity removed, but cleaning up ${provider} failed. Retry disconnect to complete cleanup.`,
+      502,
+    );
   }
 
   await recordSecurityAudit({
-    supabase: guard.supabase,
+    supabase: createSupabaseSecretClient(),
+    actorId: guard.user.id,
     action: "identity.disconnected",
     targetType: "linked_account",
     targetId: guard.user.id,

@@ -3,6 +3,9 @@ import { createServerClient } from "@supabase/ssr";
 import { getSafeReturnPath } from "@/lib/auth/redirect";
 import { scheduleWelcomeEmailIfNeeded } from "@/lib/auth/route-helpers";
 import { recordSecurityAudit } from "@/lib/security/audit";
+import { createSupabaseSecretClient } from "@/lib/supabase/secret";
+
+const VALID_STATUSES = new Set(["active", "restricted", "suspended", "deletion_pending", "deleted"]);
 
 export async function GET(request: NextRequest) {
   const oauthError = request.nextUrl.searchParams.get("error");
@@ -81,15 +84,32 @@ export async function GET(request: NextRequest) {
     return response;
   }
 
-  await supabase.rpc("ensure_user_profile").then(() => null, () => null);
+  const { error: ensureError } = await supabase.rpc("ensure_user_profile");
+  if (ensureError) {
+    console.error("Could not provision user profile during auth callback:", ensureError.code);
+    await supabase.auth.signOut({ scope: "local" }).catch(() => null);
+    response.headers.set("Location", new URL(resolveFailurePath("error"), request.url).toString());
+    return response;
+  }
 
-  const { data: profileRow } = await supabase
+  const { data: profileRow, error: profileError } = await supabase
     .from("profiles")
     .select("account_status")
     .eq("id", user.id)
     .maybeSingle();
 
-  const statusValue = typeof profileRow?.account_status === "string" ? profileRow.account_status : "active";
+  const statusValue = profileRow?.account_status;
+  if (
+    profileError ||
+    typeof statusValue !== "string" ||
+    !VALID_STATUSES.has(statusValue)
+  ) {
+    console.error("Could not verify account status in auth callback:", profileError?.code);
+    await supabase.auth.signOut({ scope: "local" }).catch(() => null);
+    response.headers.set("Location", new URL(resolveFailurePath("error"), request.url).toString());
+    return response;
+  }
+
   if (statusValue === "suspended" || statusValue === "deleted") {
     await supabase.auth.signOut({ scope: "local" }).catch(() => null);
     response.headers.set("Location", new URL("/login?error=account-restricted", request.url).toString());
@@ -131,7 +151,8 @@ export async function GET(request: NextRequest) {
   }
 
   await recordSecurityAudit({
-    supabase,
+    supabase: createSupabaseSecretClient(),
+    actorId: user.id,
     action: isGitHubLink || isGoogleLink ? "identity.linked" : "auth.login",
     targetType: "profile",
     targetId: user.id,

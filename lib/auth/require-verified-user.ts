@@ -2,16 +2,19 @@ import { redirect } from "next/navigation";
 import { getVerifiedAccountContext } from "@/lib/auth/account-guard";
 
 export async function requireVerifiedUser() {
-  const result = await getVerifiedAccountContext();
-  if (!result.ok) {
-    if (result.code === "EMAIL_NOT_VERIFIED") {
+  const context = await getVerifiedAccountContext();
+  if (!context.ok) {
+    if (context.code === "EMAIL_NOT_VERIFIED") {
       redirect("/verify-email");
     }
-    if (result.code === "ACCOUNT_SUSPENDED" || result.code === "ACCOUNT_DELETED") {
+    if (context.code === "MFA_REQUIRED") {
+      redirect("/dashboard/security/mfa");
+    }
+    if (context.code === "ACCOUNT_SUSPENDED" || context.code === "ACCOUNT_DELETED") {
       redirect("/login?error=account-restricted");
     }
     redirect("/login");
   }
 
-  return result.supabase;
+  return context.supabase;
 }

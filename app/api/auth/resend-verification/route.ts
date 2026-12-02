@@ -1,14 +1,17 @@
 import { type NextRequest } from "next/server";
 import { z } from "zod";
+import { getSafeReturnPath } from "@/lib/auth/redirect";
 import { enforceProtection, normalizeEmail, parseJsonBody } from "@/lib/auth/route-helpers";
 import { apiError, apiSuccess } from "@/lib/http/api-response";
 import { recordSecurityAudit } from "@/lib/security/audit";
 import { extractClientIp } from "@/lib/security/rate-limit";
+import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const resendSchema = z.object({
   email: z.string().trim().email("Enter a valid email address.").max(320),
   turnstileToken: z.string().optional().nullable(),
+  redirectPath: z.string().optional().nullable(),
 });
 
 export async function POST(request: NextRequest) {
@@ -43,20 +46,18 @@ export async function POST(request: NextRequest) {
   });
   if (blocked) return blocked;
 
+  const safeNext = getSafeReturnPath(validated.data.redirectPath ?? null, request.nextUrl.origin);
+
   const { error } = await supabase.auth.resend({
     type: "signup",
     email,
     options: {
-      emailRedirectTo: `${request.nextUrl.origin}/auth/callback?next=%2Fdashboard`,
+      emailRedirectTo: `${request.nextUrl.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`,
     },
   });
 
-  if (error && error.status === 429) {
-    return apiError("RATE_LIMITED", "Verification resend limit reached. Try again later.", 429);
-  }
-
   await recordSecurityAudit({
-    supabase,
+    supabase: createSupabaseSecretClient(),
     action: "auth.verification_resent",
     metadata: { outcome: error ? "suppressed" : "dispatched" },
   });

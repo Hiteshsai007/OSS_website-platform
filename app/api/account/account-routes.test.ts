@@ -83,24 +83,15 @@ describe("account management API routes", () => {
       ok: true,
       supabase: {
         auth: {
+          getUserIdentities: vi.fn().mockResolvedValue({ data: { identities: [] }, error: null }),
           mfa: {
             listFactors: vi.fn().mockResolvedValue({
               data: { all: [{ id: "factor-1", status: "verified" }] },
+              error: null,
             }),
           },
         },
-        rpc: vi.fn().mockResolvedValue({ data: true }),
-        from: vi.fn().mockReturnValue({
-          select: vi.fn().mockReturnValue({
-            eq: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                limit: vi.fn().mockReturnValue({
-                  maybeSingle: vi.fn().mockResolvedValue({ data: null }),
-                }),
-              }),
-            }),
-          }),
-        }),
+        rpc: vi.fn().mockResolvedValue({ data: true, error: null }),
       },
       user: { id: "admin-1", email: "admin@svit.edu.in" },
       profile: {},
@@ -117,15 +108,46 @@ describe("account management API routes", () => {
     expect(json.error.code).toBe("PRIVILEGED_MFA_REQUIRED");
   });
 
-  it("records account deletion request and signs out globally", async () => {
+  it("fails closed on unenroll when privilege check RPC fails", async () => {
+    getVerifiedAccountContextMock.mockResolvedValue({
+      ok: true,
+      supabase: {
+        auth: {
+          getUserIdentities: vi.fn().mockResolvedValue({ data: { identities: [] }, error: null }),
+          mfa: {
+            listFactors: vi.fn().mockResolvedValue({
+              data: { all: [{ id: "factor-1", status: "verified" }] },
+              error: null,
+            }),
+          },
+        },
+        rpc: vi.fn().mockResolvedValue({ data: null, error: { message: "rpc unavailable" } }),
+      },
+      user: { id: "admin-2", email: "admin2@svit.edu.in" },
+      profile: {},
+    });
+
+    const res = await unenrollMfaPost(
+      makeRequest("http://localhost:3000/api/account/mfa/unenroll", "POST", {
+        factorId: "factor-1",
+      }),
+    );
+
+    expect(res.status).toBe(503);
+    const json = await res.json();
+    expect(json.error.code).toBe("PRIVILEGE_CHECK_FAILED");
+  });
+
+  it("records account deletion request and reports global sign-out status accurately", async () => {
     const rpc = vi.fn().mockResolvedValue({ error: null });
-    const signOut = vi.fn().mockResolvedValue({ error: null });
+    const signOut = vi.fn().mockResolvedValue({ error: { message: "revoke failed" } });
     getVerifiedAccountContextMock.mockResolvedValue({
       ok: true,
       supabase: {
         auth: {
           getUserIdentities: vi.fn().mockResolvedValue({
             data: { identities: [{ id: "id-gh", provider: "github" }] },
+            error: null,
           }),
           signOut,
         },
@@ -147,5 +169,6 @@ describe("account management API routes", () => {
     expect(signOut).toHaveBeenCalledWith({ scope: "global" });
     const json = await res.json();
     expect(json.data.status).toBe("deletion_pending");
+    expect(json.data.sessionsRevoked).toBe(false);
   });
 });

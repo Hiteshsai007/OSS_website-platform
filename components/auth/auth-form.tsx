@@ -66,9 +66,11 @@ export function AuthForm({
   const [resendWindowStart, setResendWindowStart] = useState<number | null>(null);
   const [lockoutState, setLockoutState] = useState<{ email: string; until: number } | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [resendingVerification, setResendingVerification] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const currentEmailRef = useRef("");
+  const requiresTurnstile = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -237,6 +239,11 @@ export function AuthForm({
       }
     }
 
+    if (requiresTurnstile && !turnstileToken) {
+      setErrorMessage("Complete the security check before submitting.");
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -332,6 +339,8 @@ export function AuthForm({
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "Authentication is not available.");
     } finally {
+      setTurnstileToken(null);
+      setTurnstileResetKey((n) => n + 1);
       setSubmitting(false);
     }
   }
@@ -349,6 +358,11 @@ export function AuthForm({
       return;
     }
 
+    if (requiresTurnstile && !turnstileToken) {
+      setErrorMessage("Complete the security check before resending the verification email.");
+      return;
+    }
+
     setResendingVerification(true);
     try {
       const response = await fetch("/api/auth/resend-verification", {
@@ -357,6 +371,7 @@ export function AuthForm({
         body: JSON.stringify({
           email: email.trim(),
           turnstileToken,
+          redirectPath: redirectTo,
         }),
       });
 
@@ -379,6 +394,8 @@ export function AuthForm({
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "Could not resend verification email.");
     } finally {
+      setTurnstileToken(null);
+      setTurnstileResetKey((n) => n + 1);
       setResendingVerification(false);
     }
   }
@@ -617,11 +634,11 @@ export function AuthForm({
           </label>
         )}
 
-        <TurnstileWidget onToken={setTurnstileToken} />
+        <TurnstileWidget onToken={setTurnstileToken} resetKey={turnstileResetKey} />
 
         <Button
           className="w-full"
-          disabled={submitting || isLockedOut}
+          disabled={submitting || isLockedOut || (requiresTurnstile && !turnstileToken)}
           size="md"
           type="submit"
           variant="primary"

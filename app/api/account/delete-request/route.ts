@@ -4,6 +4,7 @@ import { getVerifiedAccountContext } from "@/lib/auth/account-guard";
 import { parseJsonBody, verifyUserPassword } from "@/lib/auth/route-helpers";
 import { apiError, apiSuccess } from "@/lib/http/api-response";
 import { recordSecurityAudit } from "@/lib/security/audit";
+import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 
 const deleteRequestSchema = z.object({
   confirmation: z.literal("DELETE", {
@@ -48,17 +49,29 @@ export async function POST(request: NextRequest) {
   }
 
   await recordSecurityAudit({
-    supabase: guard.supabase,
+    supabase: createSupabaseSecretClient(),
+    actorId: guard.user.id,
     action: "account.deletion_requested",
     targetType: "profile",
     targetId: guard.user.id,
   });
 
-  await guard.supabase.auth.signOut({ scope: "global" }).catch(() => null);
+  let signOutFailed = false;
+  try {
+    const { error: signOutError } = await guard.supabase.auth.signOut({ scope: "global" });
+    if (signOutError) {
+      signOutFailed = true;
+    }
+  } catch {
+    signOutFailed = true;
+  }
 
   return apiSuccess({
     requested: true,
     status: "deletion_pending",
-    message: "Your deletion request has been recorded and all active sessions have been signed out.",
+    sessionsRevoked: !signOutFailed,
+    message: signOutFailed
+      ? "Your deletion request has been recorded, but revoking active sessions failed. Use Sign out all devices to retry."
+      : "Your deletion request has been recorded and all active sessions have been signed out.",
   });
 }

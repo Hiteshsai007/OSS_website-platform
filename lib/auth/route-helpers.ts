@@ -1,9 +1,10 @@
 import { after, type NextRequest } from "next/server";
-import type { SupabaseClient, User } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { sendAuthNotification } from "@/lib/email/auth-notifications";
 import { apiError } from "@/lib/http/api-response";
 import { consumeSharedRateLimit, extractClientIp } from "@/lib/security/rate-limit";
 import { verifyTurnstileToken } from "@/lib/security/turnstile";
+import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 import type { VerifiedAccountProfile } from "./account-guard";
 
 export interface RateLimitRule {
@@ -37,7 +38,16 @@ export async function verifyUserPassword(
   user: User,
   rawPwd: string | undefined | null,
 ): Promise<{ ok: true } | { ok: false; code: string; message: string; status: number }> {
-  const { data: identitiesData } = await supabase.auth.getUserIdentities();
+  const { data: identitiesData, error: identitiesError } = await supabase.auth.getUserIdentities();
+  if (identitiesError) {
+    return {
+      ok: false,
+      code: "IDENTITY_LOOKUP_FAILED",
+      message: "Could not verify authentication methods.",
+      status: 503,
+    };
+  }
+
   const identities = identitiesData?.identities ?? user.identities ?? [];
   const hasEmailIdentity = identities.some((item) => item.provider === "email");
 
@@ -63,7 +73,46 @@ export async function verifyUserPassword(
     };
   }
 
-  const { error } = await supabase.auth.signInWithPassword({
+  const reauthLimit = await consumeSharedRateLimit({
+    supabase: createSupabaseSecretClient(),
+    scope: "reauth",
+    identifier: user.id,
+    maxAttempts: 5,
+    windowSeconds: 900,
+    lockSeconds: 900,
+  });
+
+  if (!reauthLimit.allowed) {
+    return {
+      ok: false,
+      code: "RATE_LIMITED",
+      message: "Too many password verification attempts. Please wait and try again.",
+      status: 429,
+    };
+  }
+
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) {
+    return {
+      ok: false,
+      code: "AUTH_UNCONFIGURED",
+      message: "Authentication is not configured.",
+      status: 503,
+    };
+  }
+
+  // Verify credentials on an isolated non-persisting client so request session cookies
+  // (including AAL2 MFA sessions) are never overwritten or downgraded to AAL1.
+  const statelessClient = createClient(url, key, {
+    auth: {
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      persistSession: false,
+    },
+  });
+
+  const { error } = await statelessClient.auth.signInWithPassword({
     email: user.email,
     password: rawPwd,
   });
@@ -87,7 +136,7 @@ export async function enforceProtection({
   rateLimits,
 }: {
   request: NextRequest;
-  supabase: SupabaseClient | null;
+  supabase?: SupabaseClient | null;
   turnstileToken?: string | null;
   rateLimits: RateLimitRule[];
 }): Promise<Response | null> {
@@ -104,9 +153,16 @@ export async function enforceProtection({
     );
   }
 
+  const limitClient = createSupabaseSecretClient() ?? supabase ?? null;
+
   for (const rule of rateLimits) {
+    // Do not collapse requests lacking client IP headers into a single shared global bucket.
+    if (rule.scope.endsWith(":ip") && rule.identifier === "unknown") {
+      continue;
+    }
+
     const result = await consumeSharedRateLimit({
-      supabase,
+      supabase: limitClient,
       scope: rule.scope,
       identifier: rule.identifier,
       maxAttempts: rule.maxAttempts,
@@ -171,21 +227,34 @@ export interface IdentityProviderDetail {
 }
 
 export async function getIdentitySummary(supabase: SupabaseClient, user: User) {
-  const [{ data: identitiesData }, { data: linkedRows }, { data: githubRow }] = await Promise.all([
+  const [
+    { data: identitiesData, error: identitiesError },
+    { data: linkedRows, error: linkedError },
+    { data: githubRow, error: githubError },
+  ] = await Promise.all([
     supabase.auth.getUserIdentities(),
     supabase
       .from("linked_accounts")
-      .select("provider, provider_username, provider_email, provider_avatar_url, revoked_at")
+      .select("provider, provider_username, provider_email, provider_avatar_url, disconnected_at")
       .eq("user_id", user.id)
-      .is("revoked_at", null),
+      .is("disconnected_at", null),
     supabase
       .from("github_accounts")
-      .select("github_username, avatar_url")
+      .select("username, avatar_url")
       .eq("user_id", user.id)
-      .eq("is_primary", true)
-      .is("unlinked_at", null)
+      .is("disconnected_at", null)
       .maybeSingle(),
   ]);
+
+  if (identitiesError) {
+    console.warn("Could not list auth identities", { code: identitiesError.code });
+  }
+  if (linkedError) {
+    console.warn("Could not read linked_accounts summary", { code: linkedError.code });
+  }
+  if (githubError) {
+    console.warn("Could not read github_accounts summary", { code: githubError.code });
+  }
 
   const rawIdentities = identitiesData?.identities ?? user.identities ?? [];
   const linkedByProvider = new Map<
@@ -220,7 +289,7 @@ export async function getIdentitySummary(supabase: SupabaseClient, user: User) {
         (typeof meta.email === "string" ? meta.email : provider === "email" ? (user.email ?? null) : null),
       username:
         provider === "github"
-          ? ((githubRow?.github_username as string | null | undefined) ??
+          ? ((githubRow?.username as string | null | undefined) ??
             linked?.username ??
             (typeof meta.user_name === "string" ? meta.user_name : null))
           : (linked?.username ?? null),
@@ -244,8 +313,8 @@ export async function getIdentitySummary(supabase: SupabaseClient, user: User) {
   }));
 
   const githubUsername =
-    typeof githubRow?.github_username === "string"
-      ? githubRow.github_username
+    typeof githubRow?.username === "string"
+      ? githubRow.username
       : (enrichedItems.find((item) => item.provider === "github")?.username ?? null);
 
   return {
@@ -257,19 +326,17 @@ export async function getIdentitySummary(supabase: SupabaseClient, user: User) {
   };
 }
 
-export async function isPrivilegedAccount(supabase: SupabaseClient, userId: string): Promise<boolean> {
-  const [{ data: adminPerm }, { data: leadership }] = await Promise.all([
-    supabase.rpc("has_permission", { perm: "admin.access" }),
-    supabase
-      .from("leadership_assignments")
-      .select("id")
-      .eq("user_id", userId)
-      .eq("is_active", true)
-      .limit(1)
-      .maybeSingle(),
-  ]);
-
-  return adminPerm === true || Boolean(leadership);
+export async function isPrivilegedAccount(
+  supabase: SupabaseClient,
+): Promise<{ ok: true; privileged: boolean } | { ok: false; message: string }> {
+  const { data, error } = await supabase.rpc("requires_mfa");
+  if (error || typeof data !== "boolean") {
+    return {
+      ok: false,
+      message: "Could not verify account privilege status.",
+    };
+  }
+  return { ok: true, privileged: data };
 }
 
 export async function buildAuthMePayload({
@@ -281,7 +348,7 @@ export async function buildAuthMePayload({
   user: User;
   profile: VerifiedAccountProfile;
 }) {
-  const [identitySummary, { data: membership }, requiresMfaForAdmin] = await Promise.all([
+  const [identitySummary, { data: membership }, privilegeResult] = await Promise.all([
     getIdentitySummary(supabase, user),
     supabase
       .from("memberships")
@@ -291,7 +358,7 @@ export async function buildAuthMePayload({
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
-    isPrivilegedAccount(supabase, user.id),
+    isPrivilegedAccount(supabase),
   ]);
 
   const activeMembershipStatus =
@@ -352,7 +419,7 @@ export async function buildAuthMePayload({
         profile.account_status === "active" &&
         identitySummary.hasGitHub,
       activeMembershipStatus,
-      requiresMfaForAdmin,
+      requiresMfaForAdmin: privilegeResult.ok ? privilegeResult.privileged : true,
     },
   };
 }

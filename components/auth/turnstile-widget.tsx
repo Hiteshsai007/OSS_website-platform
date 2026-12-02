@@ -15,14 +15,22 @@ declare global {
           theme?: "auto" | "light" | "dark";
         },
       ) => string;
+      reset?: (widgetId?: string) => void;
       remove?: (widgetId: string) => void;
     };
   }
 }
 
-export function TurnstileWidget({ onToken }: { onToken: (token: string | null) => void }) {
+export function TurnstileWidget({
+  onToken,
+  resetKey = 0,
+}: {
+  onToken: (token: string | null) => void;
+  resetKey?: number;
+}) {
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const widgetIdRef = useRef<string | null>(null);
   const onTokenRef = useRef(onToken);
 
   useEffect(() => {
@@ -30,14 +38,21 @@ export function TurnstileWidget({ onToken }: { onToken: (token: string | null) =
   }, [onToken]);
 
   useEffect(() => {
+    if (resetKey === 0) return;
+    onTokenRef.current(null);
+    if (widgetIdRef.current && window.turnstile?.reset) {
+      window.turnstile.reset(widgetIdRef.current);
+    }
+  }, [resetKey]);
+
+  useEffect(() => {
     if (!siteKey || !containerRef.current) return;
 
-    let widgetId: string | null = null;
     let cancelled = false;
 
     const renderWidget = () => {
       if (cancelled || !containerRef.current || !window.turnstile) return;
-      widgetId = window.turnstile.render(containerRef.current, {
+      widgetIdRef.current = window.turnstile.render(containerRef.current, {
         sitekey: siteKey,
         theme: "auto",
         callback: (token) => onTokenRef.current(token),
@@ -63,16 +78,18 @@ export function TurnstileWidget({ onToken }: { onToken: (token: string | null) =
       return () => {
         cancelled = true;
         script?.removeEventListener("load", renderWidget);
-        if (widgetId && window.turnstile?.remove) {
-          window.turnstile.remove(widgetId);
+        if (widgetIdRef.current && window.turnstile?.remove) {
+          window.turnstile.remove(widgetIdRef.current);
+          widgetIdRef.current = null;
         }
       };
     }
 
     return () => {
       cancelled = true;
-      if (widgetId && window.turnstile?.remove) {
-        window.turnstile.remove(widgetId);
+      if (widgetIdRef.current && window.turnstile?.remove) {
+        window.turnstile.remove(widgetIdRef.current);
+        widgetIdRef.current = null;
       }
     };
   }, [siteKey]);

@@ -93,7 +93,15 @@ export async function PATCH(request: NextRequest) {
     if (error.code === "23505") {
       return apiError("USERNAME_TAKEN", "That username is already in use.", 409);
     }
-    return apiError("PROFILE_UPDATE_FAILED", error.message, 400);
+    if (error.code === "23514") {
+      return apiError(
+        "VALIDATION_ERROR",
+        "Check your profile details and username format.",
+        400,
+      );
+    }
+    console.error("Profile update failed", { userId: guard.user.id, code: error.code });
+    return apiError("PROFILE_UPDATE_FAILED", "Could not update your profile.", 400);
   }
 
   return apiSuccess({ profile: data });

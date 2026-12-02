@@ -1,5 +1,6 @@
 import { apiError, apiSuccess } from "@/lib/http/api-response";
 import { recordSecurityAudit } from "@/lib/security/audit";
+import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export async function POST() {
@@ -12,16 +13,20 @@ export async function POST() {
     data: { user },
   } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
 
+  const { error } = await supabase.auth.signOut({ scope: "local" });
+  const secretClient = createSupabaseSecretClient();
+
   if (user) {
     await recordSecurityAudit({
-      supabase,
+      supabase: secretClient,
+      actorId: user.id,
       action: "auth.logout",
       targetType: "profile",
       targetId: user.id,
+      metadata: { outcome: error ? "failed" : "completed" },
     });
   }
 
-  const { error } = await supabase.auth.signOut({ scope: "local" });
   if (error) {
     return apiError("LOGOUT_FAILED", error.message, 400);
   }

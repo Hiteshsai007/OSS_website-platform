@@ -46,6 +46,8 @@ export function AccountSecurityControls() {
   const router = useRouter();
   const [me, setMe] = useState<AuthMeData | null>(null);
   const [identities, setIdentities] = useState<IdentitiesData | null>(null);
+  const [identitiesLoaded, setIdentitiesLoaded] = useState(false);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
   const [sessions, setSessions] = useState<SessionsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [statusMsg, setStatusMsg] = useState<{ variant: "success" | "error"; text: string } | null>(
@@ -61,6 +63,8 @@ export function AccountSecurityControls() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
   const loadAccountOverview = useCallback(async () => {
+    setLoading(true);
+    setOverviewError(null);
     try {
       const [meRes, idRes, sessRes] = await Promise.all([
         fetch("/api/auth/me"),
@@ -75,8 +79,23 @@ export function AccountSecurityControls() {
       ]);
 
       if (meRes.ok && meJson?.success) setMe(meJson.data as AuthMeData);
-      if (idRes.ok && idJson?.success) setIdentities(idJson.data as IdentitiesData);
+
+      if (idRes.ok && idJson?.success) {
+        setIdentities(idJson.data as IdentitiesData);
+        setIdentitiesLoaded(true);
+      } else {
+        setIdentities(null);
+        setIdentitiesLoaded(false);
+        setOverviewError(
+          idJson?.error?.message ?? "Could not load connected sign-in providers. Retry to enable account actions.",
+        );
+      }
+
       if (sessRes.ok && sessJson?.success) setSessions(sessJson.data as SessionsData);
+    } catch {
+      setIdentities(null);
+      setIdentitiesLoaded(false);
+      setOverviewError("Could not load account security overview. Check your connection and retry.");
     } finally {
       setLoading(false);
     }
@@ -106,6 +125,7 @@ export function AccountSecurityControls() {
   }, [loadAccountOverview]);
 
   const hasEmailProvider = identities?.providers.includes("email") ?? false;
+  const actionsDisabled = loading || !identitiesLoaded;
 
   async function handleLinkGoogle() {
     setStatusMsg(null);
@@ -128,6 +148,11 @@ export function AccountSecurityControls() {
         return;
       }
       window.location.assign(json.data.url);
+    } catch {
+      setStatusMsg({
+        variant: "error",
+        text: "Connection error before receiving Google authorization link. Refresh and verify before retrying.",
+      });
     } finally {
       setBusyAction(null);
     }
@@ -155,6 +180,11 @@ export function AccountSecurityControls() {
       setDisconnectPwd("");
       setStatusMsg({ variant: "success", text: `Disconnected ${provider} sign-in provider.` });
       await loadAccountOverview();
+    } catch {
+      setStatusMsg({
+        variant: "error",
+        text: "Connection lost after submission; whether the provider disconnected is unknown. Refresh to check.",
+      });
     } finally {
       setBusyAction(null);
     }
@@ -177,6 +207,11 @@ export function AccountSecurityControls() {
       setStatusMsg({
         variant: "error",
         text: json?.error?.message ?? "Could not end session.",
+      });
+    } catch {
+      setStatusMsg({
+        variant: "error",
+        text: "Connection lost while ending session. Refresh to verify your session state.",
       });
     } finally {
       setBusyAction(null);
@@ -213,6 +248,11 @@ export function AccountSecurityControls() {
         variant: "success",
         text: json?.data?.message ?? "Verification sent to confirm your email change.",
       });
+    } catch {
+      setStatusMsg({
+        variant: "error",
+        text: "Connection lost after submitting email change; check your inbox or refresh before retrying.",
+      });
     } finally {
       setBusyAction(null);
     }
@@ -233,7 +273,7 @@ export function AccountSecurityControls() {
         }),
       });
       const json = (await res.json().catch(() => null)) as {
-        data?: { message?: string };
+        data?: { sessionsRevoked?: boolean; message?: string };
         error?: { message?: string };
       } | null;
       if (!res.ok) {
@@ -243,8 +283,21 @@ export function AccountSecurityControls() {
         });
         return;
       }
+      if (json?.data?.sessionsRevoked === false) {
+        setStatusMsg({
+          variant: "error",
+          text: json.data.message ?? "Deletion requested, but signing out all devices failed. Use Sign out all devices to retry.",
+        });
+        await loadAccountOverview();
+        return;
+      }
       router.push("/login?error=account-restricted");
       router.refresh();
+    } catch {
+      setStatusMsg({
+        variant: "error",
+        text: "Connection lost after submitting deletion request. Refresh to inspect account status before retrying.",
+      });
     } finally {
       setBusyAction(null);
     }
@@ -252,6 +305,23 @@ export function AccountSecurityControls() {
 
   return (
     <div className="space-y-6">
+      {overviewError ? (
+        <Alert title="Could not load account identities" variant="error">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>{overviewError}</span>
+            <Button
+              loading={loading}
+              onClick={() => void loadAccountOverview()}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              Retry
+            </Button>
+          </div>
+        </Alert>
+      ) : null}
+
       {statusMsg ? <Alert variant={statusMsg.variant}>{statusMsg.text}</Alert> : null}
 
       <section className="overflow-hidden rounded border border-border bg-surface">
@@ -281,7 +351,7 @@ export function AccountSecurityControls() {
           <div>
             <dt className="font-mono text-[11px] uppercase tracking-wider text-muted">Account status</dt>
             <dd className="mt-0.5 font-mono text-xs text-foreground">
-              {loading ? "Loading..." : (me?.profile.accountStatus ?? "active")}
+              {loading ? "Loading..." : (me?.profile.accountStatus ?? "unavailable")}
             </dd>
           </div>
           <div>
@@ -327,8 +397,9 @@ export function AccountSecurityControls() {
           <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-muted">
             Connected Sign-In Providers
           </h2>
-          {!identities?.providers.includes("google") ? (
+          {identitiesLoaded && !identities?.providers.includes("google") ? (
             <Button
+              disabled={actionsDisabled}
               loading={busyAction === "link-google"}
               onClick={() => void handleLinkGoogle()}
               size="sm"
@@ -340,7 +411,7 @@ export function AccountSecurityControls() {
           ) : null}
         </div>
 
-        {hasEmailProvider ? (
+        {identitiesLoaded && hasEmailProvider ? (
           <div className="border-b border-border bg-background/50 p-4">
             <div className="max-w-md">
               <Field htmlFor="disconnect-current-password" label="Current password (required before unlinking)">
@@ -378,7 +449,7 @@ export function AccountSecurityControls() {
                   <td className="px-4 py-2.5 text-right">
                     {item.provider !== "email" ? (
                       <Button
-                        disabled={!item.canDisconnect}
+                        disabled={!item.canDisconnect || actionsDisabled}
                         loading={busyAction === `disconnect-${item.provider}`}
                         onClick={() => void handleDisconnect(item.provider)}
                         size="sm"
@@ -407,6 +478,7 @@ export function AccountSecurityControls() {
           <Field htmlFor="privacy-new-email" label="New email address" required>
             <Input
               autoComplete="email"
+              disabled={actionsDisabled}
               id="privacy-new-email"
               onChange={(event) => setNewEmail(event.target.value)}
               placeholder="name@svit.edu.in"
@@ -419,6 +491,7 @@ export function AccountSecurityControls() {
             <Field htmlFor="privacy-email-password" label="Current password" required>
               <Input
                 autoComplete="current-password"
+                disabled={actionsDisabled}
                 id="privacy-email-password"
                 onChange={(event) => setEmailPwd(event.target.value)}
                 required
@@ -428,7 +501,13 @@ export function AccountSecurityControls() {
             </Field>
           ) : null}
           <div className="sm:col-span-2 flex justify-end border-t border-border pt-3">
-            <Button loading={busyAction === "email-change"} size="sm" type="submit" variant="primary">
+            <Button
+              disabled={actionsDisabled}
+              loading={busyAction === "email-change"}
+              size="sm"
+              type="submit"
+              variant="primary"
+            >
               Request email update
             </Button>
           </div>
@@ -447,6 +526,7 @@ export function AccountSecurityControls() {
           </p>
           <Field htmlFor="delete-confirm-text" label="Confirmation (type DELETE)" required>
             <Input
+              disabled={actionsDisabled}
               id="delete-confirm-text"
               onChange={(event) => setDeleteConfirm(event.target.value)}
               placeholder="DELETE"
@@ -458,6 +538,7 @@ export function AccountSecurityControls() {
             <Field htmlFor="delete-current-password" label="Current password" required>
               <Input
                 autoComplete="current-password"
+                disabled={actionsDisabled}
                 id="delete-current-password"
                 onChange={(event) => setDeletePwd(event.target.value)}
                 required
@@ -469,6 +550,7 @@ export function AccountSecurityControls() {
           <div className="sm:col-span-2">
             <Field htmlFor="delete-reason" label="Optional reason">
               <Input
+                disabled={actionsDisabled}
                 id="delete-reason"
                 maxLength={500}
                 onChange={(event) => setDeleteReason(event.target.value)}
@@ -479,6 +561,7 @@ export function AccountSecurityControls() {
           </div>
           <div className="sm:col-span-2 flex justify-end border-t border-border pt-3">
             <Button
+              disabled={actionsDisabled}
               loading={busyAction === "delete-request"}
               size="sm"
               type="submit"

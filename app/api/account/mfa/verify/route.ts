@@ -4,6 +4,7 @@ import { getVerifiedAccountContext } from "@/lib/auth/account-guard";
 import { parseJsonBody } from "@/lib/auth/route-helpers";
 import { apiError, apiSuccess } from "@/lib/http/api-response";
 import { recordSecurityAudit } from "@/lib/security/audit";
+import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 
 const verifyMfaSchema = z.object({
   factorId: z.string().trim().min(1, "Factor ID is required."),
@@ -14,7 +15,7 @@ const verifyMfaSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
-  const guard = await getVerifiedAccountContext();
+  const guard = await getVerifiedAccountContext({ allowMfaStepUp: true });
   if (!guard.ok) {
     return apiError(guard.code, guard.message, guard.status);
   }
@@ -32,6 +33,14 @@ export async function POST(request: NextRequest) {
   }
 
   const { factorId, code } = validated.data;
+  const { data: factorsBefore, error: listError } = await guard.supabase.auth.mfa.listFactors();
+  if (listError) {
+    return apiError("MFA_LOOKUP_FAILED", "Could not inspect factor state before verification.", 503);
+  }
+
+  const targetBefore = (factorsBefore?.all ?? []).find((item) => item.id === factorId);
+  const isNewEnrollment = targetBefore?.status === "unverified";
+
   const { error } = await guard.supabase.auth.mfa.challengeAndVerify({
     factorId,
     code,
@@ -42,11 +51,12 @@ export async function POST(request: NextRequest) {
   }
 
   await recordSecurityAudit({
-    supabase: guard.supabase,
-    action: "mfa.enrolled",
+    supabase: createSupabaseSecretClient(),
+    actorId: guard.user.id,
+    action: isNewEnrollment ? "mfa.enrolled" : "mfa.verified",
     targetType: "mfa_factor",
     targetId: factorId,
   });
 
-  return apiSuccess({ verified: true, factorId });
+  return apiSuccess({ verified: true, factorId, enrolled: isNewEnrollment });
 }
