@@ -1,4 +1,6 @@
-import { PageShell } from "@/components/layout/page-shell";
+import { DashboardShell } from "@/components/dashboard/dashboard-shell";
+import { Alert } from "@/components/ui/alert";
+import { StatusBadge } from "@/components/ui/badge";
 import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
 import {
   notificationCategories,
@@ -42,57 +44,91 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
 
   const { saved } = await searchParams;
   const savedCategory = notificationCategorySchema.safeParse(saved);
-  const preferencesByCategory = new Map(preferences.map((preference) => [preference.category, preference]));
+  const preferencesByCategory = new Map(
+    preferences.map((preference) => [preference.category, preference]),
+  );
 
   return (
-    <PageShell
-      title="Notification settings"
-      description="Choose which categories can send email or appear in your in-app notification center."
+    <DashboardShell
+      crumbLabel="Notifications"
+      description="Choose which categories deliver emails or appear in your in-app notification inbox."
+      title="Notification preferences"
     >
-      {savedCategory.success && (
-        <p className="mt-6 rounded-md border border-[#2da44e]/40 bg-[#2da44e]/10 px-4 py-3 text-sm" role="status">
+      {savedCategory.success ? (
+        <Alert variant="success">
           {notificationCategoryLabels[savedCategory.data]} preferences saved.
-        </p>
-      )}
-      <div className="mt-8 space-y-4">
-        {notificationCategories.map((category) => {
-          const preference = preferencesByCategory.get(category);
-          if (!preference) {
-            throw new Error(`Notification preference for ${category} is missing.`);
-          }
+        </Alert>
+      ) : null}
 
-          return (
-            <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5" key={category}>
-              <div className="flex flex-wrap items-start justify-between gap-4">
+      <section className="overflow-hidden rounded border border-border bg-surface">
+        <div className="border-b border-border bg-surface-elevated px-4 py-2">
+          <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-muted">
+            Delivery Rules by Category
+          </h2>
+        </div>
+
+        <div className="divide-y divide-border">
+          {notificationCategories.map((category) => {
+            const preference = preferencesByCategory.get(category);
+            if (!preference) {
+              throw new Error(`Notification preference for ${category} is missing.`);
+            }
+
+            return (
+              <div
+                className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 text-sm hover:bg-background/40"
+                key={category}
+              >
                 <div>
-                  <h2 className="font-semibold">{notificationCategoryLabels[category]}</h2>
-                  {category === "security" && (
-                    <p className="mt-1 text-sm text-[var(--muted)]">Security notices are always delivered.</p>
-                  )}
+                  <p className="font-medium text-foreground">
+                    {notificationCategoryLabels[category]}
+                  </p>
+                  {category === "security" ? (
+                    <p className="mt-0.5 text-xs text-muted">
+                      Security notices are always enabled for account safety.
+                    </p>
+                  ) : null}
                 </div>
+
                 {category === "security" ? (
-                  <p className="text-sm font-medium text-[#2da44e]">Email and in-app enabled</p>
+                  <StatusBadge tone="accent">Email and in-app required</StatusBadge>
                 ) : (
-                  <form action={updateNotificationPreferenceAction} className="flex flex-wrap items-center gap-4">
+                  <form
+                    action={updateNotificationPreferenceAction}
+                    className="flex flex-wrap items-center gap-4"
+                  >
                     <input name="category" type="hidden" value={category} />
-                    <label className="flex items-center gap-2 text-sm">
-                      <input defaultChecked={preference.in_app_enabled} name="in_app_enabled" type="checkbox" />
-                      In app
+                    <label className="flex items-center gap-2 text-xs font-medium text-foreground">
+                      <input
+                        className="size-4 accent-accent"
+                        defaultChecked={preference.in_app_enabled}
+                        name="in_app_enabled"
+                        type="checkbox"
+                      />
+                      In-app
                     </label>
-                    <label className="flex items-center gap-2 text-sm">
-                      <input defaultChecked={preference.email_enabled} name="email_enabled" type="checkbox" />
+                    <label className="flex items-center gap-2 text-xs font-medium text-foreground">
+                      <input
+                        className="size-4 accent-accent"
+                        defaultChecked={preference.email_enabled}
+                        name="email_enabled"
+                        type="checkbox"
+                      />
                       Email
                     </label>
-                    <button className="rounded-md border border-[var(--border)] px-3 py-2 text-sm font-semibold hover:bg-[var(--background)]" type="submit">
+                    <button
+                      className="rounded border border-border bg-background px-3 py-1.5 font-mono text-xs font-semibold text-foreground hover:border-control-border hover:bg-surface-elevated"
+                      type="submit"
+                    >
                       Save
                     </button>
                   </form>
                 )}
               </div>
-            </section>
-          );
-        })}
-      </div>
-    </PageShell>
+            );
+          })}
+        </div>
+      </section>
+    </DashboardShell>
   );
 }

@@ -1,30 +1,51 @@
-import { after, NextResponse, type NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { getSafeReturnPath } from "@/lib/auth/redirect";
-import { sendAuthNotification } from "@/lib/email/auth-notifications";
+import { scheduleWelcomeEmailIfNeeded } from "@/lib/auth/route-helpers";
+import { recordSecurityAudit } from "@/lib/security/audit";
 
 export async function GET(request: NextRequest) {
+  const oauthError = request.nextUrl.searchParams.get("error");
   const code = request.nextUrl.searchParams.get("code");
-  const isGitHubLink = request.nextUrl.searchParams.get("intent") === "github-link";
+  const intent = request.nextUrl.searchParams.get("intent");
+  const isGitHubLink = intent === "github-link";
+  const isGoogleLink = intent === "google-link";
   const next = getSafeReturnPath(request.nextUrl.searchParams.get("next"), request.nextUrl.origin);
   const loginPath = `/login?returnTo=${encodeURIComponent(next)}`;
 
+  const resolveFailurePath = (reason: string) => {
+    if (isGitHubLink) return `/dashboard/profile?github_link=${reason}`;
+    if (isGoogleLink) return `/dashboard/privacy?google_link=${reason}`;
+    return `${loginPath}&oauth_error=${reason}`;
+  };
+
+  if (oauthError) {
+    return NextResponse.redirect(new URL(resolveFailurePath("cancelled"), request.url));
+  }
+
   if (!code) {
-    const failurePath = isGitHubLink ? "/dashboard/profile?github_link=error" : loginPath;
+    const failurePath = isGitHubLink
+      ? "/dashboard/profile?github_link=error"
+      : isGoogleLink
+        ? "/dashboard/privacy?google_link=error"
+        : loginPath;
     return NextResponse.redirect(new URL(failurePath, request.url));
   }
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) {
-    const failurePath = isGitHubLink ? "/dashboard/profile?github_link=error" : loginPath;
-    return NextResponse.redirect(new URL(failurePath, request.url));
+    return NextResponse.redirect(new URL(resolveFailurePath("error"), request.url));
   }
 
   const destination = new URL(next, request.url);
   if (isGitHubLink) {
     destination.searchParams.set("github_link", "connected");
   }
+  if (isGoogleLink) {
+    destination.searchParams.set("google_link", "connected");
+  }
+
   const response = NextResponse.redirect(destination);
   const supabase = createServerClient(url, key, {
     cookies: {
@@ -39,22 +60,53 @@ export async function GET(request: NextRequest) {
 
   const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
   if (exchangeError) {
-    const failurePath = isGitHubLink ? "/dashboard/profile?github_link=error" : loginPath;
-    response.headers.set("Location", new URL(failurePath, request.url).toString());
+    response.headers.set("Location", new URL(resolveFailurePath("error"), request.url).toString());
     return response;
   }
 
-  const { data, error: identitiesError } = await supabase.auth.getUserIdentities();
+  const [{ data: identitiesData, error: identitiesError }, { data: userData }] = await Promise.all([
+    supabase.auth.getUserIdentities(),
+    supabase.auth.getUser(),
+  ]);
+
   if (identitiesError) {
     console.error("Could not read OAuth identities after callback:", identitiesError.message);
-    const failurePath = isGitHubLink ? "/dashboard/profile?github_link=error" : loginPath;
-    response.headers.set("Location", new URL(failurePath, request.url).toString());
+    response.headers.set("Location", new URL(resolveFailurePath("error"), request.url).toString());
     return response;
   }
 
-  const hasGitHubIdentity = data.identities.some((identity) => identity.provider === "github");
+  const user = userData.user;
+  if (!user) {
+    response.headers.set("Location", new URL(resolveFailurePath("error"), request.url).toString());
+    return response;
+  }
+
+  await supabase.rpc("ensure_user_profile").then(() => null, () => null);
+
+  const { data: profileRow } = await supabase
+    .from("profiles")
+    .select("account_status")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  const statusValue = typeof profileRow?.account_status === "string" ? profileRow.account_status : "active";
+  if (statusValue === "suspended" || statusValue === "deleted") {
+    await supabase.auth.signOut({ scope: "local" }).catch(() => null);
+    response.headers.set("Location", new URL("/login?error=account-restricted", request.url).toString());
+    return response;
+  }
+
+  const identities = identitiesData?.identities ?? [];
+  const hasGitHubIdentity = identities.some((identity) => identity.provider === "github");
+  const hasGoogleIdentity = identities.some((identity) => identity.provider === "google");
+
   if (isGitHubLink && !hasGitHubIdentity) {
     response.headers.set("Location", new URL("/dashboard/profile?github_link=error", request.url).toString());
+    return response;
+  }
+
+  if (isGoogleLink && !hasGoogleIdentity) {
+    response.headers.set("Location", new URL("/dashboard/privacy?google_link=error", request.url).toString());
     return response;
   }
 
@@ -62,43 +114,37 @@ export async function GET(request: NextRequest) {
     const { error: syncError } = await supabase.rpc("sync_github_account_identity");
     if (syncError) {
       console.error("Could not synchronize the linked GitHub account:", syncError.message);
-      const failurePath = "/dashboard/profile?github_link=error";
-      response.headers.set("Location", new URL(failurePath, request.url).toString());
+      response.headers.set("Location", new URL("/dashboard/profile?github_link=error", request.url).toString());
       return response;
     }
   }
 
-  try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (user?.email && user.user_metadata?.welcome_email_sent !== true) {
-      const recipientEmail = user.email;
-      const recipientName =
-        typeof user.user_metadata?.display_name === "string"
-          ? user.user_metadata.display_name
-          : typeof user.user_metadata?.full_name === "string"
-            ? user.user_metadata.full_name
-            : recipientEmail.split("@")[0];
-      const siteUrl = request.nextUrl.origin;
-
-      after(async () => {
-        const notifyResult = await sendAuthNotification({
-          type: "welcome",
-          toEmail: recipientEmail,
-          recipientName,
-          siteUrl,
-        });
-
-        if (notifyResult.sent) {
-          await supabase.auth.updateUser({ data: { welcome_email_sent: true } }).catch(() => null);
-        }
-      });
+  if (hasGoogleIdentity) {
+    const { error: googleSyncError } = await supabase.rpc("sync_google_account_identity");
+    if (googleSyncError) {
+      console.error("Could not synchronize the linked Google account:", googleSyncError.message);
+      if (isGoogleLink) {
+        response.headers.set("Location", new URL("/dashboard/privacy?google_link=error", request.url).toString());
+        return response;
+      }
     }
-  } catch (error) {
-    console.error("Could not schedule welcome email notification:", error);
   }
+
+  await recordSecurityAudit({
+    supabase,
+    action: isGitHubLink || isGoogleLink ? "identity.linked" : "auth.login",
+    targetType: "profile",
+    targetId: user.id,
+    metadata: {
+      provider: isGitHubLink ? "github" : isGoogleLink ? "google" : identities[0]?.provider ?? "oauth",
+    },
+  });
+
+  scheduleWelcomeEmailIfNeeded({
+    origin: request.nextUrl.origin,
+    supabase,
+    user,
+  });
 
   return response;
 }

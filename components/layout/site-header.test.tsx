@@ -1,15 +1,33 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HeaderAuthActions } from "./header-auth-actions";
 import { DesktopNavigation, MobileNavigation } from "./site-header-nav";
+
+const pushMock = vi.fn();
+const refreshMock = vi.fn();
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/projects",
+  useRouter: () => ({
+    push: pushMock,
+    refresh: refreshMock,
+  }),
+}));
+
+vi.mock("@/lib/supabase/client", () => ({
+  createSupabaseBrowserClient: () => null,
 }));
 
 describe("SiteHeader navigation", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 401 }));
+  });
+
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
   });
 
   it("marks the active route with aria-current=page", () => {
@@ -45,5 +63,50 @@ describe("SiteHeader navigation", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("link", { name: "Community" })).not.toBeInTheDocument();
     expect(moreButton).toHaveFocus();
+  });
+
+  it("replaces Sign in and Join with the signed-in user profile pill and menu", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: {
+            user: { id: "u-1", email: "tarun@svit.edu.in", emailVerified: true },
+            profile: {
+              displayName: "Tarun N",
+              username: "tarun_n",
+              avatarUrl: null,
+              accountStatus: "active",
+              studentVerified: true,
+            },
+            identities: {
+              activeProvider: "github",
+              providers: ["github", "email"],
+              items: [
+                { provider: "github", email: "tarun@svit.edu.in", username: "Tarun4201", avatarUrl: null },
+              ],
+              hasGitHub: true,
+              githubUsername: "Tarun4201",
+            },
+          },
+        }),
+      }),
+    );
+
+    render(<HeaderAuthActions variant="desktop" />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Tarun N")).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("link", { name: "Sign in" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Join" })).not.toBeInTheDocument();
+    expect(screen.getByText("GitHub")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Tarun N/i }));
+    expect(screen.getByRole("menuitem", { name: "Dashboard" })).toHaveAttribute("href", "/dashboard");
+    expect(screen.getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
   });
 });

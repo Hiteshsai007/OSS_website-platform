@@ -15,12 +15,10 @@ export function Card({
   return (
     <div
       className={cn(
-        "rounded-xl border border-border p-5 sm:p-6",
-        elevated
-          ? "bg-surface-elevated shadow-[var(--shadow-elevated)]"
-          : "bg-surface",
+        "rounded-md border border-border p-4 sm:p-5",
+        elevated ? "bg-surface-elevated" : "bg-surface",
         interactive &&
-          "transition-[border-color,background-color] duration-150 hover:border-accent-fg/60 hover:bg-surface-elevated focus-within:border-accent-fg",
+          "transition-colors duration-150 hover:border-control-border hover:bg-surface-elevated",
         className,
       )}
     >

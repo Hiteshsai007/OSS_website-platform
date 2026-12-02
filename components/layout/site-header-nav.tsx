@@ -4,8 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, Menu, X } from "lucide-react";
+import { HeaderAuthActions } from "@/components/layout/header-auth-actions";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
-import { buttonClasses } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 
 export const primaryNavLinks = [
@@ -241,20 +241,10 @@ export function MobileNavigation() {
 
             <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
               <ThemeToggle className="min-h-11" showLabel />
-              <Link
-                className={buttonClasses({ variant: "outline", size: "md", className: "flex-1" })}
-                href="/login"
-                onClick={() => setOpenForPathname(null)}
-              >
-                Sign in
-              </Link>
-              <Link
-                className={buttonClasses({ variant: "primary", size: "md", className: "flex-1" })}
-                href="/join"
-                onClick={() => setOpenForPathname(null)}
-              >
-                Join
-              </Link>
+              <HeaderAuthActions
+                onNavigate={() => setOpenForPathname(null)}
+                variant="mobile"
+              />
             </div>
           </nav>
         </div>

@@ -42,15 +42,21 @@ export function PasswordUpdateForm() {
     setSubmitting(true);
 
     try {
-      const response = await fetch("/api/auth/password", {
+      const response = await fetch("/api/auth/reset-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password }),
       });
 
-      const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+      const payload = (await response.json().catch(() => null)) as {
+        error?: { message?: string } | string | null;
+      } | null;
       if (!response.ok) {
-        setErrorMessage(payload?.error ?? "Could not update password.");
+        const message =
+          typeof payload?.error === "string"
+            ? payload.error
+            : payload?.error?.message ?? "Could not update password.";
+        setErrorMessage(message);
         return;
       }
 

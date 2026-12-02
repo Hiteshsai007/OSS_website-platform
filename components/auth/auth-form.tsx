@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
+import { TurnstileWidget } from "@/components/auth/turnstile-widget";
 import { Alert } from "@/components/ui/alert";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form-controls";
@@ -64,9 +65,30 @@ export function AuthForm({
   const [resendCount, setResendCount] = useState(0);
   const [resendWindowStart, setResendWindowStart] = useState<number | null>(null);
   const [lockoutState, setLockoutState] = useState<{ email: string; until: number } | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [resendingVerification, setResendingVerification] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const currentEmailRef = useRef("");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const err = params.get("error");
+    const oauthErr = params.get("oauth_error");
+    let nextMessage: string | null = null;
+    if (err === "account-restricted") {
+      nextMessage =
+        "Your account is suspended or deactivated. Contact club maintainers for assistance.";
+    } else if (oauthErr === "cancelled") {
+      nextMessage = "OAuth sign-in was cancelled before completion.";
+    } else if (oauthErr) {
+      nextMessage = "Could not complete OAuth sign-in. Please try again.";
+    }
+    if (!nextMessage) return;
+    const timer = window.setTimeout(() => {
+      setErrorMessage(nextMessage);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const nameId = useId();
   const emailId = useId();
@@ -218,41 +240,33 @@ export function AuthForm({
     setSubmitting(true);
 
     try {
-      const supabase = createSupabaseBrowserClient();
-      if (!supabase) {
-        setErrorMessage("Authentication is not configured. Contact a platform administrator.");
-        return;
-      }
-
       if (isRegister) {
-        const metadata = {
-          display_name: displayName.trim(),
-          full_name: displayName.trim(),
-          institutional_role: institutionalRole,
-          usn: institutionalRole === "student" && usn.trim() ? usn.trim().toUpperCase() : null,
-          department: department.trim() || null,
-        };
-
-        const { data, error } = await supabase.auth.signUp({
-          email: trimmedEmail,
-          password,
-          options: {
-            emailRedirectTo: getOAuthCallbackUrl(),
-            data: metadata,
-          },
+        const response = await fetch("/api/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            displayName: displayName.trim(),
+            email: trimmedEmail,
+            password,
+            institutionalRole,
+            usn: institutionalRole === "student" && usn.trim() ? usn.trim().toUpperCase() : null,
+            department: department.trim() || null,
+            turnstileToken,
+            redirectPath: redirectTo,
+          }),
         });
 
-        if (error) {
-          const message = error.message.toLowerCase();
-          if (message.includes("already registered") || message.includes("already exists")) {
-            setErrorMessage("An account with this email may already exist. Try signing in or resetting your password.");
-          } else {
-            setErrorMessage(error.message);
-          }
+        const payload = (await response.json().catch(() => null)) as {
+          data?: { verificationRequired?: boolean; message?: string };
+          error?: { code?: string; message?: string };
+        } | null;
+
+        if (!response.ok) {
+          setErrorMessage(payload?.error?.message ?? "Could not create your account.");
           return;
         }
 
-        if (data.session) {
+        if (payload?.data?.verificationRequired === false) {
           router.push(redirectTo);
           router.refresh();
           return;
@@ -262,19 +276,31 @@ export function AuthForm({
         setConfirmPassword("");
         setNeedsEmailVerification(true);
         setInfoMessage(
-          "Account created. Check your inbox and click the verification link before signing in.",
+          payload?.data?.message ??
+            "Account created. Check your inbox and click the verification link before signing in.",
         );
         return;
       }
 
-      const { error } = await supabase.auth.signInWithPassword({
-        email: trimmedEmail,
-        password,
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: trimmedEmail,
+          password,
+          turnstileToken,
+          redirectPath: redirectTo,
+        }),
       });
 
-      if (error) {
-        const message = error.message.toLowerCase();
-        if (message.includes("email not confirmed")) {
+      const payload = (await response.json().catch(() => null)) as {
+        data?: { redirectTo?: string };
+        error?: { code?: string; message?: string };
+      } | null;
+
+      if (!response.ok) {
+        const errorCode = payload?.error?.code;
+        if (errorCode === "EMAIL_NOT_VERIFIED") {
           setNeedsEmailVerification(true);
           setErrorMessage(
             "Please verify your email before signing in. Use the button below to resend the confirmation link.",
@@ -282,19 +308,26 @@ export function AuthForm({
           return;
         }
 
+        if (errorCode === "ACCOUNT_SUSPENDED" || errorCode === "ACCOUNT_DELETED") {
+          setErrorMessage(
+            payload?.error?.message ?? "This account cannot currently access the platform.",
+          );
+          return;
+        }
+
         const attempts = recordFailedAttempt(trimmedEmail);
-        if (attempts >= LOCKOUT_MAX_ATTEMPTS) {
+        if (attempts >= LOCKOUT_MAX_ATTEMPTS || response.status === 429) {
           setErrorMessage(
             "Incorrect email or password. Sign-in is temporarily paused for 15 minutes after 5 failed attempts.",
           );
         } else {
-          setErrorMessage("Incorrect email or password.");
+          setErrorMessage(payload?.error?.message ?? "Incorrect email or password.");
         }
         return;
       }
 
       clearFailedAttempts(trimmedEmail);
-      router.push(redirectTo);
+      router.push(payload?.data?.redirectTo ?? redirectTo);
       router.refresh();
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "Authentication is not available.");
@@ -318,19 +351,21 @@ export function AuthForm({
 
     setResendingVerification(true);
     try {
-      const supabase = createSupabaseBrowserClient();
-      if (!supabase) {
-        setErrorMessage("Authentication is not configured. Contact a platform administrator.");
-        return;
-      }
-      const { error } = await supabase.auth.resend({
-        type: "signup",
-        email: email.trim(),
-        options: { emailRedirectTo: getOAuthCallbackUrl() },
+      const response = await fetch("/api/auth/resend-verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: email.trim(),
+          turnstileToken,
+        }),
       });
 
-      if (error) {
-        setErrorMessage(error.message);
+      const payload = (await response.json().catch(() => null)) as {
+        error?: { message?: string };
+      } | null;
+
+      if (!response.ok) {
+        setErrorMessage(payload?.error?.message ?? "Could not resend verification email.");
         return;
       }
 
@@ -581,6 +616,8 @@ export function AuthForm({
             </span>
           </label>
         )}
+
+        <TurnstileWidget onToken={setTurnstileToken} />
 
         <Button
           className="w-full"

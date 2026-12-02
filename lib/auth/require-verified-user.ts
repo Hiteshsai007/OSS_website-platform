@@ -1,23 +1,17 @@
 import { redirect } from "next/navigation";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getVerifiedAccountContext } from "@/lib/auth/account-guard";
 
 export async function requireVerifiedUser() {
-  const supabase = await createSupabaseServerClient();
-
-  if (!supabase) {
+  const result = await getVerifiedAccountContext();
+  if (!result.ok) {
+    if (result.code === "EMAIL_NOT_VERIFIED") {
+      redirect("/verify-email");
+    }
+    if (result.code === "ACCOUNT_SUSPENDED" || result.code === "ACCOUNT_DELETED") {
+      redirect("/login?error=account-restricted");
+    }
     redirect("/login");
   }
 
-  const { data, error } = await supabase.auth.getUser();
-  if (error && error.name !== "AuthSessionMissingError") {
-    throw error;
-  }
-  if (!data.user) {
-    redirect("/login");
-  }
-  if (!data.user.email_confirmed_at) {
-    redirect("/verify-email");
-  }
-
-  return supabase;
+  return result.supabase;
 }
