@@ -1,7 +1,12 @@
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { MfaSetup } from "@/components/auth/mfa-setup";
+import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
 
-export default function MfaPage() {
+export const instant = false;
+
+export default async function MfaPage() {
+  await requireVerifiedUser({ allowMfaStepUp: true });
+
   return (
     <DashboardShell
       crumbLabel="Two-factor auth"

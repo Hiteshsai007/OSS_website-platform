@@ -1,8 +1,10 @@
 import { redirect } from "next/navigation";
 import { getVerifiedAccountContext } from "@/lib/auth/account-guard";
 
-export async function requireVerifiedUser() {
-  const context = await getVerifiedAccountContext();
+export async function requireVerifiedUser(
+  options: { allowMfaStepUp?: boolean } = {},
+) {
+  const context = await getVerifiedAccountContext(options);
   if (!context.ok) {
     if (context.code === "EMAIL_NOT_VERIFIED") {
       redirect("/verify-email");

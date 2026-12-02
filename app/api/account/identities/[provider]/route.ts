@@ -1,7 +1,11 @@
 import { type NextRequest } from "next/server";
 import { z } from "zod";
 import { getVerifiedAccountContext } from "@/lib/auth/account-guard";
-import { verifyUserPassword } from "@/lib/auth/route-helpers";
+import {
+  createFreshBearerSupabaseClient,
+  isSessionRecentlyAuthenticated,
+  verifyUserPassword,
+} from "@/lib/auth/route-helpers";
 import { apiError, apiSuccess } from "@/lib/http/api-response";
 import { recordSecurityAudit } from "@/lib/security/audit";
 import { createSupabaseSecretClient } from "@/lib/supabase/secret";
@@ -17,9 +21,14 @@ async function runCleanupRpc(
       : never
     : never,
   provider: "github" | "google",
+  verificationAccessToken?: string,
 ) {
   if (provider === "github") {
-    return guardSupabase.rpc("disconnect_github_account");
+    const rpcClient =
+      (verificationAccessToken
+        ? createFreshBearerSupabaseClient(verificationAccessToken)
+        : null) ?? guardSupabase;
+    return rpcClient.rpc("disconnect_github_account");
   }
   return guardSupabase.rpc("disconnect_linked_provider", { p_provider: provider });
 }
@@ -83,7 +92,22 @@ export async function DELETE(
       return apiError(reauth.code, reauth.message, reauth.status);
     }
 
-    const { error: cleanupError } = await runCleanupRpc(guard.supabase, provider);
+    if (provider === "github" && !reauth.verificationAccessToken) {
+      const recent = await isSessionRecentlyAuthenticated(guard.supabase);
+      if (!recent) {
+        return apiError(
+          "REAUTH_REQUIRED",
+          "Re-sign in within the last 10 minutes before completing GitHub disconnection.",
+          403,
+        );
+      }
+    }
+
+    const { error: cleanupError } = await runCleanupRpc(
+      guard.supabase,
+      provider,
+      reauth.verificationAccessToken,
+    );
     if (cleanupError) {
       return apiError(
         "IDENTITY_CLEANUP_FAILED",
@@ -121,12 +145,27 @@ export async function DELETE(
     return apiError(reauth.code, reauth.message, reauth.status);
   }
 
+  if (provider === "github" && !reauth.verificationAccessToken) {
+    const recent = await isSessionRecentlyAuthenticated(guard.supabase);
+    if (!recent) {
+      return apiError(
+        "REAUTH_REQUIRED",
+        "Sign in again within the last 10 minutes before disconnecting GitHub.",
+        403,
+      );
+    }
+  }
+
   const { error: unlinkError } = await guard.supabase.auth.unlinkIdentity(target);
   if (unlinkError) {
     return apiError("IDENTITY_UNLINK_FAILED", unlinkError.message, 400);
   }
 
-  const { error: cleanupError } = await runCleanupRpc(guard.supabase, provider);
+  const { error: cleanupError } = await runCleanupRpc(
+    guard.supabase,
+    provider,
+    reauth.verificationAccessToken,
+  );
   if (cleanupError) {
     return apiError(
       "IDENTITY_CLEANUP_FAILED",

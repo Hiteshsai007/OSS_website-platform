@@ -11,12 +11,12 @@ export interface RateLimitResult {
 const MAX_MEMORY_BUCKETS = 2000;
 const memoryWindows = new Map<
   string,
-  { count: number; windowStartMs: number; lockedUntilMs: number }
+  { count: number; expiresAtMs: number; lockedUntilMs: number }
 >();
 
-function pruneMemoryWindows(nowMs: number, windowMs: number) {
+function pruneMemoryWindows(nowMs: number) {
   for (const [key, entry] of memoryWindows.entries()) {
-    const windowExpired = nowMs - entry.windowStartMs >= windowMs;
+    const windowExpired = nowMs >= entry.expiresAtMs;
     const lockExpired = entry.lockedUntilMs === 0 || nowMs >= entry.lockedUntilMs;
     if (windowExpired && lockExpired) {
       memoryWindows.delete(key);
@@ -66,7 +66,7 @@ function consumeMemoryRateLimit(
   const lockMs = lockSeconds * 1000;
 
   if (memoryWindows.size > 250) {
-    pruneMemoryWindows(now, windowMs);
+    pruneMemoryWindows(now);
   }
 
   const current = memoryWindows.get(key);
@@ -79,8 +79,8 @@ function consumeMemoryRateLimit(
     };
   }
 
-  if (!current || now - current.windowStartMs >= windowMs || (current.lockedUntilMs > 0 && now >= current.lockedUntilMs)) {
-    memoryWindows.set(key, { count: 1, windowStartMs: now, lockedUntilMs: 0 });
+  if (!current || now >= current.expiresAtMs || (current.lockedUntilMs > 0 && now >= current.lockedUntilMs)) {
+    memoryWindows.set(key, { count: 1, expiresAtMs: now + windowMs, lockedUntilMs: 0 });
     return {
       allowed: true,
       remaining: Math.max(0, maxAttempts - 1),
@@ -90,7 +90,7 @@ function consumeMemoryRateLimit(
 
   const nextCount = current.count + 1;
   if (nextCount > maxAttempts) {
-    const lockedUntilMs = lockMs > 0 ? now + lockMs : current.windowStartMs + windowMs;
+    const lockedUntilMs = lockMs > 0 ? now + lockMs : current.expiresAtMs;
     memoryWindows.set(key, { ...current, count: nextCount, lockedUntilMs });
     return {
       allowed: false,

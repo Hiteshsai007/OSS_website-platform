@@ -137,6 +137,9 @@ export default async function DashboardPage() {
     if (context.code === "EMAIL_NOT_VERIFIED") {
       redirect("/verify-email");
     }
+    if (context.code === "MFA_REQUIRED") {
+      redirect("/dashboard/security/mfa");
+    }
     if (context.code === "ACCOUNT_SUSPENDED" || context.code === "ACCOUNT_DELETED") {
       redirect("/login?error=account-restricted");
     }

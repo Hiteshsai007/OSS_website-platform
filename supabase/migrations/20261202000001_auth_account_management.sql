@@ -8,6 +8,8 @@ alter table public.profiles
     check (account_status in ('active', 'restricted', 'suspended', 'deletion_pending', 'deleted')),
   add column if not exists student_verified boolean not null default false;
 
+grant update (username, avatar_url) on public.profiles to authenticated;
+
 do $$
 begin
   if not exists (
@@ -391,10 +393,24 @@ as $$
 declare
   actor_id uuid := (select auth.uid());
   cleaned_reason text := left(nullif(btrim(coalesce(p_reason, '')), ''), 500);
+  current_status text;
   req_id uuid;
 begin
   if actor_id is null then
     raise exception 'Authentication required' using errcode = '42501';
+  end if;
+
+  select p.account_status into current_status
+  from public.profiles p
+  where p.id = actor_id
+  for update;
+
+  if current_status is null then
+    raise exception 'Profile not found' using errcode = '22023';
+  end if;
+
+  if current_status in ('suspended', 'deleted') then
+    raise exception 'Cannot request deletion for a suspended or deleted account' using errcode = '42501';
   end if;
 
   select id into req_id

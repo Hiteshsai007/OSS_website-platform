@@ -1,7 +1,12 @@
 import { type NextRequest } from "next/server";
 import { z } from "zod";
 import { getVerifiedAccountContext } from "@/lib/auth/account-guard";
-import { parseJsonBody, verifyUserPassword } from "@/lib/auth/route-helpers";
+import {
+  createFreshBearerSupabaseClient,
+  isSessionRecentlyAuthenticated,
+  parseJsonBody,
+  verifyUserPassword,
+} from "@/lib/auth/route-helpers";
 import { apiError, apiSuccess } from "@/lib/http/api-response";
 import { recordSecurityAudit } from "@/lib/security/audit";
 import { createSupabaseSecretClient } from "@/lib/supabase/secret";
@@ -50,6 +55,17 @@ export async function POST(request: NextRequest) {
     return apiError(reauth.code, reauth.message, reauth.status);
   }
 
+  if (githubIdentity && !reauth.verificationAccessToken) {
+    const recent = await isSessionRecentlyAuthenticated(guard.supabase);
+    if (!recent) {
+      return apiError(
+        "REAUTH_REQUIRED",
+        "Sign in again within the last 10 minutes before replacing your GitHub account.",
+        403,
+      );
+    }
+  }
+
   let unlinkedPrevious = false;
   if (githubIdentity) {
     const { error: unlinkError } = await guard.supabase.auth.unlinkIdentity(githubIdentity);
@@ -58,7 +74,12 @@ export async function POST(request: NextRequest) {
     }
     unlinkedPrevious = true;
 
-    const { error: disconnectError } = await guard.supabase.rpc("disconnect_github_account");
+    const cleanupClient =
+      (reauth.verificationAccessToken
+        ? createFreshBearerSupabaseClient(reauth.verificationAccessToken)
+        : null) ?? guard.supabase;
+
+    const { error: disconnectError } = await cleanupClient.rpc("disconnect_github_account");
     if (disconnectError) {
       return apiError(
         "GITHUB_CLEANUP_FAILED",

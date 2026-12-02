@@ -37,7 +37,10 @@ export async function verifyUserPassword(
   supabase: SupabaseClient,
   user: User,
   rawPwd: string | undefined | null,
-): Promise<{ ok: true } | { ok: false; code: string; message: string; status: number }> {
+): Promise<
+  | { ok: true; hasEmailIdentity: boolean; verificationAccessToken?: string }
+  | { ok: false; code: string; message: string; status: number }
+> {
   const { data: identitiesData, error: identitiesError } = await supabase.auth.getUserIdentities();
   if (identitiesError) {
     return {
@@ -52,7 +55,7 @@ export async function verifyUserPassword(
   const hasEmailIdentity = identities.some((item) => item.provider === "email");
 
   if (!hasEmailIdentity) {
-    return { ok: true };
+    return { ok: true, hasEmailIdentity: false };
   }
 
   if (!user.email) {
@@ -112,7 +115,7 @@ export async function verifyUserPassword(
     },
   });
 
-  const { error } = await statelessClient.auth.signInWithPassword({
+  const { data: signInData, error } = await statelessClient.auth.signInWithPassword({
     email: user.email,
     password: rawPwd,
   });
@@ -126,7 +129,54 @@ export async function verifyUserPassword(
     };
   }
 
-  return { ok: true };
+  return {
+    ok: true,
+    hasEmailIdentity: true,
+    verificationAccessToken: signInData.session?.access_token,
+  };
+}
+
+export function createFreshBearerSupabaseClient(accessToken: string): SupabaseClient | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key || !accessToken) {
+    return null;
+  }
+
+  return createClient(url, key, {
+    global: {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+    auth: {
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      persistSession: false,
+    },
+  });
+}
+
+export async function isSessionRecentlyAuthenticated(
+  supabase: SupabaseClient,
+  maxAgeSeconds = 540,
+): Promise<boolean> {
+  if (!supabase.auth.getSession) return true;
+  const { data, error } = await supabase.auth.getSession().catch(() => ({ data: null, error: true }));
+  if (error || !data?.session?.access_token) return false;
+
+  try {
+    const parts = data.session.access_token.split(".");
+    if (parts.length !== 3) return false;
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as {
+      auth_time?: number;
+    };
+    if (typeof payload.auth_time !== "number") return false;
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    return nowSeconds - payload.auth_time <= maxAgeSeconds;
+  } catch {
+    return false;
+  }
 }
 
 export async function enforceProtection({
