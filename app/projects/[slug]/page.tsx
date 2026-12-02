@@ -1,7 +1,21 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, GitFork, GitPullRequest, Star, Users } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  BookOpen,
+  GitFork,
+  GitPullRequest,
+  Star,
+  Users,
+} from "lucide-react";
 import { PageShell } from "@/components/layout/page-shell";
+import { Reveal } from "@/components/motion/reveal";
+import { Badge, Chip, StatusBadge } from "@/components/ui/badge";
+import { buttonClasses } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   getProjectBySlug,
   listPublicProjectMaintainers,
@@ -17,6 +31,22 @@ type ProjectDetailPageProps = {
   params: Promise<{ slug: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const project = await getProjectBySlug(slug);
+  if (!project) {
+    return { title: "Project" };
+  }
+  return {
+    title: project.title,
+    description: project.summary,
+  };
+}
 
 export default async function ProjectDetailPage({ params, searchParams }: ProjectDetailPageProps) {
   const [{ slug }, query] = await Promise.all([params, searchParams]);
@@ -34,157 +64,168 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
     { label: "Stars", value: project.github_stars, icon: Star },
     { label: "Forks", value: project.github_forks, icon: GitFork },
     { label: "Open issues", value: project.github_open_issues, icon: GitPullRequest },
-    { label: "Open pull requests", value: project.github_open_pull_requests, icon: ArrowUpRight },
+    { label: "Open PRs", value: project.github_open_pull_requests, icon: ArrowUpRight },
     { label: "Contributors", value: project.github_contributors, icon: Users },
   ];
   const canContribute = project.source === "github_org" && project.status === "active";
 
   return (
-    <PageShell title={project.title} description={project.summary}>
+    <PageShell
+      backHref="/projects"
+      backLabel="Back to projects"
+      badge={
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge>{projectCategoryLabel(project.category)}</Badge>
+          <StatusBadge tone={project.status === "active" ? "success" : "neutral"}>
+            {projectStatusLabel(project.status)}
+          </StatusBadge>
+          {project.featured ? (
+            <Badge tone="accent">
+              <Star aria-hidden="true" className="size-3" />
+              Featured
+            </Badge>
+          ) : null}
+        </div>
+      }
+      description={project.summary}
+      eyebrow={project.source === "github_org" ? "Official club repository" : "Approved external project"}
+      title={project.title}
+    >
       <article className="mt-8">
-        <Link className="inline-flex items-center gap-2 text-sm font-semibold text-[#56d364] hover:underline" href="/projects">
-          <ArrowLeft aria-hidden="true" className="size-4" /> Back to projects
-        </Link>
-
-        <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
-          <div className="space-y-7">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-[var(--border)] px-3 py-1 font-mono text-xs text-[var(--muted)]">
-                {projectCategoryLabel(project.category)}
-              </span>
-              <span className="rounded-full border border-[var(--border)] px-3 py-1 text-xs font-medium">
-                {projectStatusLabel(project.status)}
-              </span>
-              {project.featured && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#56d364]/40 px-3 py-1 text-xs font-semibold text-[#56d364]">
-                  <Star aria-hidden="true" className="size-3" /> Featured
-                </span>
-              )}
-            </div>
-            <p className="text-sm text-[var(--muted)]">
-              {project.source === "github_org" ? "Official club repository" : "Approved external project"}
-            </p>
-
-            <section aria-labelledby="project-about-heading">
-              <h2 className="text-lg font-semibold" id="project-about-heading">About this project</h2>
-              <p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-[var(--muted)]">
-                {project.description || project.summary}
-              </p>
-            </section>
-
-            <section aria-labelledby="project-maintainers-heading">
-              <h2 className="text-lg font-semibold" id="project-maintainers-heading">Project maintainers</h2>
-              {maintainers.length > 0 ? (
-                <ul className="mt-3 grid gap-3 sm:grid-cols-2">
-                  {maintainers.map((maintainer, index) => (
-                    <li
-                      className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4"
-                      key={`${maintainer.role}-${index}`}
-                    >
-                      <span className="font-medium">{maintainer.display_name}</span>
-                      <span className="shrink-0 rounded-full border border-[var(--border)] px-2.5 py-1 text-xs text-[var(--muted)]">
-                        {maintainer.role === "lead" ? "Project lead" : "Maintainer"}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="mt-3 text-sm leading-6 text-[var(--muted)]">
-                  No maintainers have opted in to a public profile for this project yet.
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_19rem]">
+          <div className="space-y-8">
+            <Reveal>
+              <section aria-labelledby="project-about-heading">
+                <h2 className="text-lg font-semibold" id="project-about-heading">About this project</h2>
+                <p className="mt-3 max-w-[65ch] whitespace-pre-wrap text-sm leading-7 text-muted">
+                  {project.description || project.summary}
                 </p>
-              )}
-            </section>
+              </section>
+            </Reveal>
 
-            <section aria-labelledby="project-technologies-heading">
-              <h2 className="text-lg font-semibold" id="project-technologies-heading">Technology stack</h2>
-              {project.technologies.length > 0 ? (
-                <ul className="mt-3 flex flex-wrap gap-2">
-                  {project.technologies.map((technology) => (
-                    <li className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 font-mono text-sm" key={technology}>
-                      {technology}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="mt-3 text-sm text-[var(--muted)]">Technology details have not been added yet.</p>
-              )}
-            </section>
-
-            <section aria-labelledby="project-activity-heading">
-              <div className="flex flex-wrap items-end justify-between gap-4">
-                <div>
-                  <p className="font-mono text-xs uppercase tracking-widest text-[var(--muted)]">Synced from GitHub</p>
-                  <h2 className="mt-2 text-lg font-semibold" id="project-activity-heading">Project activity</h2>
-                </div>
-                {project.github_synced_at && (
-                  <p className="text-xs text-[var(--muted)]">
-                    Updated <time dateTime={project.github_synced_at}>{formatProjectDate(project.github_synced_at)}</time>
+            <Reveal delayMs={40}>
+              <section aria-labelledby="project-maintainers-heading">
+                <h2 className="text-lg font-semibold" id="project-maintainers-heading">Project maintainers</h2>
+                {maintainers.length > 0 ? (
+                  <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+                    {maintainers.map((maintainer, index) => (
+                      <li
+                        className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4"
+                        key={`${maintainer.role}-${index}`}
+                      >
+                        <span className="font-medium text-foreground">{maintainer.display_name}</span>
+                        <Badge tone={maintainer.role === "lead" ? "accent" : "neutral"}>
+                          {maintainer.role === "lead" ? "Project lead" : "Maintainer"}
+                        </Badge>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-3 text-sm leading-6 text-muted">
+                    No maintainers have opted in to a public profile for this project yet.
                   </p>
                 )}
-              </div>
-              <nav aria-label="Project activity type" className="mt-4 flex gap-2 border-b border-[var(--border)]">
-                <ProjectActivityLink active={activityType === "issue"} href={`/projects/${project.slug}?activity=issues`}>
-                  Open issues
-                </ProjectActivityLink>
-                <ProjectActivityLink active={activityType === "pull_request"} href={`/projects/${project.slug}?activity=pull_requests`}>
-                  Open pull requests
-                </ProjectActivityLink>
-              </nav>
-              {project.source !== "github_org" || project.github_repository_id === null ? (
-                <p className="mt-4 rounded-lg border border-dashed border-[var(--border)] p-4 text-sm leading-6 text-[var(--muted)]">
-                  GitHub activity is not available for this project.
-                </p>
-              ) : workItems.length === 0 ? (
-                <p className="mt-4 rounded-lg border border-dashed border-[var(--border)] p-4 text-sm leading-6 text-[var(--muted)]">
-                  No open {activityType === "issue" ? "issues" : "pull requests"} are currently synced for this repository.
-                </p>
-              ) : (
-                <ul className="divide-y divide-[var(--border)]">
-                  {workItems.map((item) => (
-                    <li className="py-4" key={item.github_item_id}>
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="font-mono text-xs text-[var(--muted)]">
-                            {item.item_type === "issue" ? "Issue" : item.is_draft ? "Draft pull request" : "Pull request"}
-                            {" · "}#{item.item_number}
-                            {item.author_login ? ` · @${item.author_login}` : ""}
-                          </p>
-                          <a
-                            className="mt-1 inline-block font-semibold hover:text-[#56d364]"
-                            href={item.html_url}
-                            rel="noopener noreferrer"
-                            target="_blank"
-                          >
-                            {item.title}
-                          </a>
-                          {item.labels.length > 0 && (
-                            <ul aria-label={`${item.title} labels`} className="mt-2 flex flex-wrap gap-2">
-                              {item.labels.map((label) => (
-                                <li className="rounded-full border border-[var(--border)] px-2 py-0.5 text-xs text-[var(--muted)]" key={label}>
-                                  {label}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
+              </section>
+            </Reveal>
+
+            <Reveal delayMs={80}>
+              <section aria-labelledby="project-technologies-heading">
+                <h2 className="text-lg font-semibold" id="project-technologies-heading">Technology stack</h2>
+                {project.technologies.length > 0 ? (
+                  <ul className="mt-3 flex flex-wrap gap-2">
+                    {project.technologies.map((technology) => (
+                      <li key={technology}>
+                        <Chip className="px-3 py-1.5 text-sm">{technology}</Chip>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-3 text-sm text-muted">Technology details have not been added yet.</p>
+                )}
+              </section>
+            </Reveal>
+
+            <Reveal delayMs={100}>
+              <section aria-labelledby="project-activity-heading">
+                <div className="flex flex-wrap items-end justify-between gap-4">
+                  <div>
+                    <p className="font-mono text-xs uppercase tracking-widest text-muted">Synced from GitHub</p>
+                    <h2 className="mt-2 text-lg font-semibold" id="project-activity-heading">Project activity</h2>
+                  </div>
+                  {project.github_synced_at && (
+                    <p className="font-mono text-xs text-muted">
+                      Updated <time dateTime={project.github_synced_at}>{formatProjectDate(project.github_synced_at)}</time>
+                    </p>
+                  )}
+                </div>
+                <nav aria-label="Project activity type" className="mt-4 flex gap-2 border-b border-border">
+                  <ProjectActivityLink active={activityType === "issue"} href={`/projects/${project.slug}?activity=issues`}>
+                    Open issues
+                  </ProjectActivityLink>
+                  <ProjectActivityLink active={activityType === "pull_request"} href={`/projects/${project.slug}?activity=pull_requests`}>
+                    Open pull requests
+                  </ProjectActivityLink>
+                </nav>
+                {project.source !== "github_org" || project.github_repository_id === null ? (
+                  <EmptyState
+                    className="mt-4 py-8"
+                    icon={GitPullRequest}
+                    title="GitHub activity is not available for this project."
+                  />
+                ) : workItems.length === 0 ? (
+                  <EmptyState
+                    className="mt-4 py-8"
+                    icon={GitPullRequest}
+                    title={`No open ${activityType === "issue" ? "issues" : "pull requests"} are currently synced for this repository.`}
+                  />
+                ) : (
+                  <ul className="divide-y divide-border rounded-b-xl border-x border-b border-border bg-surface px-4">
+                    {workItems.map((item) => (
+                      <li className="py-4" key={item.github_item_id}>
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="font-mono text-xs text-muted">
+                              {item.item_type === "issue" ? "Issue" : item.is_draft ? "Draft pull request" : "Pull request"}
+                              {" · "}#{item.item_number}
+                              {item.author_login ? ` · @${item.author_login}` : ""}
+                            </p>
+                            <a
+                              className="mt-1 inline-block font-semibold text-foreground transition-colors hover:text-accent-fg"
+                              href={item.html_url}
+                              rel="noopener noreferrer"
+                              target="_blank"
+                            >
+                              {item.title}
+                            </a>
+                            {item.labels.length > 0 && (
+                              <ul aria-label={`${item.title} labels`} className="mt-2 flex flex-wrap gap-1.5">
+                                {item.labels.map((label) => (
+                                  <li key={label}>
+                                    <Badge>{label}</Badge>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                          <time className="shrink-0 font-mono text-xs text-muted" dateTime={item.updated_at}>
+                            Updated {formatProjectDate(item.updated_at)}
+                          </time>
                         </div>
-                        <time className="shrink-0 text-xs text-[var(--muted)]" dateTime={item.updated_at}>
-                          Updated {formatProjectDate(item.updated_at)}
-                        </time>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </Reveal>
           </div>
 
-          <aside className="space-y-4">
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+          <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
+            <Card>
               <h2 className="font-semibold">Project links</h2>
               <div className="mt-4 space-y-3">
                 {canContribute && (
                   <Link
-                    className="inline-flex w-full items-center justify-between gap-2 rounded-md bg-[#1f6f3a] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#238636]"
+                    className={buttonClasses({ variant: "primary", size: "md", className: "w-full justify-between" })}
                     href={`/contribute?project=${project.slug}`}
                   >
                     Explore open issues <ArrowRight aria-hidden="true" className="size-4" />
@@ -192,7 +233,7 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
                 )}
                 {project.repository_url && (
                   <a
-                    className="inline-flex w-full items-center justify-between gap-2 rounded-md border border-[var(--border)] px-4 py-3 text-sm font-semibold hover:bg-[var(--background)]"
+                    className={buttonClasses({ variant: "outline", size: "md", className: "w-full justify-between" })}
                     href={project.repository_url}
                     rel="noopener noreferrer"
                     target="_blank"
@@ -202,7 +243,7 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
                 )}
                 {project.docs_url && (
                   <a
-                    className="inline-flex w-full items-center justify-between gap-2 rounded-md border border-[var(--border)] px-4 py-3 text-sm font-semibold hover:bg-[var(--background)]"
+                    className={buttonClasses({ variant: "outline", size: "md", className: "w-full justify-between" })}
                     href={project.docs_url}
                     rel="noopener noreferrer"
                     target="_blank"
@@ -211,43 +252,45 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
                   </a>
                 )}
                 <Link
-                  className="inline-flex w-full items-center justify-between gap-2 rounded-md border border-[var(--border)] px-4 py-3 text-sm font-semibold hover:bg-[var(--background)]"
+                  className={buttonClasses({ variant: "outline", size: "md", className: "w-full justify-between" })}
                   href={`/projects/${project.slug}/documentation`}
                 >
                   Project guides <BookOpen aria-hidden="true" className="size-4" />
                 </Link>
                 {!project.repository_url && !project.docs_url && !canContribute && (
-                  <p className="text-sm leading-6 text-[var(--muted)]">Project links have not been published yet.</p>
+                  <p className="text-sm leading-6 text-muted">Project links have not been published yet.</p>
                 )}
               </div>
-            </div>
+            </Card>
 
             {project.source === "github_org" && (
-              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+              <Card>
                 <h2 className="font-semibold">GitHub activity</h2>
                 {project.github_synced_at ? (
                   <>
-                    <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
+                    <dl className="mt-4 grid grid-cols-2 gap-3">
                       {stats.map(({ label, value, icon: Icon }) => (
-                        <div key={label}>
-                          <dt className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
+                        <div className="rounded-md border border-border bg-background p-3" key={label}>
+                          <dt className="flex items-center gap-1.5 text-xs text-muted">
                             <Icon aria-hidden="true" className="size-3.5" /> {label}
                           </dt>
-                          <dd className="mt-1 font-mono text-lg font-semibold">{value}</dd>
+                          <dd className="mt-1 font-mono text-lg font-semibold tabular-nums text-foreground">
+                            {new Intl.NumberFormat("en").format(value)}
+                          </dd>
                         </div>
                       ))}
                     </dl>
-                  <p className="mt-4 border-t border-[var(--border)] pt-3 text-xs text-[var(--muted)]">
-                    Repository data last synchronized{" "}
-                    <time dateTime={project.github_synced_at}>{formatProjectDate(project.github_synced_at)}</time>
-                  </p>
+                    <p className="mt-4 border-t border-border pt-3 text-xs text-muted">
+                      Repository data last synchronized{" "}
+                      <time dateTime={project.github_synced_at}>{formatProjectDate(project.github_synced_at)}</time>
+                    </p>
                   </>
                 ) : (
-                  <p className="mt-3 text-sm leading-6 text-[var(--muted)]">
+                  <p className="mt-3 text-sm leading-6 text-muted">
                     Repository statistics will appear after the first GitHub synchronization.
                   </p>
                 )}
-              </div>
+              </Card>
             )}
           </aside>
         </div>
@@ -268,10 +311,10 @@ function ProjectActivityLink({
   return (
     <Link
       aria-current={active ? "page" : undefined}
-      className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold ${
+      className={`-mb-px inline-flex min-h-11 items-center border-b-2 px-3 text-sm font-semibold transition-colors ${
         active
-          ? "border-[#56d364] text-[#56d364]"
-          : "border-transparent text-[var(--muted)] hover:text-[var(--foreground)]"
+          ? "border-accent-fg text-accent-fg"
+          : "border-transparent text-muted hover:text-foreground"
       }`}
       href={href}
     >

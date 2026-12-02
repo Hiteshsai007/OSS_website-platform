@@ -34,7 +34,7 @@ function renderInline(text: string, memberNames: Record<string, string>, prefix:
       }
       nodes.push(href ? (
         <a
-          className="text-[#56d364] underline underline-offset-2"
+          className="text-[var(--accent-fg)] underline underline-offset-2"
           href={href}
           key={key}
           rel="noopener noreferrer"

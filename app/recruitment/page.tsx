@@ -3,6 +3,10 @@ import Link from "next/link";
 import { z } from "zod";
 import { PageShell } from "@/components/layout/page-shell";
 import { RecruitmentApplicationForm } from "@/app/recruitment/application-form";
+import { Alert } from "@/components/ui/alert";
+import { StatusBadge } from "@/components/ui/badge";
+import { buttonClasses } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
@@ -53,6 +57,16 @@ const statusLabels = {
   rejected: "Not selected",
 } as const;
 
+const statusTones: Record<keyof typeof statusLabels, "neutral" | "accent" | "success" | "warning" | "danger"> = {
+  submitted: "neutral",
+  initial_screening: "neutral",
+  shortlisted: "accent",
+  interview_scheduled: "warning",
+  interview_completed: "accent",
+  selected: "success",
+  rejected: "danger",
+};
+
 function formatDate(value: string): string {
   return new Intl.DateTimeFormat("en", {
     dateStyle: "medium",
@@ -78,23 +92,24 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
     const returnTo = encodeURIComponent("/recruitment");
     return (
       <PageShell
-        title="OSS Club recruitment"
         description="Submit your application during an open recruitment cycle and follow updates from the recruitment team."
+        eyebrow="Membership"
+        title="OSS Club recruitment"
       >
-        <section className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6">
+        <Card className="mt-8">
           <h2 className="text-xl font-semibold">Sign in to apply</h2>
-          <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
             Recruitment applications require a verified account so your application and status updates remain private.
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
-            <Link className="rounded-md bg-[#1f6f3a] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#238636]" href={`/login?returnTo=${returnTo}`}>
+            <Link className={buttonClasses({ variant: "primary", size: "sm" })} href={`/login?returnTo=${returnTo}`}>
               Sign in
             </Link>
-            <Link className="rounded-md border border-[var(--border)] px-4 py-2.5 text-sm font-semibold hover:bg-[var(--background)]" href={`/register?returnTo=${returnTo}`}>
+            <Link className={buttonClasses({ variant: "outline", size: "sm" })} href={`/register?returnTo=${returnTo}`}>
               Create an account
             </Link>
           </div>
-        </section>
+        </Card>
       </PageShell>
     );
   }
@@ -102,18 +117,19 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
   if (!user.email_confirmed_at) {
     return (
       <PageShell
-        title="OSS Club recruitment"
         description="Submit your application during an open recruitment cycle and follow updates from the recruitment team."
+        eyebrow="Membership"
+        title="OSS Club recruitment"
       >
-        <section className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6">
+        <Card className="mt-8">
           <h2 className="text-xl font-semibold">Verify your email to apply</h2>
-          <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
             Applications use your verified account email for private status updates.
           </p>
-          <Link className="mt-5 inline-flex rounded-md bg-[#1f6f3a] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#238636]" href="/verify-email?returnTo=%2Frecruitment">
+          <Link className={buttonClasses({ variant: "primary", size: "sm", className: "mt-5" })} href="/verify-email?returnTo=%2Frecruitment">
             Verify email
           </Link>
-        </section>
+        </Card>
       </PageShell>
     );
   }
@@ -156,38 +172,39 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
 
   return (
     <PageShell
-      title="OSS Club recruitment"
       description="Submit your application during an open recruitment cycle and follow updates from the recruitment team."
+      eyebrow="Membership"
+      title="OSS Club recruitment"
     >
       {params.submitted === "1" && (
-        <p className="mt-6 rounded-md border border-[#56d364]/40 bg-[#56d364]/10 px-4 py-3 text-sm text-[#56d364]" role="status">
+        <Alert className="mt-6" variant="success">
           Your application was submitted.
-        </p>
+        </Alert>
       )}
 
-      <section className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-7">
+      <Card className="mt-8 sm:p-7">
         <h2 className="text-xl font-semibold">Applications</h2>
         {applications.length === 0 ? (
-          <p className="mt-3 text-sm leading-6 text-[var(--muted)]">
+          <p className="mt-3 text-sm leading-6 text-muted">
             You have not submitted an application yet. Applications are private and can only be viewed by you and authorized recruitment staff.
           </p>
         ) : (
           <ul className="mt-4 space-y-4">
             {applicationsWithResumeLinks.map((application) => (
-              <li className="rounded-lg border border-[var(--border)] p-4" key={application.cycle_id}>
+              <li className="rounded-xl border border-border bg-background p-4" key={application.cycle_id}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h3 className="font-semibold">{application.cycle_name}</h3>
-                    <p className="mt-1 text-xs text-[var(--muted)]">
+                    <p className="mt-1 font-mono text-xs text-muted">
                       Submitted {formatDate(application.submitted_at)}
                     </p>
                   </div>
-                  <span className="rounded-full border border-[var(--border)] px-3 py-1 text-xs font-medium">
+                  <StatusBadge tone={statusTones[application.status]}>
                     {statusLabels[application.status]}
-                  </span>
+                  </StatusBadge>
                 </div>
                 {application.interview_at && (
-                  <div className="mt-3 rounded-md bg-[var(--background)] p-3 text-sm">
+                  <div className="mt-3 rounded-md border border-border bg-surface p-3 text-sm">
                     <p className="font-medium">
                       Interview: {new Intl.DateTimeFormat("en", {
                         dateStyle: "medium",
@@ -197,12 +214,12 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
                       {" UTC"}
                     </p>
                     {application.interview_details && (
-                      <p className="mt-1 whitespace-pre-wrap text-[var(--muted)]">{application.interview_details}</p>
+                      <p className="mt-1 whitespace-pre-wrap text-muted">{application.interview_details}</p>
                     )}
                   </div>
                 )}
                 {application.resumeUrl && (
-                  <a className="mt-3 inline-flex text-sm font-semibold text-[#56d364] hover:underline" href={application.resumeUrl} rel="noreferrer" target="_blank">
+                  <a className="mt-3 inline-flex text-sm font-semibold text-accent-fg hover:underline" href={application.resumeUrl} rel="noreferrer" target="_blank">
                     View your private resume
                   </a>
                 )}
@@ -210,21 +227,21 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
             ))}
           </ul>
         )}
-      </section>
+      </Card>
 
-      <section className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-7">
+      <Card className="mt-8 sm:p-7">
         <h2 className="text-xl font-semibold">Apply to join</h2>
         {!cycle ? (
-          <p className="mt-3 text-sm leading-6 text-[var(--muted)]">
+          <p className="mt-3 text-sm leading-6 text-muted">
             There is no open recruitment cycle right now. Check back later for the next application window.
           </p>
         ) : existingApplication ? (
-          <p className="mt-3 text-sm leading-6 text-[var(--muted)]">
-            Your application for <span className="font-medium text-[var(--foreground)]">{cycle.name}</span> has already been received.
+          <p className="mt-3 text-sm leading-6 text-muted">
+            Your application for <span className="font-medium text-foreground">{cycle.name}</span> has already been received.
           </p>
         ) : (
           <>
-            <p className="mt-2 text-sm text-[var(--muted)]">
+            <p className="mt-2 font-mono text-xs text-muted">
               {cycle.name} · Open through {formatDate(cycle.closes_on)}
             </p>
             <RecruitmentApplicationForm
@@ -233,10 +250,10 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
             />
           </>
         )}
-        <Link className="mt-6 inline-flex text-sm font-semibold text-[#56d364] hover:underline" href="/join">
+        <Link className="mt-6 inline-flex text-sm font-semibold text-accent-fg hover:underline" href="/join">
           Back to joining information
         </Link>
-      </section>
+      </Card>
     </PageShell>
   );
 }

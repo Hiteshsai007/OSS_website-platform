@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { Button } from "@/components/ui/button";
 import {
   updateContactInquiryStatusAction,
   type ContactManagementActionState,
@@ -22,12 +23,12 @@ export function ContactInquiryStatusForm({
   return (
     <div className="mt-4">
       <form action={formAction}>
-        <button className="rounded-md border border-[var(--border)] px-3 py-2 text-sm font-semibold hover:border-[#56d364]/50 disabled:opacity-60" disabled={pending} type="submit">
+        <Button disabled={pending} size="sm" type="submit" variant="outline">
           {pending ? "Saving..." : status === "open" ? "Mark closed" : "Reopen"}
-        </button>
+        </Button>
       </form>
-      {state.error && <p className="mt-2 text-sm text-red-400" role="alert">{state.error}</p>}
-      {state.success && <p className="mt-2 text-sm text-[#56d364]" role="status">{state.success}</p>}
+      {state.error && <p className="mt-2 text-sm text-[var(--danger-fg)]" role="alert">{state.error}</p>}
+      {state.success && <p className="mt-2 text-sm text-[var(--success-fg)]" role="status">{state.success}</p>}
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { Moon, Sun } from "lucide-react";
 import { useEffect, useSyncExternalStore } from "react";
+import { cn } from "@/components/ui/cn";
 
 type Theme = "dark" | "light";
 
@@ -34,6 +35,7 @@ function getServerStorageUnavailableSnapshot() {
 
 function applyTheme(theme: Theme) {
   document.documentElement.classList.toggle("light", theme === "light");
+  document.documentElement.style.colorScheme = theme;
 }
 
 function setStorageUnavailable(unavailable: boolean) {
@@ -44,7 +46,13 @@ function setStorageUnavailable(unavailable: boolean) {
   }
 }
 
-export function ThemeToggle() {
+export function ThemeToggle({
+  showLabel = false,
+  className,
+}: {
+  showLabel?: boolean;
+  className?: string;
+}) {
   const theme = useSyncExternalStore(subscribeToDocument, getThemeSnapshot, getServerThemeSnapshot);
   const storageUnavailable = useSyncExternalStore(
     subscribeToDocument,
@@ -81,16 +89,23 @@ export function ThemeToggle() {
       <button
         aria-label={`Switch to ${nextTheme} theme`}
         aria-pressed={theme === "light"}
-        className="grid size-9 place-items-center rounded-md border border-[var(--border)] text-[var(--muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--foreground)]"
+        className={cn(
+          "inline-flex min-h-10 min-w-10 items-center justify-center gap-2 rounded-md border border-border bg-surface text-muted transition-colors duration-150 hover:border-accent-fg/50 hover:bg-surface-elevated hover:text-foreground",
+          showLabel ? "px-3 text-sm font-medium" : "size-10",
+          className,
+        )}
         onClick={toggleTheme}
         title={`Switch to ${nextTheme} theme`}
         type="button"
       >
         {theme === "dark" ? (
-          <Sun aria-hidden="true" className="size-4" />
+          <Sun aria-hidden="true" className="size-4 shrink-0" />
         ) : (
-          <Moon aria-hidden="true" className="size-4" />
+          <Moon aria-hidden="true" className="size-4 shrink-0" />
         )}
+        {showLabel ? (
+          <span>{theme === "dark" ? "Light theme" : "Dark theme"}</span>
+        ) : null}
       </button>
       {storageUnavailable && (
         <span className="sr-only" role="status">

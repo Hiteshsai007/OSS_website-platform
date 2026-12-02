@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BookOpen } from "lucide-react";
 import { PageShell } from "@/components/layout/page-shell";
+import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
 import { getProjectBySlug } from "@/lib/projects";
 import { listPublishedProjectDocuments } from "@/lib/project-documentation";
 
@@ -19,35 +21,32 @@ export default async function ProjectDocumentationIndex({
 
   return (
     <PageShell
-      title={`${project.title} documentation`}
+      backHref={`/projects/${project.slug}`}
+      backLabel="Back to project"
       description="Project onboarding, contribution guidance, and technical context."
+      eyebrow="Documentation"
+      title={`${project.title} documentation`}
     >
-      <Link
-        className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-[#56d364] hover:underline"
-        href={`/projects/${project.slug}`}
-      >
-        Back to project
-      </Link>
       {documents.length === 0 ? (
-        <section className="mt-8 rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] px-6 py-10">
-          <BookOpen aria-hidden="true" className="size-5 text-[#56d364]" />
-          <h2 className="mt-4 font-semibold">No published documentation</h2>
-          <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
-            Project guides will appear here after they are reviewed and published.
-          </p>
-        </section>
+        <EmptyState
+          actionHref={`/projects/${project.slug}`}
+          actionLabel="Back to project"
+          className="mt-8"
+          description="Project guides will appear here after they are reviewed and published."
+          icon={BookOpen}
+          title="No published documentation"
+        />
       ) : (
         <ul className="mt-8 grid gap-4 md:grid-cols-2">
           {documents.map((document) => (
             <li key={document.id}>
-              <Link
-                className="block h-full rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-colors hover:border-[#56d364]"
-                href={`/projects/${project.slug}/documentation/${document.slug}`}
-              >
-                <h2 className="font-semibold">{document.title}</h2>
-                {document.summary && (
-                  <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{document.summary}</p>
-                )}
+              <Link className="block h-full" href={`/projects/${project.slug}/documentation/${document.slug}`}>
+                <Card className="h-full" interactive>
+                  <h2 className="font-semibold text-foreground">{document.title}</h2>
+                  {document.summary && (
+                    <p className="mt-2 text-sm leading-6 text-muted">{document.summary}</p>
+                  )}
+                </Card>
               </Link>
             </li>
           ))}

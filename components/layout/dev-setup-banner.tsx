@@ -1,4 +1,4 @@
-import { AlertTriangle } from "lucide-react";
+import { Alert } from "@/components/ui/alert";
 import type { PublicSetupIssue } from "@/lib/supabase/public-fallback";
 
 const messages: Record<PublicSetupIssue, { title: string; detail: string }> = {
@@ -30,18 +30,10 @@ export function DevSetupBanner({
 
   const { title, detail } = messages[issue];
   return (
-    <aside
-      aria-label="Local development setup notice"
-      className={className}
-      role="status"
-    >
-      <div className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-[var(--foreground)]">
-        <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-500" />
-        <div>
-          <p className="font-semibold">{title}</p>
-          <p className="mt-1 text-xs leading-5 text-[var(--muted)]">{detail}</p>
-        </div>
-      </div>
+    <aside aria-label="Local development setup notice" className={className}>
+      <Alert title={title} variant="warning">
+        <p className="mt-0.5 text-xs leading-5 opacity-90">{detail}</p>
+      </Alert>
     </aside>
   );
 }

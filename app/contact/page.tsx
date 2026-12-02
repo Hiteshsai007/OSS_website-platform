@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, ExternalLink, GitBranch, MessageSquareText } from "lucide-react";
-import { PageShell } from "@/components/layout/page-shell";
 import { ContactInquiryForm } from "@/components/contact/contact-inquiry-form";
+import { PageShell } from "@/components/layout/page-shell";
+import { buttonClasses } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 
 export const metadata: Metadata = {
   title: "Contact",
@@ -12,64 +14,75 @@ export const metadata: Metadata = {
 export default function ContactPage() {
   return (
     <PageShell
-      title="Contact the OSS Club"
       description="Choose the right place to start a conversation or report an issue."
+      eyebrow="Connect"
+      title="Contact the OSS Club"
     >
       <div className="mt-10 grid gap-5 lg:grid-cols-2">
-        <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8">
-          <div className="grid size-11 place-items-center rounded-lg border border-[var(--border)] bg-[var(--background)] text-[#56d364]">
-            <GitBranch aria-hidden="true" className="size-5" />
+        <Card className="flex h-full flex-col justify-between sm:p-8">
+          <div>
+            <div className="grid size-11 place-items-center rounded-md border border-border bg-background text-accent-fg">
+              <GitBranch aria-hidden="true" className="size-5" />
+            </div>
+            <h2 className="mt-5 text-xl font-semibold">Website feedback and technical issues</h2>
+            <p className="mt-3 text-sm leading-6 text-muted">
+              The website is developed in the open. Use the official repository to report a bug or suggest a website improvement.
+            </p>
           </div>
-          <h2 className="mt-5 text-xl font-semibold">Website feedback and technical issues</h2>
-          <p className="mt-3 text-sm leading-6 text-[var(--muted)]">
-            The website is developed in the open. Use the official repository to report a bug or suggest a website improvement.
-          </p>
-          <a
-            className="mt-6 inline-flex h-11 items-center gap-2 rounded-md border border-[var(--border)] px-4 text-sm font-semibold transition-colors hover:border-[#56d364]/50"
-            href="https://github.com/Open-Source-Software-Club/OSS_website/issues"
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            Open a GitHub issue <ExternalLink aria-hidden="true" className="size-4" />
-          </a>
-          <p className="mt-4 text-xs leading-5 text-[var(--muted)]">
-            GitHub issues are public. Do not include passwords, private contact details or other sensitive information.
-          </p>
-        </section>
+          <div className="mt-6 border-t border-border pt-5">
+            <a
+              className={buttonClasses({ variant: "outline", size: "md", className: "w-full justify-between" })}
+              href="https://github.com/Open-Source-Software-Club/OSS_website/issues"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              <span>Open a GitHub issue</span>
+              <ExternalLink aria-hidden="true" className="size-4 text-accent-fg" />
+            </a>
+            <p className="mt-3 text-xs leading-5 text-muted">
+              GitHub issues are public. Do not include passwords, private contact details or other sensitive information.
+            </p>
+          </div>
+        </Card>
 
-        <section className="rounded-xl border border-[var(--border)] p-6 sm:p-8">
-          <div className="grid size-11 place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[#56d364]">
-            <MessageSquareText aria-hidden="true" className="size-5" />
+        <Card className="flex h-full flex-col justify-between bg-background sm:p-8">
+          <div>
+            <div className="grid size-11 place-items-center rounded-md border border-border bg-surface text-accent-fg">
+              <MessageSquareText aria-hidden="true" className="size-5" />
+            </div>
+            <h2 className="mt-5 text-xl font-semibold">Interested in projects or membership?</h2>
+            <p className="mt-3 text-sm leading-6 text-muted">
+              Explore public project opportunities or read how account registration differs from official club membership.
+            </p>
           </div>
-          <h2 className="mt-5 text-xl font-semibold">Interested in projects or membership?</h2>
-          <p className="mt-3 text-sm leading-6 text-[var(--muted)]">
-            Explore public project opportunities or read how account registration differs from official club membership.
-          </p>
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Link className="inline-flex h-10 items-center gap-2 rounded-md bg-[#1f6f3a] px-4 text-sm font-semibold text-white hover:bg-[#238636]" href="/projects">
-              Explore projects <ArrowRight aria-hidden="true" className="size-4" />
-            </Link>
-            <Link className="inline-flex h-10 items-center rounded-md border border-[var(--border)] px-4 text-sm font-semibold hover:bg-[var(--surface)]" href="/join">
-              Membership information
-            </Link>
+          <div className="mt-6 border-t border-border pt-5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Link className={buttonClasses({ variant: "primary", size: "md", className: "w-full justify-center" })} href="/projects">
+                Explore projects <ArrowRight aria-hidden="true" className="size-4" />
+              </Link>
+              <Link className={buttonClasses({ variant: "outline", size: "md", className: "w-full justify-center" })} href="/join">
+                Membership info
+              </Link>
+            </div>
+            <p className="mt-3 text-xs leading-5 text-muted">
+              Official email and social channels will be listed here once confirmed by the club.
+            </p>
           </div>
-          <p className="mt-4 text-xs leading-5 text-[var(--muted)]">
-            Official email and social channels will be listed here once confirmed by the club.
-          </p>
-        </section>
+        </Card>
       </div>
-      <section className="mt-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8">
-        <div className="grid size-11 place-items-center rounded-lg border border-[var(--border)] bg-[var(--background)] text-[#56d364]">
+
+      <Card className="mt-6 sm:p-8">
+        <div className="grid size-11 place-items-center rounded-md border border-border bg-background text-accent-fg">
           <MessageSquareText aria-hidden="true" className="size-5" />
         </div>
         <h2 className="mt-5 text-xl font-semibold">Send a contact inquiry</h2>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--muted)]">
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
           Questions about the club or website? Send a message to the team. Inquiries are private and available only to authorized contact managers.
         </p>
         <div className="mt-5 max-w-2xl">
           <ContactInquiryForm />
         </div>
-      </section>
+      </Card>
     </PageShell>
   );
 }

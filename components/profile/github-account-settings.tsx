@@ -2,6 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Field, Input } from "@/components/ui/form-controls";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type GitHubAccount = {
@@ -25,6 +29,9 @@ export function GitHubAccountSettings({
         ? "GitHub account linking did not complete. Try again or check whether another platform account already owns this GitHub account."
         : "",
   );
+  const [messageVariant, setMessageVariant] = useState<"info" | "success" | "error">(
+    linkResult === "connected" ? "success" : linkResult === "error" ? "error" : "info",
+  );
   const [busy, setBusy] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [reauthPassword, setReauthPassword] = useState("");
@@ -46,6 +53,7 @@ export function GitHubAccountSettings({
       if (githubIdentity) {
         const { error: syncError } = await supabase.rpc("sync_github_account_identity");
         if (syncError) throw syncError;
+        setMessageVariant("success");
         setMessage("Your GitHub account is connected and verified.");
         router.refresh();
         return;
@@ -63,6 +71,7 @@ export function GitHubAccountSettings({
       });
       if (linkError) throw linkError;
     } catch (caught) {
+      setMessageVariant("error");
       setMessage(caught instanceof Error ? caught.message : "Could not connect the GitHub account.");
     } finally {
       setBusy(false);
@@ -72,6 +81,7 @@ export function GitHubAccountSettings({
   async function disconnectAccount() {
     if (!confirmDisconnect) {
       setConfirmDisconnect(true);
+      setMessageVariant("info");
       setMessage("Re-enter your OSS Club password to reauthenticate before disconnecting GitHub.");
       return;
     }
@@ -113,11 +123,13 @@ export function GitHubAccountSettings({
       const { error: disconnectError } = await supabase.rpc("disconnect_github_account");
       if (disconnectError) throw disconnectError;
 
+      setMessageVariant("success");
       setMessage("Your GitHub account has been disconnected.");
       setConfirmDisconnect(false);
       setReauthPassword("");
       router.refresh();
     } catch (caught) {
+      setMessageVariant("error");
       setMessage(caught instanceof Error ? caught.message : "Could not disconnect the GitHub account.");
       setReauthPassword("");
     } finally {
@@ -126,7 +138,7 @@ export function GitHubAccountSettings({
   }
 
   return (
-    <section className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6">
+    <Card className="mt-8 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-5">
         <div>
           <h2 className="text-lg font-semibold">GitHub account</h2>
@@ -134,67 +146,65 @@ export function GitHubAccountSettings({
             <div className="mt-3 space-y-1 text-sm">
               <p>
                 Connected as{" "}
-                <a className="font-semibold text-[#56d364] hover:underline" href={account.profileUrl} rel="noreferrer" target="_blank">
+                <a className="font-semibold text-accent-fg hover:underline" href={account.profileUrl} rel="noreferrer" target="_blank">
                   @{account.username}
                 </a>
               </p>
-              <p className="text-[var(--muted)]">
+              <p className="font-mono text-xs text-muted">
                 Verified {new Date(account.verifiedAt).toLocaleDateString()}
               </p>
             </div>
           ) : (
-            <p className="mt-2 max-w-xl text-sm leading-6 text-[var(--muted)]">
+            <p className="mt-2 max-w-xl text-sm leading-6 text-muted">
               Connect the GitHub account you use for open-source work. The platform stores its stable account ID and permitted public profile details.
             </p>
           )}
         </div>
-        <button
-          className="rounded-md border border-[var(--border)] px-4 py-2 text-sm font-semibold hover:bg-[var(--background)] disabled:opacity-60"
+        <Button
           disabled={busy || (confirmDisconnect && !reauthPassword)}
+          loading={busy}
           onClick={account ? disconnectAccount : connectAccount}
+          size="sm"
           type="button"
+          variant={account ? "destructive" : "outline"}
         >
           {busy ? "Please wait..." : account ? confirmDisconnect ? "Verify and disconnect" : "Disconnect GitHub" : "Connect GitHub"}
-        </button>
+        </Button>
       </div>
       {account && confirmDisconnect && (
-        <div className="mt-4 max-w-md">
-          <label className="grid gap-1.5 text-sm font-medium">
-            OSS Club password
-            <input
+        <div className="max-w-md space-y-3">
+          <Field htmlFor="github-disconnect-password" label="OSS Club password" required>
+            <Input
               autoComplete="current-password"
-              className="rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 font-normal"
               disabled={busy}
+              id="github-disconnect-password"
               onChange={(event) => setReauthPassword(event.target.value)}
               required
               type="password"
               value={reauthPassword}
             />
-          </label>
-          <button
-            className="mt-2 text-sm text-[var(--muted)] hover:text-white"
+          </Field>
+          <Button
             disabled={busy}
             onClick={() => {
               setConfirmDisconnect(false);
               setReauthPassword("");
               setMessage("");
             }}
+            size="sm"
             type="button"
+            variant="ghost"
           >
             Cancel
-          </button>
+          </Button>
         </div>
       )}
-      {message && (
-        <p className="mt-4 rounded-md border border-[var(--border)] px-3 py-2 text-sm text-[var(--muted)]" role="status">
-          {message}
-        </p>
-      )}
+      {message ? <Alert variant={messageVariant}>{message}</Alert> : null}
       {account && (
-        <p className="mt-4 text-xs leading-5 text-[var(--muted)]">
+        <p className="text-xs leading-5 text-muted">
           Disconnecting requires a recent password sign-in and at least one other sign-in method. Afterward, connect the new GitHub account to replace this one.
         </p>
       )}
-    </section>
+    </Card>
   );
 }
