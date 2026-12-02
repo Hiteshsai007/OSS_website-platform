@@ -1,6 +1,12 @@
-import { SiteHeader } from "@/components/layout/site-header";
+import type { Metadata } from "next";
+import { AuthCard } from "@/components/auth/auth-card";
 import { AuthForm } from "@/components/auth/auth-form";
 import { getSafeReturnPath } from "@/lib/auth/redirect";
+
+export const metadata: Metadata = {
+  title: "Sign in",
+  robots: { index: false, follow: false },
+};
 
 type LoginPageProps = {
   searchParams: Promise<{ returnTo?: string | string[] }>;
@@ -13,12 +19,12 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   const redirectTo = getSafeReturnPath(typeof returnTo === "string" ? returnTo : null, "http://localhost");
 
   return (
-    <div className="min-h-screen">
-      <SiteHeader />
-      <main className="mx-auto max-w-md px-5 py-16">
-        <h1 className="text-3xl font-semibold">Sign in</h1>
-        <AuthForm mode="login" redirectTo={redirectTo} />
-      </main>
-    </div>
+    <AuthCard
+      description="Sign in to manage your profile, project proposals, and club participation."
+      eyebrow="Member access"
+      title="Sign in"
+    >
+      <AuthForm mode="login" redirectTo={redirectTo} />
+    </AuthCard>
   );
 }

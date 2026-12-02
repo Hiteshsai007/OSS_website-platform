@@ -1,11 +1,15 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Field, Input } from "@/components/ui/form-controls";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export function VerificationResendForm({ redirectTo = "/dashboard" }: { redirectTo?: string }) {
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
+  const [variant, setVariant] = useState<"success" | "error">("success");
   const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -26,8 +30,10 @@ export function VerificationResendForm({ redirectTo = "/dashboard" }: { redirect
         },
       });
       if (error) throw error;
+      setVariant("success");
       setMessage("If the account needs verification, a confirmation email has been sent.");
     } catch (caught) {
+      setVariant("error");
       setMessage(caught instanceof Error ? caught.message : "Could not send a verification email.");
     } finally {
       setBusy(false);
@@ -35,27 +41,21 @@ export function VerificationResendForm({ redirectTo = "/dashboard" }: { redirect
   }
 
   return (
-    <form className="mt-8 space-y-4" onSubmit={submit}>
-      <div>
-        <label className="mb-2 block text-sm font-medium" htmlFor="verification-email">Email</label>
-        <input
+    <form className="mt-6 space-y-4" onSubmit={submit}>
+      <Field htmlFor="verification-email" label="Email" required>
+        <Input
           autoComplete="email"
-          className="h-11 w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-3"
           id="verification-email"
           required
           type="email"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
         />
-      </div>
-      <button
-        className="h-11 rounded-md bg-[var(--accent)] px-5 font-semibold text-white disabled:opacity-60"
-        disabled={busy}
-        type="submit"
-      >
+      </Field>
+      {message ? <Alert variant={variant}>{message}</Alert> : null}
+      <Button className="w-full" loading={busy} type="submit" variant="primary">
         {busy ? "Sending..." : "Resend verification email"}
-      </button>
-      {message && <p className="text-sm text-[var(--muted)]" role="status">{message}</p>}
+      </Button>
     </form>
   );
 }

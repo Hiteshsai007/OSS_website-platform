@@ -3,6 +3,11 @@
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
+import { Alert } from "@/components/ui/alert";
+import { StatusBadge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Field, Input } from "@/components/ui/form-controls";
 import { getSafeReturnPath } from "@/lib/auth/redirect";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -126,32 +131,49 @@ export function MfaSetup() {
   }
 
   return (
-    <section className="mt-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-6">
-      {factorState === "loading" && <p role="status">Checking authenticator setup...</p>}
+    <Card className="mt-8 space-y-5 sm:p-8">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-4">
+        <p className="font-mono text-xs uppercase tracking-widest text-muted">Two-factor authentication</p>
+        <StatusBadge tone={factorState === "error" ? "danger" : factorState === "challenge" ? "accent" : "neutral"}>
+          {factorState === "loading"
+            ? "Checking status"
+            : factorState === "enroll"
+              ? "Setup required"
+              : factorState === "challenge"
+                ? qrCode
+                  ? "Step 2: Verify code"
+                  : "Verification required"
+                : "Unavailable"}
+        </StatusBadge>
+      </div>
+
+      {factorState === "loading" && (
+        <p className="text-sm text-muted" role="status">
+          Checking authenticator setup...
+        </p>
+      )}
 
       {factorState === "enroll" && (
         <div>
-          <p className="text-sm text-[var(--muted)]">
+          <p className="text-sm leading-6 text-muted">
             Add an authenticator app to protect administrative access.
           </p>
-          <button
-            className="mt-5 h-11 rounded-md bg-[var(--accent)] px-5 font-semibold text-white disabled:opacity-60"
-            disabled={busy}
-            onClick={enroll}
-            type="button"
-          >
+          <Button className="mt-5" loading={busy} onClick={enroll} type="button" variant="primary">
             {busy ? "Preparing..." : "Set up authenticator"}
-          </button>
+          </Button>
         </div>
       )}
 
       {factorState === "challenge" && (
-        <form className="space-y-4" onSubmit={verify}>
+        <form className="space-y-5" onSubmit={verify}>
           {qrCode && (
-            <div className="space-y-3">
+            <div className="space-y-3 rounded-xl border border-border bg-background p-4">
+              <p className="font-mono text-xs uppercase tracking-widest text-accent-fg">
+                Step 1 · Scan QR code
+              </p>
               <Image
                 alt="Authenticator enrollment QR code"
-                className="rounded bg-white p-2"
+                className="rounded-md bg-white p-2"
                 height={220}
                 src={
                   qrCode.startsWith("data:")
@@ -161,17 +183,18 @@ export function MfaSetup() {
                 unoptimized
                 width={220}
               />
-              <p className="text-sm text-[var(--muted)]">
+              <p className="text-sm text-muted">
                 Scan the code or enter this setup key manually:
               </p>
-              <code className="block break-all rounded bg-[var(--background)] p-3 text-sm">{secret}</code>
+              <code className="block break-all rounded-md border border-border bg-surface p-3 font-mono text-sm text-foreground">
+                {secret}
+              </code>
             </div>
           )}
-          <div>
-            <label className="mb-2 block text-sm font-medium" htmlFor="mfa-code">Authenticator code</label>
-            <input
+          <Field htmlFor="mfa-code" label="Authenticator code" required>
+            <Input
               autoComplete="one-time-code"
-              className="h-11 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 tracking-[0.3em]"
+              className="font-mono text-base tracking-[0.3em]"
               id="mfa-code"
               inputMode="numeric"
               maxLength={6}
@@ -180,18 +203,14 @@ export function MfaSetup() {
               value={code}
               onChange={(event) => setCode(event.target.value)}
             />
-          </div>
-          <button
-            className="h-11 rounded-md bg-[var(--accent)] px-5 font-semibold text-white disabled:opacity-60"
-            disabled={busy}
-            type="submit"
-          >
+          </Field>
+          <Button loading={busy} type="submit" variant="primary">
             {busy ? "Verifying..." : qrCode ? "Verify and enable MFA" : "Verify and continue"}
-          </button>
+          </Button>
         </form>
       )}
 
-      {message && <p className="mt-4 text-sm text-red-400" role="alert">{message}</p>}
-    </section>
+      {message ? <Alert variant="error">{message}</Alert> : null}
+    </Card>
   );
 }

@@ -1,7 +1,16 @@
+import type { Metadata } from "next";
 import { createHash } from "node:crypto";
 import Link from "next/link";
+import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
+import { buttonClasses } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+
+export const metadata: Metadata = {
+  title: "Accept membership invitation",
+  robots: { index: false, follow: false },
+};
 
 type AcceptInvitationPageProps = {
   searchParams: Promise<{ token?: string | string[] }>;
@@ -25,15 +34,15 @@ export default async function AcceptMembershipInvitationPage({ searchParams }: A
   if (!safeToken) {
     content = (
       <>
-        <h1 className="text-3xl font-semibold">Invitation link is invalid</h1>
-        <p className="mt-3 text-[var(--muted)]">Ask the club administrator to send you a new invitation.</p>
+        <h1 className="text-3xl font-semibold tracking-tight">Invitation link is invalid</h1>
+        <p className="mt-3 text-muted">Ask the club administrator to send you a new invitation.</p>
       </>
     );
   } else if (!supabase) {
     content = (
       <>
-        <h1 className="text-3xl font-semibold">Membership invitations are unavailable</h1>
-        <p className="mt-3 text-[var(--muted)]">Authentication is not configured. Contact a platform administrator.</p>
+        <h1 className="text-3xl font-semibold tracking-tight">Membership invitations are unavailable</h1>
+        <p className="mt-3 text-muted">Authentication is not configured. Contact a platform administrator.</p>
       </>
     );
   } else {
@@ -46,13 +55,13 @@ export default async function AcceptMembershipInvitationPage({ searchParams }: A
       const returnTo = encodeURIComponent(returnPath);
       content = (
         <>
-          <h1 className="text-3xl font-semibold">You&apos;re invited to join OSS Club</h1>
-          <p className="mt-3 text-[var(--muted)]">Sign in or create an account using the email address that received this invitation.</p>
+          <h1 className="text-3xl font-semibold tracking-tight">You&apos;re invited to join OSS Club</h1>
+          <p className="mt-3 text-muted">Sign in or create an account using the email address that received this invitation.</p>
           <div className="mt-6 flex flex-wrap gap-3">
-            <Link className="rounded-md bg-[var(--accent)] px-5 py-3 font-semibold text-white" href={`/login?returnTo=${returnTo}`}>
+            <Link className={buttonClasses({ variant: "primary", size: "md" })} href={`/login?returnTo=${returnTo}`}>
               Sign in
             </Link>
-            <Link className="rounded-md border border-[var(--border)] px-5 py-3 font-semibold" href={`/register?returnTo=${returnTo}`}>
+            <Link className={buttonClasses({ variant: "outline", size: "md" })} href={`/register?returnTo=${returnTo}`}>
               Create account
             </Link>
           </div>
@@ -62,9 +71,9 @@ export default async function AcceptMembershipInvitationPage({ searchParams }: A
       const returnTo = encodeURIComponent(returnPath);
       content = (
         <>
-          <h1 className="text-3xl font-semibold">Verify your email first</h1>
-          <p className="mt-3 text-[var(--muted)]">Confirm your account email, then you can accept this invitation.</p>
-          <Link className="mt-6 inline-block rounded-md bg-[var(--accent)] px-5 py-3 font-semibold text-white" href={`/verify-email?returnTo=${returnTo}`}>
+          <h1 className="text-3xl font-semibold tracking-tight">Verify your email first</h1>
+          <p className="mt-3 text-muted">Confirm your account email, then you can accept this invitation.</p>
+          <Link className={buttonClasses({ variant: "primary", size: "md", className: "mt-6" })} href={`/verify-email?returnTo=${returnTo}`}>
             Continue to email verification
           </Link>
         </>
@@ -79,12 +88,12 @@ export default async function AcceptMembershipInvitationPage({ searchParams }: A
         if (error.code === "42501" || error.code === "22023") {
           content = (
             <>
-              <h1 className="text-3xl font-semibold">Could not accept this invitation</h1>
-              <p className="mt-3 text-[var(--muted)]">{error.message}</p>
-              <p className="mt-3 text-[var(--muted)]">If this invitation has expired, ask an administrator to send a new one.</p>
+              <h1 className="text-3xl font-semibold tracking-tight">Could not accept this invitation</h1>
+              <p className="mt-3 text-muted">{error.message}</p>
+              <p className="mt-3 text-muted">If this invitation has expired, ask an administrator to send a new one.</p>
               {error.code === "42501" && (
                 <Link
-                  className="mt-5 inline-block font-semibold text-[#56d364] hover:underline"
+                  className="mt-5 inline-flex min-h-10 items-center font-semibold text-accent-fg hover:underline"
                   href={`/login?returnTo=${encodeURIComponent(returnPath)}`}
                 >
                   Sign in with a different account
@@ -100,9 +109,9 @@ export default async function AcceptMembershipInvitationPage({ searchParams }: A
       } else {
         content = (
           <>
-            <h1 className="text-3xl font-semibold">Invitation accepted</h1>
-            <p className="mt-3 text-[var(--muted)]">Your membership request is awaiting administrator review.</p>
-            <Link className="mt-6 inline-block rounded-md bg-[var(--accent)] px-5 py-3 font-semibold text-white" href="/dashboard/membership">
+            <h1 className="text-3xl font-semibold tracking-tight">Invitation accepted</h1>
+            <p className="mt-3 text-muted">Your membership request is awaiting administrator review.</p>
+            <Link className={buttonClasses({ variant: "primary", size: "md", className: "mt-6" })} href="/dashboard/membership">
               View membership status
             </Link>
           </>
@@ -112,9 +121,12 @@ export default async function AcceptMembershipInvitationPage({ searchParams }: A
   }
 
   return (
-    <div className="min-h-screen">
+    <div className="flex min-h-screen flex-col">
       <SiteHeader />
-      <main className="mx-auto max-w-xl px-5 py-16">{content}</main>
+      <main className="mx-auto flex w-full max-w-xl flex-1 items-center px-5 py-16 sm:px-8" id="main" tabIndex={-1}>
+        <Card className="w-full sm:p-8">{content}</Card>
+      </main>
+      <SiteFooter />
     </div>
   );
 }

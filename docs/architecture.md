@@ -27,7 +27,7 @@ flowchart LR
 
 ## 4.1 Frontend
 
-Next.js (App Router) · TypeScript strict · Tailwind (tokens via CSS vars) · shadcn/ui as base, **restyled** to our tokens · `next/font` · `motion` for animation (reduced-motion aware) · TanStack Query only on interactive client islands (portal filters); everything else is RSC.
+Next.js (App Router) · TypeScript strict · Tailwind (tokens via CSS vars) · shared UI primitives styled with CSS custom properties · `next/font` · zero-dependency reduced-motion-aware CSS/canvas motion adapters in `components/motion/*` (avoiding external runtime/licensing overhead from `gsap` or non-MIT components) · interactive client islands where needed; everything else is RSC.
 
 ### Rendering strategy
 

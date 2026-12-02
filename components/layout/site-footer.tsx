@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
+import { BrandLockup } from "@/components/brand/brand-lockup";
 
 const footerGroups = [
   {
@@ -7,6 +9,7 @@ const footerGroups = [
       ["About the club", "/about"],
       ["Projects", "/projects"],
       ["Events", "/events"],
+      ["Announcements", "/announcements"],
     ],
   },
   {
@@ -15,6 +18,7 @@ const footerGroups = [
       ["Contribute", "/contribute"],
       ["Join the club", "/join"],
       ["Core team", "/team"],
+      ["Recruitment", "/recruitment"],
     ],
   },
   {
@@ -31,27 +35,35 @@ const footerGroups = [
 
 export function SiteFooter() {
   return (
-    <footer className="mt-auto border-t border-[var(--border)] bg-[var(--surface)]">
-      <div className="mx-auto grid max-w-6xl gap-10 px-5 py-10 sm:px-8 md:grid-cols-[1.4fr_repeat(3,1fr)]">
+    <footer className="mt-auto border-t border-border bg-surface">
+      <div className="mx-auto grid max-w-6xl gap-10 px-5 py-12 sm:px-8 md:grid-cols-[1.5fr_repeat(3,1fr)]">
         <div>
-          <Link className="inline-flex items-center gap-3 font-semibold" href="/" aria-label="OSS Club home">
-            <span className="grid size-9 place-items-center rounded-md border border-[var(--border)] font-mono text-xs text-[#56d364]">
-              OSS
-            </span>
-            <span>OSS Club</span>
-          </Link>
-          <p className="mt-4 max-w-xs text-sm leading-6 text-[var(--muted)]">
-            An open-source community at Sai Vidya Institute of Technology, Bengaluru.
+          <BrandLockup showSublabel size="sm" />
+          <p className="mt-4 max-w-xs text-sm leading-6 text-muted">
+            The official Open Source Software Club of Sai Vidya Institute of Technology, Bengaluru.
           </p>
+          <div className="mt-5 flex flex-wrap gap-4 text-sm">
+            <Link className="inline-flex min-h-10 items-center font-medium text-accent-fg hover:underline" href="/login">
+              Sign in
+            </Link>
+            <Link className="inline-flex min-h-10 items-center font-medium text-muted hover:text-foreground" href="/register">
+              Create account
+            </Link>
+          </div>
         </div>
 
         {footerGroups.map((group) => (
           <nav aria-label={group.title} key={group.title}>
-            <h2 className="text-sm font-semibold">{group.title}</h2>
-            <ul className="mt-4 space-y-3">
+            <h2 className="font-mono text-xs font-medium uppercase tracking-widest text-muted">
+              {group.title}
+            </h2>
+            <ul className="mt-4 space-y-1.5">
               {group.links.map(([label, href]) => (
                 <li key={href}>
-                  <Link className="text-sm text-[var(--muted)] transition-colors hover:text-[var(--foreground)]" href={href}>
+                  <Link
+                    className="inline-flex min-h-10 items-center text-sm text-muted transition-colors duration-150 hover:text-foreground hover:underline sm:min-h-8"
+                    href={href}
+                  >
                     {label}
                   </Link>
                 </li>
@@ -60,16 +72,17 @@ export function SiteFooter() {
           </nav>
         ))}
       </div>
-      <div className="border-t border-[var(--border)]">
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-4 text-xs text-[var(--muted)] sm:flex-row sm:items-center sm:justify-between sm:px-8">
-          <p>Building and learning in the open.</p>
+      <div className="border-t border-border">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-5 text-xs text-muted sm:flex-row sm:items-center sm:justify-between sm:px-8">
+          <p>Building and learning in the open · OSS Club SVIT</p>
           <a
-            className="w-fit hover:text-[var(--foreground)]"
+            className="inline-flex min-h-10 w-fit items-center gap-1.5 transition-colors hover:text-foreground hover:underline sm:min-h-0"
             href="https://github.com/Open-Source-Software-Club/OSS_website"
             rel="noopener noreferrer"
             target="_blank"
           >
             View the website source on GitHub
+            <ArrowUpRight aria-hidden="true" className="size-3.5" />
           </a>
         </div>
       </div>

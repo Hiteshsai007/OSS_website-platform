@@ -7,6 +7,10 @@ import {
   registerForEventAction,
   type EventRegistrationActionState,
 } from "@/app/events/actions";
+import { Alert } from "@/components/ui/alert";
+import { StatusBadge } from "@/components/ui/badge";
+import { Button, buttonClasses } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import type { registrationStatuses } from "@/lib/event-schema";
 
 type RegistrationStatus = (typeof registrationStatuses)[number];
@@ -20,6 +24,17 @@ const statusLabels: Record<RegistrationStatus, string> = {
   cancelled: "Cancelled",
   attended: "Attended",
   absent: "Marked absent",
+};
+
+const statusTone: Record<RegistrationStatus, "neutral" | "accent" | "success" | "warning" | "danger"> = {
+  registered: "success",
+  pending_approval: "warning",
+  waitlisted: "warning",
+  approved: "success",
+  rejected: "danger",
+  cancelled: "neutral",
+  attended: "accent",
+  absent: "muted" as "neutral",
 };
 
 const initialState: EventRegistrationActionState = {};
@@ -51,53 +66,56 @@ export function EventRegistrationForm({
   const canCancel = activeStatus && eventHasNotStarted;
 
   return (
-    <section aria-labelledby="event-registration-heading" className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
-      <h2 className="text-lg font-semibold" id="event-registration-heading">Registration</h2>
-      {registrationStatus && (
-        <p className="mt-3 text-sm text-[var(--muted)]">
-          Your status: <span className="font-semibold text-[var(--foreground)]">{statusLabels[registrationStatus]}</span>
-        </p>
-      )}
+    <Card className="lg:sticky lg:top-24 lg:self-start">
+      <section aria-labelledby="event-registration-heading">
+        <h2 className="text-lg font-semibold" id="event-registration-heading">Registration</h2>
+        {registrationStatus && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted">
+            <span>Your status:</span>
+            <StatusBadge tone={statusTone[registrationStatus]}>{statusLabels[registrationStatus]}</StatusBadge>
+          </div>
+        )}
 
-      {!authenticated ? (
-        <div className="mt-4 flex flex-wrap gap-3">
-          <Link className="rounded-md bg-[#1f6f3a] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#238636]" href={`/login?returnTo=${returnTo}`}>
-            Sign in to register
+        {!authenticated ? (
+          <div className="mt-5 flex flex-col gap-3">
+            <Link className={buttonClasses({ variant: "primary", size: "md", className: "w-full" })} href={`/login?returnTo=${returnTo}`}>
+              Sign in to register
+            </Link>
+            <Link className={buttonClasses({ variant: "outline", size: "md", className: "w-full" })} href={`/register?returnTo=${returnTo}`}>
+              Create an account
+            </Link>
+          </div>
+        ) : !emailVerified ? (
+          <Link className={buttonClasses({ variant: "primary", size: "md", className: "mt-5 w-full" })} href={`/verify-email?returnTo=${returnTo}`}>
+            Verify your email to register
           </Link>
-          <Link className="rounded-md border border-[var(--border)] px-4 py-2.5 text-sm font-semibold hover:bg-[var(--background)]" href={`/register?returnTo=${returnTo}`}>
-            Create an account
-          </Link>
-        </div>
-      ) : !emailVerified ? (
-        <Link className="mt-4 inline-flex rounded-md bg-[#1f6f3a] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#238636]" href={`/verify-email?returnTo=${returnTo}`}>
-          Verify your email to register
-        </Link>
-      ) : activeStatus ? (
-        <>
-          {canCancel && (
-            <form action={submitCancellation} className="mt-4">
-              <input name="event_id" type="hidden" value={eventId} />
-              <button className="rounded-md border border-[var(--border)] px-4 py-2.5 text-sm font-semibold hover:border-red-400 disabled:opacity-60" disabled={cancelling} type="submit">
-                {cancelling ? "Cancelling..." : "Cancel registration"}
-              </button>
-            </form>
-          )}
-        </>
-      ) : registrationStatus === "attended" || registrationStatus === "absent" ? null : registrationOpen ? (
-        <form action={submitRegistration} className="mt-4">
-          <input name="event_id" type="hidden" value={eventId} />
-          <button className="rounded-md bg-[#1f6f3a] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#238636] disabled:cursor-not-allowed disabled:opacity-60" disabled={registering} type="submit">
-            {registering ? "Registering..." : registrationStatus === "cancelled" || registrationStatus === "rejected" ? "Register again" : "Register for event"}
-          </button>
-        </form>
-      ) : (
-        <p className="mt-3 text-sm text-[var(--muted)]">Registration is not currently open.</p>
-      )}
+        ) : activeStatus ? (
+          <>
+            {canCancel && (
+              <form action={submitCancellation} className="mt-5">
+                <input name="event_id" type="hidden" value={eventId} />
+                <Button className="w-full" loading={cancelling} type="submit" variant="destructive">
+                  {cancelling ? "Cancelling..." : "Cancel registration"}
+                </Button>
+              </form>
+            )}
+          </>
+        ) : registrationStatus === "attended" || registrationStatus === "absent" ? null : registrationOpen ? (
+          <form action={submitRegistration} className="mt-5">
+            <input name="event_id" type="hidden" value={eventId} />
+            <Button className="w-full" loading={registering} type="submit" variant="primary">
+              {registering ? "Registering..." : registrationStatus === "cancelled" || registrationStatus === "rejected" ? "Register again" : "Register for event"}
+            </Button>
+          </form>
+        ) : (
+          <p className="mt-3 text-sm text-muted">Registration is not currently open.</p>
+        )}
 
-      {registerState.error && <p className="mt-3 text-sm text-red-400" role="alert">{registerState.error}</p>}
-      {registerState.success && <p className="mt-3 text-sm text-[#56d364]" role="status">{registerState.success}</p>}
-      {cancelState.error && <p className="mt-3 text-sm text-red-400" role="alert">{cancelState.error}</p>}
-      {cancelState.success && <p className="mt-3 text-sm text-[#56d364]" role="status">{cancelState.success}</p>}
-    </section>
+        {registerState.error ? <Alert className="mt-4" variant="error">{registerState.error}</Alert> : null}
+        {registerState.success ? <Alert className="mt-4" variant="success">{registerState.success}</Alert> : null}
+        {cancelState.error ? <Alert className="mt-4" variant="error">{cancelState.error}</Alert> : null}
+        {cancelState.success ? <Alert className="mt-4" variant="success">{cancelState.success}</Alert> : null}
+      </section>
+    </Card>
   );
 }

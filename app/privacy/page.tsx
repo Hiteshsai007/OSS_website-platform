@@ -1,0 +1,69 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Mail, ShieldCheck } from "lucide-react";
+import { PageShell } from "@/components/layout/page-shell";
+import { buttonClasses } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+
+export const metadata: Metadata = {
+  title: "Privacy & DPDP Notice",
+  description:
+    "How Open Source Software Club SVIT collects, verifies, and protects contributor account information.",
+};
+
+export default function PrivacyPage() {
+  return (
+    <PageShell
+      description="How Open Source Software Club at Sai Vidya Institute of Technology handles account records, automated security emails, and contributor privacy under India’s Digital Personal Data Protection (DPDP) framework."
+      eyebrow="Governance & Privacy"
+      title="Privacy & DPDP Notice"
+    >
+      <div className="mt-8 grid gap-6 lg:grid-cols-2">
+        <Card className="sm:p-8">
+          <div className="grid size-11 place-items-center rounded-md border border-accent-fg/30 bg-accent/10 text-accent-fg">
+            <ShieldCheck aria-hidden="true" className="size-5" />
+          </div>
+          <h2 className="mt-5 text-xl font-semibold">Information we process</h2>
+          <ul className="mt-4 space-y-3 text-sm leading-6 text-muted">
+            <li>
+              <strong className="text-foreground">Account registration details:</strong> your full name, email address, institutional role (Student or Faculty/Staff), and optional USN or department.
+            </li>
+            <li>
+              <strong className="text-foreground">Authentication &amp; security records:</strong> verification status, password update confirmations, and linked GitHub profile identity when explicitly connected by you.
+            </li>
+            <li>
+              <strong className="text-foreground">Public profile visibility:</strong> official Core Team leadership directory cards display named officeholders and public social links, while member-account directory listings and contributor profiles follow your account&apos;s opt-in visibility settings.
+            </li>
+          </ul>
+        </Card>
+
+        <Card className="bg-background sm:p-8">
+          <div className="grid size-11 place-items-center rounded-md border border-border bg-surface text-accent-fg">
+            <Mail aria-hidden="true" className="size-5" />
+          </div>
+          <h2 className="mt-5 text-xl font-semibold">Your rights &amp; automated emails</h2>
+          <p className="mt-4 text-sm leading-6 text-muted">
+            Registration emails are used strictly for account verification, onboarding welcome messages, and security updates such as password resets. When email delivery is enabled, our email provider (Resend) receives recipient email addresses to deliver these transactional notices. We do not sell member contact details or share them for marketing.
+          </p>
+          <p className="mt-3 text-sm leading-6 text-muted">
+            Once signed in, you can inspect or update your privacy preferences directly in your account settings or contact the club to request correction or deletion of your account data.
+          </p>
+          <div className="mt-6 grid grid-cols-1 gap-3 border-t border-border pt-6 sm:grid-cols-2">
+            <Link
+              className={buttonClasses({ variant: "primary", size: "sm", className: "w-full justify-center" })}
+              href="/contact"
+            >
+              Contact club maintainers
+            </Link>
+            <Link
+              className={buttonClasses({ variant: "outline", size: "sm", className: "w-full justify-center" })}
+              href="/register"
+            >
+              Return to registration
+            </Link>
+          </div>
+        </Card>
+      </div>
+    </PageShell>
+  );
+}

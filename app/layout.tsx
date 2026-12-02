@@ -1,33 +1,75 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Bricolage_Grotesque, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import type { ReactNode } from "react";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const plusJakartaSans = Plus_Jakarta_Sans({
+  variable: "--font-sans-family",
   subsets: ["latin"],
+  weight: ["400", "500", "600"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const bricolageGrotesque = Bricolage_Grotesque({
+  variable: "--font-display-family",
   subsets: ["latin"],
+  weight: ["600", "700"],
 });
+
+const jetbrainsMono = JetBrains_Mono({
+  variable: "--font-mono-family",
+  subsets: ["latin"],
+  weight: ["400", "500"],
+  preload: false,
+});
+
+function getMetadataBase(): URL | undefined {
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  if (!siteUrl) return undefined;
+  try {
+    return new URL(siteUrl);
+  } catch {
+    return undefined;
+  }
+}
 
 export const metadata: Metadata = {
+  metadataBase: getMetadataBase(),
   title: {
     default: "OSS Club | Sai Vidya Institute of Technology",
     template: "%s | OSS Club",
   },
   description: "The official open-source community of Sai Vidya Institute of Technology.",
+  icons: {
+    icon: "/assets/brand/icon.png",
+    apple: "/assets/brand/icon.png",
+  },
+  openGraph: {
+    type: "website",
+    siteName: "OSS Club | Sai Vidya Institute of Technology",
+    title: "OSS Club | Sai Vidya Institute of Technology",
+    description: "The official open-source community of Sai Vidya Institute of Technology.",
+    images: [{ url: "/assets/brand/logo.png", width: 512, height: 512, alt: "OSS Club emblem" }],
+  },
 };
+
+const themeInitScript = `(function(){try{var t=localStorage.getItem("oss-club-theme");if(t==="light"){document.documentElement.classList.add("light");document.documentElement.style.colorScheme="light";}else{document.documentElement.style.colorScheme="dark";}}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
+      className={`${plusJakartaSans.variable} ${bricolageGrotesque.variable} ${jetbrainsMono.variable} h-full antialiased`}
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      suppressHydrationWarning
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
+      <body className="flex min-h-full flex-col">
+        <a className="skip-link" href="#main">
+          Skip to main content
+        </a>
+        {children}
+      </body>
     </html>
   );
 }

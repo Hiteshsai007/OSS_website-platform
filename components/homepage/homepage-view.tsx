@@ -17,9 +17,19 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { HeroEmblem } from "@/components/brand/brand-lockup";
+import { CoreTeamSection } from "@/components/team/core-team-section";
 import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
+import { HeroGridIsland } from "@/components/motion/hero-grid-island";
+import { Reveal } from "@/components/motion/reveal";
+import { SpotlightCard } from "@/components/motion/spotlight-card";
+import { Badge, StatusBadge } from "@/components/ui/badge";
+import { buttonClasses } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { SectionHeader } from "@/components/ui/section-header";
 import { formatEventDate } from "@/lib/event-schema";
 import type { listPublishedEvents } from "@/lib/events";
 import type { listPublicGithubActivity } from "@/lib/github-activity";
@@ -80,23 +90,35 @@ function PublicInfoSection({
   linkLabel: string;
 }) {
   return (
-    <section className="mx-auto max-w-6xl px-5 py-10 sm:px-8 sm:py-12">
-      <div className="flex flex-col gap-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
-        <div className="max-w-3xl">
-          <div className="flex items-center gap-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-[#56d364]/30 bg-[#56d364]/10 text-[#56d364]">
-              <Icon aria-hidden="true" className="size-5" />
-            </span>
-            <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">{label}</p>
+    <Reveal>
+      <section className="mx-auto max-w-6xl px-5 py-10 sm:px-8 sm:py-12">
+        <Card className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
+          <div className="max-w-3xl">
+            <div className="flex items-center gap-3">
+              <span className="grid size-10 shrink-0 place-items-center rounded-md border border-accent-fg/30 bg-accent/10 text-accent-fg">
+                <Icon aria-hidden="true" className="size-5" />
+              </span>
+              <p className="font-mono text-xs font-medium uppercase tracking-[0.18em] text-accent-fg">
+                {label}
+              </p>
+            </div>
+            <h2 className="mt-4 text-xl font-semibold tracking-tight sm:text-2xl">{heading}</h2>
+            <p className="mt-2 max-w-[65ch] text-sm leading-6 text-muted">{description}</p>
           </div>
-          <h2 className="mt-4 text-xl font-semibold tracking-tight sm:text-2xl">{heading}</h2>
-          <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{description}</p>
-        </div>
-        <Link className="inline-flex shrink-0 items-center gap-2 text-sm font-semibold text-[#56d364] hover:underline" href={href}>
-          {linkLabel} <ArrowRight aria-hidden="true" className="size-4" />
-        </Link>
-      </div>
-    </section>
+          <Link
+            className={buttonClasses({
+              variant: "outline",
+              size: "md",
+              className: "w-full shrink-0 justify-between self-start sm:w-[14.5rem] sm:self-center",
+            })}
+            href={href}
+          >
+            <span>{linkLabel}</span>
+            <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-accent-fg" />
+          </Link>
+        </Card>
+      </section>
+    </Reveal>
   );
 }
 
@@ -110,145 +132,229 @@ export function HomepageView({
 }: HomepageViewProps) {
   const sections: Record<(typeof homepageSectionKeys)[number], ReactNode> = {
     featured_projects: (
-      <section aria-labelledby="featured-projects-heading" className="mx-auto max-w-6xl px-5 py-14 sm:px-8 sm:py-16">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">Built in the open</p>
-            <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl" id="featured-projects-heading">{content.projects_heading}</h2>
-          </div>
-          <Link className="inline-flex items-center gap-2 text-sm font-semibold text-[#56d364] hover:underline" href={content.projects_link_href}>
-            {content.projects_link_label} <ArrowRight aria-hidden="true" className="size-4" />
-          </Link>
-        </div>
-        {featuredProjects.length > 0 ? (
-          <div className="mt-6 grid gap-4 md:grid-cols-3">
-            {featuredProjects.map((project) => (
-              <article className="flex h-full flex-col rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-colors hover:border-[#56d364]/50" key={project.id}>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="rounded-full border border-[var(--border)] px-2.5 py-1 font-mono text-xs text-[var(--muted)]">{projectCategoryLabel(project.category)}</span>
-                  <Star aria-label="Featured project" className="size-4 text-[#56d364]" />
-                </div>
-                <h3 className="mt-4 text-lg font-semibold">
-                  <Link className="hover:text-[#56d364]" href={`/projects/${project.slug}`}>{project.title}</Link>
-                </h3>
-                <p className="mt-2 flex-1 text-sm leading-6 text-[var(--muted)]">{project.summary}</p>
-                <p className="mt-4 text-xs text-[var(--muted)]">{projectStatusLabel(project.status)}</p>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <p className="mt-5 rounded-xl border border-dashed border-[var(--border)] px-5 py-6 text-sm text-[var(--muted)]">
-            Featured projects will appear here after they are approved and published.
-          </p>
-        )}
-      </section>
+      <Reveal>
+        <section aria-labelledby="featured-projects-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+          <SectionHeader
+            actionHref={content.projects_link_href}
+            actionLabel={content.projects_link_label}
+            eyebrow="Built in the open"
+            id="featured-projects-heading"
+            title={content.projects_heading}
+          />
+          {featuredProjects.length > 0 ? (
+            <div className="mt-8 grid gap-4 md:grid-cols-3">
+              {featuredProjects.map((project, index) => (
+                <SpotlightCard featured={index === 0} key={project.id}>
+                  <article className="flex h-full flex-col p-5 sm:p-6">
+                    <div className="flex items-center justify-between gap-3">
+                      <Badge>{projectCategoryLabel(project.category)}</Badge>
+                      <span className="inline-flex items-center gap-1 font-mono text-xs font-medium text-accent-fg">
+                        <Star aria-label="Featured project" className="size-3.5" />
+                        Featured
+                      </span>
+                    </div>
+                    <h3 className="mt-4 text-lg font-semibold tracking-tight">
+                      <Link className="transition-colors hover:text-accent-fg" href={`/projects/${project.slug}`}>
+                        {project.title}
+                      </Link>
+                    </h3>
+                    <p className="mt-2 flex-1 text-sm leading-6 text-muted">{project.summary}</p>
+                    <div className="mt-5 flex items-center justify-between gap-3 border-t border-border pt-4">
+                      <StatusBadge tone={project.status === "active" ? "success" : "neutral"}>
+                        {projectStatusLabel(project.status)}
+                      </StatusBadge>
+                      <Link
+                        className={buttonClasses({
+                          variant: "outline",
+                          size: "sm",
+                          className: "min-w-[6.75rem] justify-between",
+                        })}
+                        href={`/projects/${project.slug}`}
+                      >
+                        <span>Details</span>
+                        <ArrowRight aria-hidden="true" className="size-3.5 text-accent-fg" />
+                      </Link>
+                    </div>
+                  </article>
+                </SpotlightCard>
+              ))}
+            </div>
+          ) : (
+            <EmptyState
+              actionHref="/projects"
+              actionLabel="Browse project directory"
+              className="mt-8"
+              description="Featured projects will appear here after they are approved and published."
+              icon={Code2}
+              title="No featured projects published yet"
+            />
+          )}
+        </section>
+      </Reveal>
     ),
     github_activity: (
-      <section className="border-y border-[var(--border)] bg-[var(--surface)]">
-        <div className="mx-auto grid max-w-6xl gap-10 px-5 py-14 sm:px-8 md:grid-cols-[1fr_1.2fr] md:py-16">
-          <div>
-            <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">From GitHub</p>
-            <h2 className="mt-3 text-2xl font-semibold tracking-tight" id="github-activity-heading">{content.activity_heading}</h2>
-            <p className="mt-3 text-sm leading-6 text-[var(--muted)]">{content.activity_description}</p>
-            <Link className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#56d364] hover:underline" href={content.activity_link_href}>
-              {content.activity_link_label} <ArrowRight aria-hidden="true" className="size-4" />
-            </Link>
+      <Reveal>
+        <section className="border-y border-border bg-surface">
+          <div className="mx-auto grid max-w-6xl gap-10 px-5 py-16 sm:px-8 md:grid-cols-[1fr_1.2fr] md:py-20">
+            <div>
+              <SectionHeader
+                actionHref={content.activity_link_href}
+                actionLabel={content.activity_link_label}
+                description={content.activity_description}
+                eyebrow="From GitHub"
+                id="github-activity-heading"
+                title={content.activity_heading}
+              />
+            </div>
+            {githubActivity.length > 0 ? (
+              <ul
+                aria-labelledby="github-activity-heading"
+                className="divide-y divide-border rounded-xl border border-border bg-background"
+              >
+                {githubActivity.map((item) => (
+                  <li
+                    className="flex items-start gap-3 p-4 transition-colors hover:bg-surface-elevated"
+                    key={item.github_item_id}
+                  >
+                    <GitPullRequest aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-accent-fg" />
+                    <div className="min-w-0 flex-1">
+                      <a
+                        className="font-medium text-foreground transition-colors hover:text-accent-fg hover:underline"
+                        href={item.html_url}
+                        rel="noopener noreferrer"
+                        target="_blank"
+                      >
+                        {item.title}
+                      </a>
+                      <p className="mt-1 font-mono text-xs text-muted">
+                        {item.item_type === "pull_request"
+                          ? item.is_merged
+                            ? "Merged pull request"
+                            : `${item.state} pull request`
+                          : `${item.state} issue`}
+                        {item.author_login ? ` · @${item.author_login}` : ""}
+                        {" · "}
+                        <time dateTime={item.updated_at}>
+                          {new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(new Date(item.updated_at))}
+                        </time>
+                      </p>
+                    </div>
+                    <ArrowUpRight aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted" />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <EmptyState
+                className="bg-background"
+                description="Recent GitHub activity will appear when public project repositories are connected and synchronized."
+                icon={GitPullRequest}
+                title="No GitHub activity synced yet"
+              />
+            )}
           </div>
-          {githubActivity.length > 0 ? (
-            <ul aria-labelledby="github-activity-heading" className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
-              {githubActivity.map((item) => (
-                <li className="flex items-start gap-3 p-4" key={item.github_item_id}>
-                  <GitPullRequest aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[#56d364]" />
-                  <div className="min-w-0 flex-1">
-                    <a className="font-medium hover:text-[#56d364] hover:underline" href={item.html_url} rel="noopener noreferrer" target="_blank">
-                      {item.title}
-                    </a>
-                    <p className="mt-1 text-xs text-[var(--muted)]">
-                      {item.item_type === "pull_request"
-                        ? item.is_merged ? "Merged pull request" : `${item.state} pull request`
-                        : `${item.state} issue`}
-                      {item.author_login ? ` · @${item.author_login}` : ""}
-                      {" · "}
-                      <time dateTime={item.updated_at}>
-                        {new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(new Date(item.updated_at))}
-                      </time>
-                    </p>
-                  </div>
-                  <ArrowUpRight aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--muted)]" />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="rounded-xl border border-dashed border-[var(--border)] px-5 py-6 text-sm text-[var(--muted)]">
-              Recent GitHub activity will appear when public project repositories are connected and synchronized.
-            </p>
-          )}
-        </div>
-      </section>
+        </section>
+      </Reveal>
     ),
     upcoming_events: (
-      <section aria-labelledby="upcoming-events-heading" className="mx-auto max-w-6xl px-5 py-14 sm:px-8 sm:py-16">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">Meet and learn</p>
-            <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl" id="upcoming-events-heading">{content.events_heading}</h2>
-          </div>
-          <Link className="inline-flex items-center gap-2 text-sm font-semibold text-[#56d364] hover:underline" href={content.events_link_href}>
-            {content.events_link_label} <ArrowRight aria-hidden="true" className="size-4" />
-          </Link>
-        </div>
-        {upcomingEvents.length > 0 ? (
-          <div className="mt-6 grid gap-4 md:grid-cols-3">
-            {upcomingEvents.slice(0, 3).map((event) => (
-              <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5" key={event.id}>
-                <p className="font-mono text-xs text-[#56d364]">{formatEventDate(event.starts_at)}</p>
-                <h3 className="mt-3 text-lg font-semibold">
-                  <Link className="hover:text-[#56d364]" href={`/events/${event.slug}`}>{event.title}</Link>
-                </h3>
-                <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{event.summary}</p>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <p className="mt-5 rounded-xl border border-dashed border-[var(--border)] px-5 py-6 text-sm text-[var(--muted)]">
-            Confirmed events will appear here when registration is published.
-          </p>
-        )}
-      </section>
+      <Reveal>
+        <section aria-labelledby="upcoming-events-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+          <SectionHeader
+            actionHref={content.events_link_href}
+            actionLabel={content.events_link_label}
+            eyebrow="Meet and learn"
+            id="upcoming-events-heading"
+            title={content.events_heading}
+          />
+          {upcomingEvents.length > 0 ? (
+            <div className="mt-8 grid gap-4 md:grid-cols-3">
+              {upcomingEvents.slice(0, 3).map((event) => (
+                <Card className="flex h-full flex-col" interactive key={event.id}>
+                  <p className="font-mono text-xs font-medium text-accent-fg">
+                    {formatEventDate(event.starts_at)}
+                  </p>
+                  <h3 className="mt-3 text-lg font-semibold tracking-tight">
+                    <Link className="transition-colors hover:text-accent-fg" href={`/events/${event.slug}`}>
+                      {event.title}
+                    </Link>
+                  </h3>
+                  <p className="mt-2 flex-1 text-sm leading-6 text-muted">{event.summary}</p>
+                  <div className="mt-5 border-t border-border pt-4">
+                    <Link
+                      className={buttonClasses({
+                        variant: "outline",
+                        size: "sm",
+                        className: "w-full justify-between",
+                      })}
+                      href={`/events/${event.slug}`}
+                    >
+                      <span>Event details</span>
+                      <ArrowRight aria-hidden="true" className="size-3.5 text-accent-fg" />
+                    </Link>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          ) : (
+            <EmptyState
+              actionHref="/events"
+              actionLabel="View events page"
+              className="mt-8"
+              description="Confirmed events will appear here when registration is published."
+              icon={Activity}
+              title="No upcoming events published"
+            />
+          )}
+        </section>
+      </Reveal>
     ),
     announcements: (
       <PublicInfoSection
         description={content.announcements_description}
         heading={content.announcements_heading}
-        href="/community"
+        href="/announcements"
         icon={Megaphone}
         label="Announcements"
-        linkLabel="Community updates"
+        linkLabel="Read club announcements"
       />
     ),
     pathways: (
-      <section aria-labelledby="pathways-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
-        <div className="max-w-2xl">
-          <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">Start here</p>
-          <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl" id="pathways-heading">{content.pathways_heading}</h2>
-          <p className="mt-3 leading-7 text-[var(--muted)]">{content.pathways_description}</p>
-        </div>
-        <div className="mt-8 grid gap-4 md:grid-cols-3">
-          {pathways.map(({ number, icon: Icon, title, text, href, link }) => (
-            <article className="group flex h-full flex-col rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 transition-colors hover:border-[#56d364]/50" key={number}>
-              <div className="flex items-center justify-between">
-                <Icon aria-hidden="true" className="size-5 text-[#56d364]" />
-                <span className="font-mono text-xs text-[var(--muted)]">{number}</span>
-              </div>
-              <h3 className="mt-6 text-lg font-semibold">{title}</h3>
-              <p className="mt-2 flex-1 text-sm leading-6 text-[var(--muted)]">{text}</p>
-              <Link className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-[#56d364] group-hover:underline" href={href}>
-                {link} <ArrowRight aria-hidden="true" className="size-4" />
-              </Link>
-            </article>
-          ))}
-        </div>
-      </section>
+      <Reveal>
+        <section aria-labelledby="pathways-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+          <SectionHeader
+            description={content.pathways_description}
+            eyebrow="Start here"
+            id="pathways-heading"
+            title={content.pathways_heading}
+          />
+          <div className="mt-8 grid gap-4 md:grid-cols-3">
+            {pathways.map(({ number, icon: Icon, title, text, href, link }) => (
+              <Card className="group flex h-full flex-col" interactive key={number}>
+                <div className="flex items-center justify-between">
+                  <span className="grid size-9 place-items-center rounded-md border border-border bg-background text-accent-fg">
+                    <Icon aria-hidden="true" className="size-4.5" />
+                  </span>
+                  <span className="font-mono text-xs text-muted">{number}</span>
+                </div>
+                <h3 className="mt-6 text-lg font-semibold tracking-tight">{title}</h3>
+                <p className="mt-2 flex-1 text-sm leading-6 text-muted">{text}</p>
+                <div className="mt-6 border-t border-border pt-4">
+                  <Link
+                    className={buttonClasses({
+                      variant: "outline",
+                      size: "sm",
+                      className: "w-full justify-between",
+                    })}
+                    href={href}
+                  >
+                    <span>{link}</span>
+                    <ArrowRight aria-hidden="true" className="size-4 text-accent-fg" />
+                  </Link>
+                </div>
+              </Card>
+            ))}
+          </div>
+        </section>
+      </Reveal>
     ),
     about: (
       <PublicInfoSection
@@ -261,14 +367,25 @@ export function HomepageView({
       />
     ),
     team: (
-      <PublicInfoSection
-        description={content.team_description}
-        heading={content.team_heading}
-        href="/team"
-        icon={Users}
-        label="Core team"
-        linkLabel="Team information"
-      />
+      <Reveal>
+        <section
+          aria-labelledby="core-team-heading"
+          className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
+          id="core-team"
+        >
+          <SectionHeader
+            actionHref="/team"
+            actionLabel="Full team page"
+            description={content.team_description}
+            eyebrow="Core team"
+            id="core-team-heading"
+            title={content.team_heading}
+          />
+          <div className="mt-8">
+            <CoreTeamSection />
+          </div>
+        </section>
+      </Reveal>
     ),
     leaderboard: (
       <PublicInfoSection
@@ -301,112 +418,209 @@ export function HomepageView({
       />
     ),
     community: (
-      <section className="border-y border-[var(--border)] bg-[var(--surface)]">
-        <div className="mx-auto grid max-w-6xl gap-8 px-5 py-12 sm:px-8 md:grid-cols-[1fr_auto] md:items-center">
-          <div>
-            <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">Beyond the code</p>
-            <h2 className="mt-3 text-2xl font-semibold tracking-tight">{content.community_heading}</h2>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--muted)]">{content.community_description}</p>
+      <Reveal>
+        <section className="border-y border-border bg-surface">
+          <div className="mx-auto grid max-w-6xl gap-8 px-5 py-14 sm:px-8 md:grid-cols-[1fr_auto] md:items-center">
+            <SectionHeader
+              description={content.community_description}
+              eyebrow="Beyond the code"
+              title={content.community_heading}
+            />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 md:w-64 md:grid-cols-1">
+              <Link className={buttonClasses({ variant: "outline", size: "md", className: "w-full justify-between" })} href="/about">
+                <span className="inline-flex items-center gap-2">
+                  <BookOpen aria-hidden="true" className="size-4 text-accent-fg" /> About the club
+                </span>
+                <ArrowRight aria-hidden="true" className="size-4 text-accent-fg" />
+              </Link>
+              <Link className={buttonClasses({ variant: "outline", size: "md", className: "w-full justify-between" })} href="/achievements">
+                <span className="inline-flex items-center gap-2">
+                  <Activity aria-hidden="true" className="size-4 text-accent-fg" /> Club achievements
+                </span>
+                <ArrowRight aria-hidden="true" className="size-4 text-accent-fg" />
+              </Link>
+              <Link className={buttonClasses({ variant: "outline", size: "md", className: "w-full justify-between" })} href="/team">
+                <span className="inline-flex items-center gap-2">
+                  <Users aria-hidden="true" className="size-4 text-accent-fg" /> Meet the team
+                </span>
+                <ArrowRight aria-hidden="true" className="size-4 text-accent-fg" />
+              </Link>
+            </div>
           </div>
-          <div className="flex flex-col gap-3 sm:flex-row md:flex-col">
-            <Link className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[var(--border)] px-4 text-sm font-semibold hover:border-[#56d364]/50" href="/about">
-              <BookOpen aria-hidden="true" className="size-4" /> About the club
-            </Link>
-            <Link className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[var(--border)] px-4 text-sm font-semibold hover:border-[#56d364]/50" href="/achievements">
-              <Activity aria-hidden="true" className="size-4" /> Club achievements
-            </Link>
-            <Link className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[var(--border)] px-4 text-sm font-semibold hover:border-[#56d364]/50" href="/team">
-              <Users aria-hidden="true" className="size-4" /> Meet the team
-            </Link>
-          </div>
-        </div>
-      </section>
+        </section>
+      </Reveal>
     ),
     cta: (
-      <section className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
-        <div className="flex flex-col gap-6 rounded-xl border border-[#56d364]/30 bg-[linear-gradient(120deg,rgba(45,164,78,0.12),var(--surface)_65%)] p-7 sm:p-10 md:flex-row md:items-center md:justify-between">
-          <div className="max-w-2xl">
-            <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">Make something that matters</p>
-            <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">{content.cta_heading}</h2>
-            <p className="mt-3 text-sm leading-6 text-[var(--muted)]">{content.cta_description}</p>
+      <Reveal>
+        <section className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+          <div className="flex flex-col gap-6 rounded-xl border border-accent-fg/35 bg-[linear-gradient(120deg,color-mix(in_oklab,var(--accent)_11%,var(--surface)),var(--surface)_65%)] p-7 sm:p-10 md:flex-row md:items-center md:justify-between">
+            <div className="max-w-2xl">
+              <p className="font-mono text-xs font-medium uppercase tracking-[0.18em] text-accent-fg">
+                Make something that matters
+              </p>
+              <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">
+                {content.cta_heading}
+              </h2>
+              <p className="mt-3 max-w-[65ch] text-sm leading-6 text-muted">
+                {content.cta_description}
+              </p>
+            </div>
+            <div className="grid w-full shrink-0 grid-cols-1 gap-3 sm:grid-cols-2 md:w-[22rem]">
+              <Link className={buttonClasses({ variant: "primary", size: "md", className: "w-full justify-center" })} href={content.cta_primary_href}>
+                {content.cta_primary_label} <ArrowRight aria-hidden="true" className="size-4" />
+              </Link>
+              <Link className={buttonClasses({ variant: "outline", size: "md", className: "w-full justify-center" })} href={content.cta_secondary_href}>
+                {content.cta_secondary_label}
+              </Link>
+            </div>
           </div>
-          <div className="flex shrink-0 flex-col gap-3 sm:flex-row">
-            <Link className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-[#1f6f3a] px-4 text-sm font-semibold text-white hover:bg-[#238636]" href={content.cta_primary_href}>
-              {content.cta_primary_label} <ArrowRight aria-hidden="true" className="size-4" />
-            </Link>
-            <Link className="inline-flex h-11 items-center justify-center rounded-md border border-[var(--border)] px-4 text-sm font-semibold hover:bg-[var(--surface)]" href={content.cta_secondary_href}>
-              {content.cta_secondary_label}
-            </Link>
-          </div>
-        </div>
-      </section>
+        </section>
+      </Reveal>
     ),
   };
 
   return (
     <div className="flex min-h-screen flex-col">
       {preview ? (
-        <div className="border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-center text-sm font-medium text-amber-200">
-          Preview only — this revision is not necessarily published. <Link className="underline" href="/admin/homepage">Return to homepage editor</Link>
+        <div className="border-b border-warning/40 bg-warning-bg px-5 py-2.5 text-center text-sm font-medium text-warning-fg">
+          Preview only — this revision is not necessarily published.{" "}
+          <Link className="underline" href="/admin/homepage">
+            Return to homepage editor
+          </Link>
         </div>
       ) : null}
       <SiteHeader />
-      <main className="flex-1">
+      <main className="flex-1" id="main" tabIndex={-1}>
         <DevSetupBanner issue={setupIssue} />
-        <section className="relative overflow-hidden border-b border-[var(--border)]">
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_75%_35%,rgba(45,164,78,0.12),transparent_44%)]" />
+        <section className="relative overflow-hidden border-b border-border bg-surface/45">
+          <HeroGridIsland />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_75%_32%,color-mix(in_oklab,var(--accent)_20%,transparent),transparent_55%),radial-gradient(ellipse_at_22%_18%,color-mix(in_oklab,var(--accent-fg)_10%,transparent),transparent_50%)]"
+          />
           {content.hero_image_url ? (
             <div className="pointer-events-none absolute inset-y-0 right-0 w-1/2 opacity-20 [mask-image:linear-gradient(to_right,transparent,black)]">
-              <Image alt={content.hero_image_alt} className="object-cover" fill priority sizes="50vw" src={content.hero_image_url} unoptimized />
+              <Image
+                alt={content.hero_image_alt}
+                className="object-cover"
+                fill
+                priority
+                sizes="50vw"
+                src={content.hero_image_url}
+                unoptimized
+              />
             </div>
           ) : null}
-          <div className="relative mx-auto grid max-w-6xl gap-12 px-5 py-16 sm:px-8 sm:py-24 lg:grid-cols-[1.15fr_0.85fr] lg:items-center">
-            <div>
-              <p className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 font-mono text-xs text-[#56d364]">
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-[#56d364]" />
-                Sai Vidya Institute of Technology · Bengaluru
-              </p>
-              <h1 className="mt-6 max-w-3xl text-4xl font-semibold leading-tight tracking-tight sm:text-6xl">
+          <div className="relative mx-auto grid max-w-6xl gap-10 px-5 py-10 sm:px-8 sm:py-14 lg:grid-cols-[1.15fr_0.85fr] lg:items-center lg:gap-12 lg:py-16">
+            <div className="flex flex-col justify-center">
+              <h1 className="max-w-2xl font-display text-4xl font-bold leading-[1.05] tracking-[-0.03em] text-balance sm:text-5xl lg:text-[3.75rem] xl:text-[4.15rem]">
                 {content.hero_title}
-                <span className="block text-[#56d364]">{content.hero_emphasis}</span>
+                <span className="mt-1 block text-accent-fg">{content.hero_emphasis}</span>
               </h1>
-              <p className="mt-6 max-w-xl text-base leading-7 text-[var(--muted)] sm:text-lg sm:leading-8">{content.hero_description}</p>
-              <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-                <Link className="inline-flex h-12 items-center justify-center gap-2 rounded-md bg-[#1f6f3a] px-5 font-semibold text-white transition-colors hover:bg-[#238636]" href={content.hero_primary_href}>
+              <p className="mt-5 max-w-[50ch] text-base leading-7 text-muted sm:text-[1.125rem] sm:leading-8">
+                {content.hero_description}
+              </p>
+              <div className="mt-7 grid grid-cols-1 gap-3.5 sm:max-w-[27rem] sm:grid-cols-2">
+                <Link
+                  className={buttonClasses({
+                    variant: "primary",
+                    size: "lg",
+                    className: "h-12 w-full justify-center px-6 text-sm font-semibold sm:text-base",
+                  })}
+                  href={content.hero_primary_href}
+                >
                   {content.hero_primary_label} <ArrowRight aria-hidden="true" className="size-4" />
                 </Link>
-                <Link className="inline-flex h-12 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface)] px-5 font-semibold transition-colors hover:border-[#56d364]/60" href={content.hero_secondary_href}>
+                <Link
+                  className={buttonClasses({
+                    variant: "secondary",
+                    size: "lg",
+                    className: "h-12 w-full justify-center px-6 text-sm font-semibold sm:text-base",
+                  })}
+                  href={content.hero_secondary_href}
+                >
                   {content.hero_secondary_label}
                 </Link>
               </div>
+              <dl className="mt-8 grid max-w-[29rem] grid-cols-3 gap-4 border-t border-border/80 pt-5">
+                <div>
+                  <dt className="font-mono text-[11px] uppercase tracking-wider text-muted">Projects</dt>
+                  <dd className="mt-1 font-display text-sm font-semibold text-foreground">Open code</dd>
+                </div>
+                <div>
+                  <dt className="font-mono text-[11px] uppercase tracking-wider text-muted">Reviews</dt>
+                  <dd className="mt-1 font-display text-sm font-semibold text-foreground">Peer mentored</dd>
+                </div>
+                <div>
+                  <dt className="font-mono text-[11px] uppercase tracking-wider text-muted">Community</dt>
+                  <dd className="mt-1 font-display text-sm font-semibold text-foreground">SVIT campus</dd>
+                </div>
+              </dl>
             </div>
 
-            <aside aria-label="How open-source contributions work" className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl shadow-black/10 sm:p-6">
-              <div className="flex items-center justify-between border-b border-[var(--border)] pb-4">
-                <div className="flex items-center gap-2">
-                  <GitBranch aria-hidden="true" className="size-4 text-[#56d364]" />
-                  <p className="font-mono text-sm">Your first contribution</p>
+            <div className="mx-auto flex w-full max-w-[26.5rem] flex-col items-center gap-5 lg:ml-auto">
+              <HeroEmblem />
+              <aside
+                aria-label="How open-source contributions work"
+                className="w-full rounded-xl border border-border bg-surface/95 p-5 shadow-[var(--shadow-elevated)] backdrop-blur-sm"
+              >
+                <div className="flex items-center justify-between gap-3 border-b border-border pb-3.5">
+                  <div className="flex items-center gap-2.5">
+                    <GitBranch aria-hidden="true" className="size-4 text-accent-fg" />
+                    <p className="font-display text-sm font-semibold text-foreground">Your first contribution</p>
+                  </div>
+                  <Badge>OPEN SOURCE</Badge>
                 </div>
-                <span className="rounded-full border border-[var(--border)] px-2 py-1 font-mono text-[10px] text-[var(--muted)]">OPEN SOURCE</span>
-              </div>
-              <ol className="mt-5 space-y-5">
-                <li className="flex gap-4">
-                  <span className="grid size-7 shrink-0 place-items-center rounded-full border border-[#56d364]/40 font-mono text-xs text-[#56d364]">1</span>
-                  <div><h2 className="text-sm font-semibold">Find something interesting</h2><p className="mt-1 text-sm leading-6 text-[var(--muted)]">Browse club projects and choose a problem you want to understand.</p></div>
-                </li>
-                <li className="flex gap-4">
-                  <span className="grid size-7 shrink-0 place-items-center rounded-full border border-[var(--border)] font-mono text-xs text-[var(--muted)]">2</span>
-                  <div><h2 className="text-sm font-semibold">Start with an issue</h2><p className="mt-1 text-sm leading-6 text-[var(--muted)]">Read the project guidance and ask questions before you begin.</p></div>
-                </li>
-                <li className="flex gap-4">
-                  <span className="grid size-7 shrink-0 place-items-center rounded-full border border-[var(--border)] font-mono text-xs text-[var(--muted)]">3</span>
-                  <div><h2 className="text-sm font-semibold">Build, share and learn</h2><p className="mt-1 text-sm leading-6 text-[var(--muted)]">Work in the open, get feedback and make the project better.</p></div>
-                </li>
-              </ol>
-              <Link className="mt-6 inline-flex items-center gap-2 border-t border-[var(--border)] pt-4 text-sm font-semibold text-[#56d364] hover:underline" href="/contribute">
-                See the contribution guide <ArrowUpRight aria-hidden="true" className="size-4" />
-              </Link>
-            </aside>
+                <ol className="mt-4 space-y-3">
+                  <li className="flex gap-3">
+                    <span className="grid size-7 shrink-0 place-items-center rounded-full border border-accent-fg/40 font-mono text-xs text-accent-fg">
+                      1
+                    </span>
+                    <div>
+                      <h2 className="text-sm font-semibold">Find something interesting</h2>
+                      <p className="mt-0.5 text-xs leading-5 text-muted sm:text-sm sm:leading-6">
+                        Browse club projects and choose a problem you want to understand.
+                      </p>
+                    </div>
+                  </li>
+                  <li className="flex gap-3">
+                    <span className="grid size-7 shrink-0 place-items-center rounded-full border border-border font-mono text-xs text-muted">
+                      2
+                    </span>
+                    <div>
+                      <h2 className="text-sm font-semibold">Start with an issue</h2>
+                      <p className="mt-0.5 text-xs leading-5 text-muted sm:text-sm sm:leading-6">
+                        Read the project guidance and ask questions before you begin.
+                      </p>
+                    </div>
+                  </li>
+                  <li className="flex gap-3">
+                    <span className="grid size-7 shrink-0 place-items-center rounded-full border border-border font-mono text-xs text-muted">
+                      3
+                    </span>
+                    <div>
+                      <h2 className="text-sm font-semibold">Build, share and learn</h2>
+                      <p className="mt-0.5 text-xs leading-5 text-muted sm:text-sm sm:leading-6">
+                        Work in the open, get feedback and make the project better.
+                      </p>
+                    </div>
+                  </li>
+                </ol>
+                <div className="mt-4 border-t border-border pt-4">
+                  <Link
+                    className={buttonClasses({
+                      variant: "outline",
+                      size: "sm",
+                      className: "w-full justify-between",
+                    })}
+                    href="/contribute"
+                  >
+                    <span>See the contribution guide</span>
+                    <ArrowUpRight aria-hidden="true" className="size-4 text-accent-fg" />
+                  </Link>
+                </div>
+              </aside>
+            </div>
           </div>
         </section>
 
@@ -414,7 +628,9 @@ export function HomepageView({
           .filter((section) => section.enabled)
           .slice()
           .sort((a, b) => a.order - b.order)
-          .map((section) => <div key={section.key}>{sections[section.key]}</div>)}
+          .map((section) => (
+            <div key={section.key}>{sections[section.key]}</div>
+          ))}
       </main>
       <SiteFooter />
     </div>

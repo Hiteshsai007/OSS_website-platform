@@ -2,6 +2,10 @@
 
 import { useActionState } from "react";
 import { updateProfileAction, type ProfileActionState } from "@/app/dashboard/profile/actions";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/form-controls";
 import { profileVisibilityOptions, type Profile } from "@/lib/profile-schema";
 
 const initialState: ProfileActionState = {};
@@ -17,108 +21,100 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
 
   return (
     <form action={formAction} className="mt-8 space-y-5">
-      <section className="grid gap-5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:grid-cols-2 sm:p-6">
-        <label className="block">
-          <span className="text-sm font-medium">Name</span>
-          <input
+      <Card className="grid gap-5 sm:grid-cols-2">
+        <Field htmlFor="profile-display-name" label="Name" required>
+          <Input
             autoComplete="name"
-            className="mt-2 h-11 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 text-sm"
+            defaultValue={profile.display_name ?? ""}
+            id="profile-display-name"
             maxLength={100}
             name="display_name"
             required
-            defaultValue={profile.display_name ?? ""}
           />
-        </label>
+        </Field>
 
-        <label className="block">
-          <span className="text-sm font-medium">Profile visibility</span>
-          <select
-            className="mt-2 h-11 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 text-sm"
+        <Field htmlFor="profile-visibility" label="Profile visibility">
+          <Select
             defaultValue={profile.profile_visibility}
+            id="profile-visibility"
             name="profile_visibility"
           >
             {profileVisibilityOptions.map((option) => (
-              <option key={option} value={option}>{visibilityLabels[option]}</option>
+              <option key={option} value={option}>
+                {visibilityLabels[option]}
+              </option>
             ))}
-          </select>
-        </label>
+          </Select>
+        </Field>
 
-        <label className="block sm:col-span-2">
-          <span className="text-sm font-medium">Bio</span>
-          <textarea
-            className="mt-2 min-h-28 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"
+        <Field className="sm:col-span-2" htmlFor="profile-bio" label="Bio">
+          <Textarea
+            className="min-h-28"
             defaultValue={profile.bio ?? ""}
+            id="profile-bio"
             maxLength={1500}
             name="bio"
           />
-        </label>
+        </Field>
 
-        <label className="block">
-          <span className="text-sm font-medium">LinkedIn profile</span>
-          <input
+        <Field htmlFor="profile-linkedin" label="LinkedIn profile">
+          <Input
             autoComplete="url"
-            className="mt-2 h-11 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 text-sm"
             defaultValue={profile.linkedin_url ?? ""}
+            id="profile-linkedin"
             maxLength={2048}
             name="linkedin_url"
             placeholder="https://www.linkedin.com/in/..."
             type="url"
           />
-        </label>
+        </Field>
 
-        <label className="block">
-          <span className="text-sm font-medium">Portfolio</span>
-          <input
+        <Field htmlFor="profile-portfolio" label="Portfolio">
+          <Input
             autoComplete="url"
-            className="mt-2 h-11 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 text-sm"
             defaultValue={profile.portfolio_url ?? ""}
+            id="profile-portfolio"
             maxLength={2048}
             name="portfolio_url"
             placeholder="https://example.com"
             type="url"
           />
-        </label>
+        </Field>
 
-        <label className="block sm:col-span-2">
-          <span className="text-sm font-medium">Skills</span>
-          <textarea
-            className="mt-2 min-h-28 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"
+        <Field
+          className="sm:col-span-2"
+          hint="One skill per line, up to 30 skills."
+          htmlFor="profile-skills"
+          label="Skills"
+        >
+          <Textarea
+            className="min-h-28"
             defaultValue={profile.skills.join("\n")}
+            id="profile-skills"
             name="skills"
           />
-          <span className="mt-1.5 block text-xs text-[var(--muted)]">One skill per line, up to 30 skills.</span>
-        </label>
-      </section>
+        </Field>
+      </Card>
 
-      <label className="flex items-start gap-3 rounded-xl border border-[var(--border)] p-4 text-sm">
-        <input
-          className="mt-0.5 size-4 accent-[#2da44e]"
+      <div className="rounded-xl border border-border bg-surface p-4">
+        <Checkbox
           defaultChecked={profile.leaderboard_visible}
+          hint="You can opt out without removing your private contribution history."
+          label="Show my contributions on the public leaderboard"
           name="leaderboard_visible"
-          type="checkbox"
         />
-        <span>
-          <span className="block font-medium">Show my contributions on the public leaderboard</span>
-          <span className="mt-1 block leading-5 text-[var(--muted)]">
-            You can opt out without removing your private contribution history.
-          </span>
-        </span>
-      </label>
+      </div>
 
-      <p className="text-xs leading-5 text-[var(--muted)]">
+      <p className="text-xs leading-5 text-muted">
         Your account email and attendance information are not part of this public profile.
       </p>
 
-      {state.error && <p className="text-sm text-red-400" role="alert">{state.error}</p>}
-      {state.success && <p className="text-sm text-[#56d364]" role="status">{state.success}</p>}
+      {state.error ? <Alert variant="error">{state.error}</Alert> : null}
+      {state.success ? <Alert variant="success">{state.success}</Alert> : null}
 
-      <button
-        className="rounded-md bg-[#1f6f3a] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#238636] disabled:cursor-not-allowed disabled:opacity-60"
-        disabled={pending}
-        type="submit"
-      >
+      <Button loading={pending} type="submit" variant="primary">
         {pending ? "Saving..." : "Save profile"}
-      </button>
+      </Button>
     </form>
   );
 }

@@ -3,6 +3,11 @@ import Link from "next/link";
 import { ArrowRight, CalendarDays, MapPin, Users } from "lucide-react";
 import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { PageShell } from "@/components/layout/page-shell";
+import { Badge } from "@/components/ui/badge";
+import { buttonClasses } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { SectionHeader } from "@/components/ui/section-header";
 import { formatEventDate } from "@/lib/event-schema";
 import { listPublishedEvents } from "@/lib/events";
 import type { PublicSetupIssue } from "@/lib/supabase/public-fallback";
@@ -30,55 +35,80 @@ export default async function EventsPage() {
 
   return (
     <PageShell
-      title="Events"
       description="Workshops, talks and shared project time are all part of learning in the open."
+      eyebrow="Calendar"
+      title="Events"
     >
       <DevSetupBanner className="mt-6" issue={setupIssue} />
-      <div className="mt-10 space-y-10">
+      <div className="mt-10 space-y-12">
         {events.length > 0 ? (
           <section aria-labelledby="upcoming-events-heading">
-            <h2 className="text-xl font-semibold" id="upcoming-events-heading">Upcoming events</h2>
-            <ul className="mt-4 grid gap-4 md:grid-cols-2">
+            <SectionHeader
+              eyebrow="Schedule"
+              id="upcoming-events-heading"
+              title="Upcoming events"
+            />
+            <ul className="mt-5 grid gap-4 md:grid-cols-2">
               {events.map((event) => (
-                <li className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5" key={event.id}>
-                  <p className="font-mono text-xs text-[#56d364]">{formatEventDate(event.starts_at)}</p>
-                  <h3 className="mt-3 text-lg font-semibold">{event.title}</h3>
-                  <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{event.summary}</p>
-                  <p className="mt-3 text-xs capitalize text-[var(--muted)]">
-                    {event.format.replaceAll("_", " ")}
-                    {event.location ? ` · ${event.location}` : ""}
-                  </p>
-                  <Link className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#56d364] hover:underline" href={`/events/${event.slug}`}>
-                    Event details and registration <ArrowRight aria-hidden="true" className="size-4" />
-                  </Link>
+                <li key={event.id}>
+                  <Card className="flex h-full flex-col" interactive>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-mono text-xs font-medium text-accent-fg">
+                        {formatEventDate(event.starts_at)}
+                      </p>
+                      <Badge className="capitalize">{event.format.replaceAll("_", " ")}</Badge>
+                    </div>
+                    <h3 className="mt-3 text-lg font-semibold tracking-tight">
+                      <Link className="transition-colors hover:text-accent-fg" href={`/events/${event.slug}`}>
+                        {event.title}
+                      </Link>
+                    </h3>
+                    <p className="mt-2 flex-1 text-sm leading-6 text-muted">{event.summary}</p>
+                    {event.location ? (
+                      <p className="mt-3 text-xs text-muted">{event.location}</p>
+                    ) : null}
+                    <div className="mt-5 border-t border-border pt-4">
+                      <Link
+                        className={buttonClasses({
+                          variant: "outline",
+                          size: "sm",
+                          className: "w-full justify-between",
+                        })}
+                        href={`/events/${event.slug}`}
+                      >
+                        <span>Event details and registration</span>
+                        <ArrowRight aria-hidden="true" className="size-4 text-accent-fg" />
+                      </Link>
+                    </div>
+                  </Card>
                 </li>
               ))}
             </ul>
           </section>
         ) : (
-          <section className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] px-6 py-10 text-center sm:px-10">
-            <div className="mx-auto grid size-12 place-items-center rounded-full border border-[#56d364]/30 bg-[#56d364]/10 text-[#56d364]">
-              <CalendarDays aria-hidden="true" className="size-5" />
-            </div>
-            <h2 className="mt-4 text-xl font-semibold">No upcoming events published</h2>
-            <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-[var(--muted)]">
-              When an event is announced, its date, format, eligibility and registration details will appear here. We will only list confirmed activities.
-            </p>
-            <Link className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-[#56d364] hover:underline" href="/projects">
-              Explore projects while you wait <ArrowRight aria-hidden="true" className="size-4" />
-            </Link>
-          </section>
+          <EmptyState
+            actionHref="/projects"
+            actionLabel="Explore projects while you wait"
+            description="When an event is announced, its date, format, eligibility and registration details will appear here. We will only list confirmed activities."
+            icon={CalendarDays}
+            title="No upcoming events published"
+          />
         )}
 
         <section aria-labelledby="event-details-heading">
-          <h2 className="text-lg font-semibold" id="event-details-heading">Event information, all in one place</h2>
-          <div className="mt-4 grid gap-4 md:grid-cols-3">
+          <SectionHeader
+            as="h3"
+            eyebrow="What to expect"
+            id="event-details-heading"
+            title="Event information, all in one place"
+          />
+          <div className="mt-5 grid gap-4 md:grid-cols-3">
             {eventDetails.map(({ icon: Icon, title, text }) => (
-              <article className="rounded-xl border border-[var(--border)] p-5" key={title}>
-                <Icon aria-hidden="true" className="size-5 text-[#56d364]" />
+              <Card className="bg-background" key={title}>
+                <Icon aria-hidden="true" className="size-5 text-accent-fg" />
                 <h3 className="mt-4 font-semibold">{title}</h3>
-                <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{text}</p>
-              </article>
+                <p className="mt-2 text-sm leading-6 text-muted">{text}</p>
+              </Card>
             ))}
           </div>
         </section>

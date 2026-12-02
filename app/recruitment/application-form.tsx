@@ -5,10 +5,12 @@ import {
   submitRecruitmentApplicationAction,
   type RecruitmentActionState,
 } from "@/app/recruitment/actions";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input, Select, Textarea } from "@/components/ui/form-controls";
 
 const initialState: RecruitmentActionState = {};
-const inputClass = "mt-2 h-11 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 text-sm";
-const textAreaClass = "mt-2 min-h-24 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm";
 
 export function RecruitmentApplicationForm({
   cycleId,
@@ -22,75 +24,68 @@ export function RecruitmentApplicationForm({
   return (
     <form action={formAction} className="mt-6 space-y-6" encType="multipart/form-data">
       <input name="cycle_id" type="hidden" value={cycleId} />
-      {state.error && (
-        <p aria-live="polite" className="rounded-md border border-red-500/50 bg-red-950/30 px-4 py-3 text-sm text-red-200" role="alert">
-          {state.error}
-        </p>
-      )}
+      {state.error ? <Alert variant="error">{state.error}</Alert> : null}
 
-      <section className="grid gap-5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:grid-cols-2 sm:p-6">
-        <p className="text-sm leading-6 text-[var(--muted)] sm:col-span-2">
-          Your verified account email will be attached to this private application: <span className="font-medium text-[var(--foreground)]">{applicantEmail}</span>
+      <Card className="grid gap-5 bg-background sm:grid-cols-2">
+        <p className="text-sm leading-6 text-muted sm:col-span-2">
+          Your verified account email will be attached to this private application:{" "}
+          <span className="font-medium text-foreground">{applicantEmail}</span>
         </p>
-        <Field label="Full name" name="applicant_name" required maxLength={120} />
-        <label className="block">
-          <span className="text-sm font-medium">Applicant type</span>
-          <select className={inputClass} defaultValue="svit_student" name="applicant_type">
+        <Field label="Full name" maxLength={120} name="applicant_name" required />
+        <label className="block space-y-1.5">
+          <span className="block text-sm font-medium">Applicant type</span>
+          <Select defaultValue="svit_student" name="applicant_type">
             <option value="svit_student">SVIT student</option>
             <option value="external">External applicant</option>
-          </select>
+          </Select>
         </label>
-        <Field label="USN / student ID" name="student_id" maxLength={60} />
-        <Field label="Branch" name="branch" maxLength={120} />
-        <Field label="Academic year" name="academic_year" maxLength={40} placeholder="For example, third year" />
-        <Field label="Semester" name="semester" maxLength={40} placeholder="For example, fifth semester" />
-        <Field label="Phone number" name="phone" required maxLength={30} type="tel" />
-        <Field label="GitHub profile URL" name="github_url" maxLength={2048} type="url" />
-        <Field label="LinkedIn profile URL" name="linkedin_url" maxLength={2048} type="url" />
-        <label className="block sm:col-span-2">
-          <span className="text-sm font-medium">Skills</span>
-          <textarea className={textAreaClass} maxLength={2000} name="skills" required />
+        <Field label="USN / student ID" maxLength={60} name="student_id" />
+        <Field label="Branch" maxLength={120} name="branch" />
+        <Field label="Academic year" maxLength={40} name="academic_year" placeholder="For example, third year" />
+        <Field label="Semester" maxLength={40} name="semester" placeholder="For example, fifth semester" />
+        <Field label="Phone number" maxLength={30} name="phone" required type="tel" />
+        <Field label="GitHub profile URL" maxLength={2048} name="github_url" type="url" />
+        <Field label="LinkedIn profile URL" maxLength={2048} name="linkedin_url" type="url" />
+        <label className="block space-y-1.5 sm:col-span-2">
+          <span className="block text-sm font-medium">Skills</span>
+          <Textarea maxLength={2000} name="skills" required />
         </label>
-        <label className="block sm:col-span-2">
-          <span className="text-sm font-medium">Interests</span>
-          <textarea className={textAreaClass} maxLength={2000} name="interests" required />
+        <label className="block space-y-1.5 sm:col-span-2">
+          <span className="block text-sm font-medium">Interests</span>
+          <Textarea maxLength={2000} name="interests" required />
         </label>
-        <TextAreaField label="Projects" name="projects" maxLength={4000} />
-        <TextAreaField label="Experience" name="experience" maxLength={4000} />
-        <TextAreaField label="Why do you want to join?" name="reason_for_joining" maxLength={4000} />
-        <TextAreaField label="How do you plan to contribute?" name="intended_contribution" maxLength={4000} />
+        <TextAreaField label="Projects" maxLength={4000} name="projects" />
+        <TextAreaField label="Experience" maxLength={4000} name="experience" />
+        <TextAreaField label="Why do you want to join?" maxLength={4000} name="reason_for_joining" />
+        <TextAreaField label="How do you plan to contribute?" maxLength={4000} name="intended_contribution" />
         <Field
           label="Preferred team"
-          name="preferred_team"
-          required
           maxLength={120}
+          name="preferred_team"
           placeholder="For example, web development"
+          required
         />
-        <label className="block">
-          <span className="text-sm font-medium">Availability</span>
-          <textarea className={textAreaClass} maxLength={2000} name="availability" required />
+        <label className="block space-y-1.5">
+          <span className="block text-sm font-medium">Availability</span>
+          <Textarea maxLength={2000} name="availability" required />
         </label>
-        <label className="block sm:col-span-2">
-          <span className="text-sm font-medium">Resume (optional PDF, up to 5 MB)</span>
+        <label className="block space-y-1.5 sm:col-span-2">
+          <span className="block text-sm font-medium">Resume (optional PDF, up to 5 MB)</span>
           <input
             accept="application/pdf,.pdf"
-            className="mt-2 block w-full text-sm text-[var(--muted)] file:mr-3 file:rounded-md file:border-0 file:bg-[var(--surface)] file:px-3 file:py-2 file:text-sm file:font-semibold file:text-[var(--foreground)]"
+            className="block w-full rounded-md border border-control-border bg-surface p-2 text-sm text-muted file:mr-3 file:rounded-md file:border-0 file:bg-background file:px-3 file:py-2 file:text-sm file:font-semibold file:text-foreground"
             name="resume"
             type="file"
           />
-          <span className="mt-1 block text-xs text-[var(--muted)]">
+          <span className="block text-xs text-muted">
             Resumes are stored privately and are visible only to you and authorized recruitment staff.
           </span>
         </label>
-      </section>
+      </Card>
 
-      <button
-        className="rounded-md bg-[#1f6f3a] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#238636] disabled:cursor-not-allowed disabled:opacity-60"
-        disabled={pending}
-        type="submit"
-      >
+      <Button loading={pending} type="submit" variant="primary">
         {pending ? "Submitting..." : "Submit application"}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -108,9 +103,9 @@ function Field({
   type?: string;
 }) {
   return (
-    <label className="block">
-      <span className="text-sm font-medium">{label}</span>
-      <input className={inputClass} name={name} {...attributes} />
+    <label className="block space-y-1.5">
+      <span className="block text-sm font-medium">{label}</span>
+      <Input name={name} {...attributes} />
     </label>
   );
 }
@@ -125,9 +120,9 @@ function TextAreaField({
   maxLength: number;
 }) {
   return (
-    <label className="block">
-      <span className="text-sm font-medium">{label}</span>
-      <textarea className={textAreaClass} maxLength={maxLength} name={name} required />
+    <label className="block space-y-1.5">
+      <span className="block text-sm font-medium">{label}</span>
+      <Textarea maxLength={maxLength} name={name} required />
     </label>
   );
 }

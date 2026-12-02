@@ -1,6 +1,12 @@
-import { SiteHeader } from "@/components/layout/site-header";
+import type { Metadata } from "next";
+import { AuthCard } from "@/components/auth/auth-card";
 import { AuthForm } from "@/components/auth/auth-form";
 import { getSafeReturnPath } from "@/lib/auth/redirect";
+
+export const metadata: Metadata = {
+  title: "Create an account",
+  robots: { index: false, follow: false },
+};
 
 type RegisterPageProps = {
   searchParams: Promise<{ returnTo?: string | string[] }>;
@@ -13,12 +19,12 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
   const redirectTo = getSafeReturnPath(typeof returnTo === "string" ? returnTo : null, "http://localhost");
 
   return (
-    <div className="min-h-screen">
-      <SiteHeader />
-      <main className="mx-auto max-w-md px-5 py-16">
-        <h1 className="text-3xl font-semibold">Create an account</h1>
-        <AuthForm mode="register" redirectTo={redirectTo} />
-      </main>
-    </div>
+    <AuthCard
+      description="Register an account to submit proposals, request issues, and apply for events."
+      eyebrow="New account"
+      title="Create an account"
+    >
+      <AuthForm mode="register" redirectTo={redirectTo} />
+    </AuthCard>
   );
 }

@@ -10,7 +10,7 @@ Statuses reflect verified repository work only. A route shell does not mean its 
 | Development/staging/production configuration | Blocked | Only local Supabase public configuration is available; club-owned environments and secrets remain to be configured. |
 | Environment template and validation | In Progress | `.env.example` includes Supabase, GitHub App installation/webhook, cron-secret, and membership invitation email settings; hosted values remain to be configured. |
 | Supabase migrations and RLS foundation | In Progress | Identity, membership, project catalog and project-management migrations pass GitHub Actions pgTAP checks; additional domain schemas and hosted configuration remain. |
-| Design system | In Progress | Dark-first tokens, responsive navigation and a persisted dark/light theme toggle exist; full component system and WCAG validation remain. |
+| Design system | In Progress | Dark-first tokens, semantic contrast-safe button/status aliases, shared UI primitives, brand lockups, accessible header/footer/mobile menu, zero-dependency reduced-motion-aware CSS/canvas motion adapters, loading/error boundaries, sitemap/robots, and responsive public/dashboard/admin layouts pass ESLint, TypeScript, Vitest, and Next.js builds; live headless Lighthouse and multi-viewport visual browser verification remain to be run (see `PRD_2.1_OSS_Club_UI_UX_Enhancement.md`). |
 | Lint, type-check, tests and CI | Tested | `pnpm lint`, `pnpm type-check`, `pnpm test` and `pnpm build` pass; repository shell gate could not run because WSL failed to mount. |
 | Deployment workflow | Not Started | Vercel ownership/configuration and environment-specific deployment checks remain. |
 

@@ -1,8 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 import { ArrowRight, BookOpen, ClipboardList, Code2, ShieldCheck, Users, Wrench } from "lucide-react";
 import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { PageShell } from "@/components/layout/page-shell";
+import { CoreTeamSection } from "@/components/team/core-team-section";
+import { Badge } from "@/components/ui/badge";
+import { buttonClasses } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { SectionHeader } from "@/components/ui/section-header";
 import type { PublicSetupIssue } from "@/lib/supabase/public-fallback";
 import { listPublicTeamMembers } from "@/lib/team";
 
@@ -23,6 +29,7 @@ const roles = [
 ];
 
 export default async function TeamPage() {
+  await connection();
   let setupIssue: PublicSetupIssue | null = null;
   const teamMembers = await listPublicTeamMembers({
     onSetupIssue: (issue) => {
@@ -32,57 +39,76 @@ export default async function TeamPage() {
 
   return (
     <PageShell
-      title="Core team"
       description="Club leadership is organized around clear responsibilities, shared work and accountable handovers."
+      eyebrow="Governance"
+      title="Core team"
     >
       <DevSetupBanner className="mt-6" issue={setupIssue} />
-      <div className="mt-10 space-y-8">
-        <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8">
-          <p className="font-mono text-xs uppercase tracking-[0.18em] text-[#56d364]">Leadership directory</p>
-          {teamMembers.length > 0 ? (
-            <>
-              <h2 className="mt-3 text-xl font-semibold">Current public team profiles</h2>
-              <ul className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {teamMembers.map((member, index) => (
-                  <li
-                    className="rounded-lg border border-[var(--border)] p-4"
-                    key={`${member.role_key}-${index}`}
-                  >
-                    <p className="font-semibold">{member.display_name}</p>
-                    <p className="mt-1 text-sm text-[var(--muted)]">{member.role_name}</p>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <>
-              <h2 className="mt-3 text-xl font-semibold">Current team profiles are not published yet</h2>
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--muted)]">
-                Public team profiles will appear when leadership assignments are active and the people assigned choose public profile visibility. The role descriptions below do not identify current officeholders.
-              </p>
-            </>
-          )}
+      <div className="mt-10 space-y-12">
+        <section aria-labelledby="core-team-directory-heading">
+          <SectionHeader
+            actionHref="/join"
+            actionLabel="Join the community"
+            description="Official club leadership, technical leads, LinkedIn profiles, and GitHub repositories."
+            eyebrow="Leadership directory"
+            id="core-team-directory-heading"
+            title="Core team officeholders"
+          />
+          <div className="mt-6">
+            <CoreTeamSection />
+          </div>
         </section>
 
+        {teamMembers.length > 0 ? (
+          <Card className="sm:p-8">
+            <p className="font-mono text-xs font-medium uppercase tracking-[0.18em] text-accent-fg">
+              Verified platform profiles
+            </p>
+            <h2 className="mt-3 text-xl font-semibold">Live member directory</h2>
+            <ul className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {teamMembers.map((member, index) => (
+                <li
+                  className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background p-4"
+                  key={`${member.role_key}-${index}`}
+                >
+                  <span className="font-semibold text-foreground">{member.display_name}</span>
+                  <Badge>{member.role_name}</Badge>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        ) : null}
+
         <section aria-labelledby="leadership-roles-heading">
-          <div className="max-w-2xl">
-            <h2 className="text-xl font-semibold" id="leadership-roles-heading">How club roles support the community</h2>
-            <p className="mt-2 text-sm leading-6 text-[var(--muted)]">Leadership responsibilities are assigned by the club and may be delegated as needed.</p>
-          </div>
+          <SectionHeader
+            description="Leadership responsibilities are assigned by the club and may be delegated as needed."
+            eyebrow="Structure"
+            id="leadership-roles-heading"
+            title="How club roles support the community"
+          />
           <ul className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {roles.map(({ icon: Icon, title, focus }) => (
-              <li className="rounded-xl border border-[var(--border)] p-5" key={title}>
-                <Icon aria-hidden="true" className="size-5 text-[#56d364]" />
-                <h3 className="mt-4 font-semibold">{title}</h3>
-                <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{focus}</p>
+              <li key={title}>
+                <Card className="h-full bg-background">
+                  <Icon aria-hidden="true" className="size-5 text-accent-fg" />
+                  <h3 className="mt-4 font-semibold">{title}</h3>
+                  <p className="mt-2 text-sm leading-6 text-muted">{focus}</p>
+                </Card>
               </li>
             ))}
           </ul>
         </section>
 
-        <Link className="inline-flex items-center gap-2 text-sm font-semibold text-[#56d364] hover:underline" href="/join">
-          Learn how to get involved <ArrowRight aria-hidden="true" className="size-4" />
-        </Link>
+        <div className="grid grid-cols-1 gap-3 sm:max-w-md sm:grid-cols-2">
+          <Link className={buttonClasses({ variant: "primary", size: "md", className: "w-full justify-between" })} href="/join">
+            <span>Learn how to get involved</span>
+            <ArrowRight aria-hidden="true" className="size-4" />
+          </Link>
+          <Link className={buttonClasses({ variant: "outline", size: "md", className: "w-full justify-between" })} href="/projects">
+            <span>Explore projects</span>
+            <ArrowRight aria-hidden="true" className="size-4 text-accent-fg" />
+          </Link>
+        </div>
       </div>
     </PageShell>
   );
