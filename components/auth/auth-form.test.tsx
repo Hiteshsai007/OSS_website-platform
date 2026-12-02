@@ -4,10 +4,8 @@ import { AuthForm } from "./auth-form";
 
 const pushMock = vi.fn();
 const refreshMock = vi.fn();
-const signInWithPasswordMock = vi.fn();
 const signInWithOAuthMock = vi.fn();
-const signUpMock = vi.fn();
-const resendMock = vi.fn();
+const fetchMock = vi.fn();
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -19,10 +17,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/supabase/client", () => ({
   createSupabaseBrowserClient: () => ({
     auth: {
-      signInWithPassword: signInWithPasswordMock,
       signInWithOAuth: signInWithOAuthMock,
-      signUp: signUpMock,
-      resend: resendMock,
     },
   }),
 }));
@@ -30,22 +25,28 @@ vi.mock("@/lib/supabase/client", () => ({
 describe("AuthForm", () => {
   beforeEach(() => {
     window.sessionStorage.clear();
-    signInWithPasswordMock.mockReset();
+    fetchMock.mockReset();
     signInWithOAuthMock.mockReset();
-    signUpMock.mockReset();
-    resendMock.mockReset();
     pushMock.mockReset();
     refreshMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it("re-enables sign-in automatically after the 15-minute failed-attempt cooldown", async () => {
     vi.useFakeTimers();
-    signInWithPasswordMock.mockResolvedValue({
-      error: { message: "Invalid login credentials" },
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: async () => ({
+        success: false,
+        data: null,
+        error: { code: "INVALID_CREDENTIALS", message: "Invalid email or password." },
+      }),
     });
 
     render(<AuthForm mode="login" redirectTo="/dashboard" />);
@@ -89,8 +90,29 @@ describe("AuthForm", () => {
   });
 
   it("offers verification resend immediately after pending email registration", async () => {
-    signUpMock.mockResolvedValue({ data: { session: null }, error: null });
-    resendMock.mockResolvedValue({ error: null });
+    fetchMock
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 201,
+        json: async () => ({
+          success: true,
+          data: {
+            registered: true,
+            verificationRequired: true,
+            message: "Account created. Check your inbox and click the verification link before signing in.",
+          },
+          error: null,
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: { sent: true },
+          error: null,
+        }),
+      });
 
     render(<AuthForm mode="register" redirectTo="/dashboard" />);
 
@@ -119,8 +141,13 @@ describe("AuthForm", () => {
       fireEvent.click(resendBtn);
     });
 
-    expect(resendMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "signup", email: "tarun@svit.edu.in" }),
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "/api/auth/resend-verification",
+      expect.objectContaining({
+        method: "POST",
+        body: expect.stringContaining("tarun@svit.edu.in"),
+      }),
     );
   });
 });

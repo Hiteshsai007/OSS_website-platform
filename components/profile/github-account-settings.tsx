@@ -3,8 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Alert } from "@/components/ui/alert";
+import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/form-controls";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -138,73 +138,111 @@ export function GitHubAccountSettings({
   }
 
   return (
-    <Card className="mt-8 space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-5">
-        <div>
-          <h2 className="text-lg font-semibold">GitHub account</h2>
-          {account ? (
-            <div className="mt-3 space-y-1 text-sm">
-              <p>
-                Connected as{" "}
-                <a className="font-semibold text-accent-fg hover:underline" href={account.profileUrl} rel="noreferrer" target="_blank">
-                  @{account.username}
-                </a>
-              </p>
-              <p className="font-mono text-xs text-muted">
-                Verified {new Date(account.verifiedAt).toLocaleDateString()}
-              </p>
-            </div>
-          ) : (
-            <p className="mt-2 max-w-xl text-sm leading-6 text-muted">
-              Connect the GitHub account you use for open-source work. The platform stores its stable account ID and permitted public profile details.
-            </p>
-          )}
-        </div>
-        <Button
-          disabled={busy || (confirmDisconnect && !reauthPassword)}
-          loading={busy}
-          onClick={account ? disconnectAccount : connectAccount}
-          size="sm"
-          type="button"
-          variant={account ? "destructive" : "outline"}
-        >
-          {busy ? "Please wait..." : account ? confirmDisconnect ? "Verify and disconnect" : "Disconnect GitHub" : "Connect GitHub"}
-        </Button>
+    <section className="overflow-hidden rounded border border-border bg-surface">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-elevated px-4 py-2">
+        <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-muted">
+          External Identity — GitHub
+        </h2>
+        <StatusBadge tone={account ? "success" : "neutral"}>
+          {account ? "Verified" : "Not connected"}
+        </StatusBadge>
       </div>
-      {account && confirmDisconnect && (
-        <div className="max-w-md space-y-3">
-          <Field htmlFor="github-disconnect-password" label="OSS Club password" required>
-            <Input
-              autoComplete="current-password"
+
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-left text-sm">
+          <thead>
+            <tr className="border-b border-border bg-background/60 text-xs font-medium text-muted">
+              <th className="px-4 py-2">Handle</th>
+              <th className="hidden px-4 py-2 sm:table-cell">Verification</th>
+              <th className="px-4 py-2 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="px-4 py-3">
+                {account ? (
+                  <a
+                    className="font-mono text-xs font-semibold text-accent-fg hover:underline"
+                    href={account.profileUrl}
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    @{account.username}
+                  </a>
+                ) : (
+                  <span className="text-xs text-muted">
+                    No GitHub account linked yet. Connect the account you use for club repositories.
+                  </span>
+                )}
+              </td>
+              <td className="hidden px-4 py-3 font-mono text-xs text-muted sm:table-cell">
+                {account ? new Date(account.verifiedAt).toLocaleDateString() : "—"}
+              </td>
+              <td className="px-4 py-3 text-right">
+                <Button
+                  disabled={busy || (confirmDisconnect && !reauthPassword)}
+                  loading={busy}
+                  onClick={account ? disconnectAccount : connectAccount}
+                  size="sm"
+                  type="button"
+                  variant={account ? "destructive" : "outline"}
+                >
+                  {busy
+                    ? "Please wait..."
+                    : account
+                      ? confirmDisconnect
+                        ? "Verify and disconnect"
+                        : "Disconnect GitHub"
+                      : "Connect GitHub"}
+                </Button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      {account && confirmDisconnect ? (
+        <div className="border-t border-border bg-background/50 p-4">
+          <div className="max-w-md space-y-3">
+            <Field htmlFor="github-disconnect-password" label="OSS Club password" required>
+              <Input
+                autoComplete="current-password"
+                disabled={busy}
+                id="github-disconnect-password"
+                onChange={(event) => setReauthPassword(event.target.value)}
+                required
+                type="password"
+                value={reauthPassword}
+              />
+            </Field>
+            <Button
               disabled={busy}
-              id="github-disconnect-password"
-              onChange={(event) => setReauthPassword(event.target.value)}
-              required
-              type="password"
-              value={reauthPassword}
-            />
-          </Field>
-          <Button
-            disabled={busy}
-            onClick={() => {
-              setConfirmDisconnect(false);
-              setReauthPassword("");
-              setMessage("");
-            }}
-            size="sm"
-            type="button"
-            variant="ghost"
-          >
-            Cancel
-          </Button>
+              onClick={() => {
+                setConfirmDisconnect(false);
+                setReauthPassword("");
+                setMessage("");
+              }}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              Cancel
+            </Button>
+          </div>
         </div>
-      )}
-      {message ? <Alert variant={messageVariant}>{message}</Alert> : null}
-      {account && (
-        <p className="text-xs leading-5 text-muted">
-          Disconnecting requires a recent password sign-in and at least one other sign-in method. Afterward, connect the new GitHub account to replace this one.
+      ) : null}
+
+      {message ? (
+        <div className="border-t border-border p-4">
+          <Alert variant={messageVariant}>{message}</Alert>
+        </div>
+      ) : null}
+
+      {account ? (
+        <p className="border-t border-border bg-background/40 px-4 py-2.5 text-xs text-muted">
+          Disconnecting requires password reauthentication and at least one other sign-in method.
         </p>
-      )}
-    </Card>
+      ) : null}
+    </section>
   );
 }

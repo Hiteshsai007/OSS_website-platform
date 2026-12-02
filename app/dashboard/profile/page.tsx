@@ -1,4 +1,5 @@
-import { PageShell } from "@/components/layout/page-shell";
+import Link from "next/link";
+import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { GitHubAccountSettings } from "@/components/profile/github-account-settings";
 import { ProfileEditor } from "@/components/profile/profile-editor";
 import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
@@ -46,7 +47,19 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
   const profile = profileRowSchema.parse(profileResult.data);
 
   return (
-    <PageShell title="Profile" description="Manage the information visible across the OSS Club platform.">
+    <DashboardShell
+      actions={
+        <Link
+          className="inline-flex items-center rounded border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground hover:bg-surface-elevated"
+          href="/dashboard/privacy"
+        >
+          Security &amp; sessions
+        </Link>
+      }
+      crumbLabel="Profile"
+      description="Change public profile fields, visibility settings, developer links, and external identities."
+      title="Change member profile"
+    >
       <ProfileEditor profile={profile} />
       <GitHubAccountSettings
         account={accountResult.data ? {
@@ -56,6 +69,6 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
         } : null}
         linkResult={linkResult === "connected" || linkResult === "error" ? linkResult : null}
       />
-    </PageShell>
+    </DashboardShell>
   );
 }

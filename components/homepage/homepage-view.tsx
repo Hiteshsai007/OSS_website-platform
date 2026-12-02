@@ -22,7 +22,6 @@ import { CoreTeamSection } from "@/components/team/core-team-section";
 import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
-import { HeroGridIsland } from "@/components/motion/hero-grid-island";
 import { Reveal } from "@/components/motion/reveal";
 import { SpotlightCard } from "@/components/motion/spotlight-card";
 import { Badge, StatusBadge } from "@/components/ui/badge";
@@ -75,14 +74,13 @@ type HomepageViewProps = {
 };
 
 function PublicInfoSection({
-  icon: Icon,
   label,
   heading,
   description,
   href,
   linkLabel,
 }: {
-  icon: LucideIcon;
+  icon?: LucideIcon;
   label: string;
   heading: string;
   description: string;
@@ -91,19 +89,14 @@ function PublicInfoSection({
 }) {
   return (
     <Reveal>
-      <section className="mx-auto max-w-6xl px-5 py-10 sm:px-8 sm:py-12">
-        <Card className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
+      <section className="mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-10">
+        <Card className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div className="max-w-3xl">
-            <div className="flex items-center gap-3">
-              <span className="grid size-10 shrink-0 place-items-center rounded-md border border-accent-fg/30 bg-accent/10 text-accent-fg">
-                <Icon aria-hidden="true" className="size-5" />
-              </span>
-              <p className="font-mono text-xs font-medium uppercase tracking-[0.18em] text-accent-fg">
-                {label}
-              </p>
-            </div>
-            <h2 className="mt-4 text-xl font-semibold tracking-tight sm:text-2xl">{heading}</h2>
-            <p className="mt-2 max-w-[65ch] text-sm leading-6 text-muted">{description}</p>
+            <p className="font-mono text-xs font-medium uppercase tracking-wider text-muted">
+              {label}
+            </p>
+            <h2 className="mt-1.5 text-xl font-semibold tracking-tight sm:text-2xl">{heading}</h2>
+            <p className="mt-1.5 max-w-[65ch] text-sm leading-6 text-muted">{description}</p>
           </div>
           <Link
             className={buttonClasses({
@@ -209,7 +202,7 @@ export function HomepageView({
             {githubActivity.length > 0 ? (
               <ul
                 aria-labelledby="github-activity-heading"
-                className="divide-y divide-border rounded-xl border border-border bg-background"
+                className="divide-y divide-border rounded-md border border-border bg-background"
               >
                 {githubActivity.map((item) => (
                   <li
@@ -453,15 +446,15 @@ export function HomepageView({
     cta: (
       <Reveal>
         <section className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
-          <div className="flex flex-col gap-6 rounded-xl border border-accent-fg/35 bg-[linear-gradient(120deg,color-mix(in_oklab,var(--accent)_11%,var(--surface)),var(--surface)_65%)] p-7 sm:p-10 md:flex-row md:items-center md:justify-between">
+            <div className="flex flex-col gap-6 rounded-md border border-border bg-surface p-6 sm:p-8 md:flex-row md:items-center md:justify-between">
             <div className="max-w-2xl">
-              <p className="font-mono text-xs font-medium uppercase tracking-[0.18em] text-accent-fg">
-                Make something that matters
+              <p className="font-mono text-xs font-medium uppercase tracking-wider text-muted">
+                Open contribution
               </p>
-              <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">
+              <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
                 {content.cta_heading}
               </h2>
-              <p className="mt-3 max-w-[65ch] text-sm leading-6 text-muted">
+              <p className="mt-2 max-w-[65ch] text-sm leading-6 text-muted">
                 {content.cta_description}
               </p>
             </div>
@@ -492,14 +485,9 @@ export function HomepageView({
       <SiteHeader />
       <main className="flex-1" id="main" tabIndex={-1}>
         <DevSetupBanner issue={setupIssue} />
-        <section className="relative overflow-hidden border-b border-border bg-surface/45">
-          <HeroGridIsland />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_75%_32%,color-mix(in_oklab,var(--accent)_20%,transparent),transparent_55%),radial-gradient(ellipse_at_22%_18%,color-mix(in_oklab,var(--accent-fg)_10%,transparent),transparent_50%)]"
-          />
+        <section className="relative border-b border-border bg-surface/40">
           {content.hero_image_url ? (
-            <div className="pointer-events-none absolute inset-y-0 right-0 w-1/2 opacity-20 [mask-image:linear-gradient(to_right,transparent,black)]">
+            <div className="pointer-events-none absolute inset-y-0 right-0 w-1/2 opacity-15 [mask-image:linear-gradient(to_right,transparent,black)]">
               <Image
                 alt={content.hero_image_alt}
                 className="object-cover"
@@ -511,7 +499,7 @@ export function HomepageView({
               />
             </div>
           ) : null}
-          <div className="relative mx-auto grid max-w-6xl gap-10 px-5 py-10 sm:px-8 sm:py-14 lg:grid-cols-[1.15fr_0.85fr] lg:items-center lg:gap-12 lg:py-16">
+          <div className="relative mx-auto grid max-w-6xl gap-10 px-5 py-10 sm:px-8 sm:py-12 lg:grid-cols-[1.15fr_0.85fr] lg:items-center lg:gap-12 lg:py-14">
             <div className="flex flex-col justify-center">
               <h1 className="max-w-2xl font-display text-4xl font-bold leading-[1.05] tracking-[-0.03em] text-balance sm:text-5xl lg:text-[3.75rem] xl:text-[4.15rem]">
                 {content.hero_title}
@@ -562,45 +550,39 @@ export function HomepageView({
               <HeroEmblem />
               <aside
                 aria-label="How open-source contributions work"
-                className="w-full rounded-xl border border-border bg-surface/95 p-5 shadow-[var(--shadow-elevated)] backdrop-blur-sm"
+                className="w-full rounded-md border border-border bg-background p-5"
               >
-                <div className="flex items-center justify-between gap-3 border-b border-border pb-3.5">
-                  <div className="flex items-center gap-2.5">
+                <div className="flex items-center justify-between gap-3 border-b border-border pb-3">
+                  <div className="flex items-center gap-2">
                     <GitBranch aria-hidden="true" className="size-4 text-accent-fg" />
                     <p className="font-display text-sm font-semibold text-foreground">Your first contribution</p>
                   </div>
                   <Badge>OPEN SOURCE</Badge>
                 </div>
-                <ol className="mt-4 space-y-3">
-                  <li className="flex gap-3">
-                    <span className="grid size-7 shrink-0 place-items-center rounded-full border border-accent-fg/40 font-mono text-xs text-accent-fg">
-                      1
-                    </span>
+                <ol className="mt-3.5 divide-y divide-border">
+                  <li className="flex gap-3 py-2.5 first:pt-0">
+                    <span className="mt-0.5 font-mono text-xs font-medium text-accent-fg">01</span>
                     <div>
                       <h2 className="text-sm font-semibold">Find something interesting</h2>
-                      <p className="mt-0.5 text-xs leading-5 text-muted sm:text-sm sm:leading-6">
+                      <p className="mt-0.5 text-xs leading-5 text-muted">
                         Browse club projects and choose a problem you want to understand.
                       </p>
                     </div>
                   </li>
-                  <li className="flex gap-3">
-                    <span className="grid size-7 shrink-0 place-items-center rounded-full border border-border font-mono text-xs text-muted">
-                      2
-                    </span>
+                  <li className="flex gap-3 py-2.5">
+                    <span className="mt-0.5 font-mono text-xs font-medium text-muted">02</span>
                     <div>
                       <h2 className="text-sm font-semibold">Start with an issue</h2>
-                      <p className="mt-0.5 text-xs leading-5 text-muted sm:text-sm sm:leading-6">
+                      <p className="mt-0.5 text-xs leading-5 text-muted">
                         Read the project guidance and ask questions before you begin.
                       </p>
                     </div>
                   </li>
-                  <li className="flex gap-3">
-                    <span className="grid size-7 shrink-0 place-items-center rounded-full border border-border font-mono text-xs text-muted">
-                      3
-                    </span>
+                  <li className="flex gap-3 py-2.5 last:pb-0">
+                    <span className="mt-0.5 font-mono text-xs font-medium text-muted">03</span>
                     <div>
                       <h2 className="text-sm font-semibold">Build, share and learn</h2>
-                      <p className="mt-0.5 text-xs leading-5 text-muted sm:text-sm sm:leading-6">
+                      <p className="mt-0.5 text-xs leading-5 text-muted">
                         Work in the open, get feedback and make the project better.
                       </p>
                     </div>

@@ -1,41 +1,63 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { TurnstileWidget } from "@/components/auth/turnstile-widget";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form-controls";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export function VerificationResendForm({ redirectTo = "/dashboard" }: { redirectTo?: string }) {
   const [email, setEmail] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [message, setMessage] = useState("");
   const [variant, setVariant] = useState<"success" | "error">("success");
   const [busy, setBusy] = useState(false);
 
+  const requiresTurnstile = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage("");
+
+    if (requiresTurnstile && !turnstileToken) {
+      setVariant("error");
+      setMessage("Complete the security check before submitting.");
+      return;
+    }
+
     setBusy(true);
 
     try {
-      const supabase = createSupabaseBrowserClient();
-      if (!supabase) {
-        throw new Error("Authentication is not configured. Contact a platform administrator.");
-      }
-      const { error } = await supabase.auth.resend({
-        type: "signup",
-        email,
-        options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(redirectTo)}`,
-        },
+      const response = await fetch("/api/auth/resend-verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email,
+          turnstileToken,
+          redirectPath: redirectTo,
+        }),
       });
-      if (error) throw error;
+      const payload = (await response.json().catch(() => null)) as {
+        data?: { message?: string };
+        error?: { message?: string };
+      } | null;
+
+      if (!response.ok) {
+        throw new Error(payload?.error?.message ?? "Could not send a verification email.");
+      }
+
       setVariant("success");
-      setMessage("If the account needs verification, a confirmation email has been sent.");
+      setMessage(
+        payload?.data?.message ??
+          "If the account needs verification, a confirmation email has been sent.",
+      );
     } catch (caught) {
       setVariant("error");
       setMessage(caught instanceof Error ? caught.message : "Could not send a verification email.");
     } finally {
+      setTurnstileToken(null);
+      setTurnstileResetKey((n) => n + 1);
       setBusy(false);
     }
   }
@@ -52,8 +74,15 @@ export function VerificationResendForm({ redirectTo = "/dashboard" }: { redirect
           onChange={(event) => setEmail(event.target.value)}
         />
       </Field>
+      <TurnstileWidget onToken={setTurnstileToken} resetKey={turnstileResetKey} />
       {message ? <Alert variant={variant}>{message}</Alert> : null}
-      <Button className="w-full" loading={busy} type="submit" variant="primary">
+      <Button
+        className="w-full"
+        disabled={requiresTurnstile && !turnstileToken}
+        loading={busy}
+        type="submit"
+        variant="primary"
+      >
         {busy ? "Sending..." : "Resend verification email"}
       </Button>
     </form>

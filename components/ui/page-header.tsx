@@ -23,36 +23,36 @@ export function PageHeader({
   className?: string;
 }) {
   return (
-    <header className={cn("border-b border-border pb-8 sm:pb-10", className)}>
+    <header className={cn("border-b border-border pb-6", className)}>
       {backHref && backLabel ? (
         <Link
-          className="mb-4 inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold text-accent-fg hover:underline"
+          className="mb-3 inline-flex min-h-9 items-center gap-1 text-sm font-medium text-accent-fg hover:underline"
           href={backHref}
         >
           <ChevronLeft aria-hidden="true" className="size-4" />
           {backLabel}
         </Link>
       ) : null}
-      <div className="flex flex-wrap items-end justify-between gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="max-w-3xl">
           {eyebrow ? (
-            <p className="mb-2.5 font-display text-xs font-semibold uppercase tracking-[0.18em] text-accent-fg">
+            <p className="mb-1.5 font-mono text-xs uppercase tracking-wider text-muted">
               {eyebrow}
             </p>
           ) : null}
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="font-display text-3xl font-bold tracking-[-0.02em] text-balance text-foreground sm:text-4xl lg:text-[2.65rem] lg:leading-[1.12]">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
               {title}
             </h1>
             {badge}
           </div>
           {description ? (
-            <p className="mt-3.5 max-w-[62ch] text-base leading-7 text-muted sm:text-[1.0625rem]">
+            <p className="mt-2 max-w-[65ch] text-sm leading-6 text-muted sm:text-base">
               {description}
             </p>
           ) : null}
         </div>
-        {actions ? <div className="flex flex-wrap items-center gap-3">{actions}</div> : null}
+        {actions ? <div className="flex flex-wrap items-center gap-2.5">{actions}</div> : null}
       </div>
     </header>
   );
