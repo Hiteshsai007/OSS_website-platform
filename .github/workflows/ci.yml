@@ -29,9 +29,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, master, develop, staging]
   push:
-    branches: [main]
+    branches: ['**']
   workflow_dispatch:
 
 concurrency:

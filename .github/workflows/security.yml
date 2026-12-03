@@ -14,9 +14,9 @@ name: Security
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, master, develop, staging]
   push:
-    branches: [main]
+    branches: ['**']
   schedule:
     # Weekly sweep: catches secrets that were pushed before a rule existed and
     # vulnerabilities disclosed after a dependency was merged.
