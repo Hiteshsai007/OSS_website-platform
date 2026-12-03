@@ -45,26 +45,41 @@ export async function listOpenContributionIssues(
     operation: "Contributions",
     onSetupIssue: options?.onSetupIssue,
     run: async (supabase) => {
-      // 1. Load synced club issues from open_contribution_issues view
-      const { data: syncedRows, error } = await supabase
+      // 1. Load filtered synced club issues from open_contribution_issues view (before pagination/capping)
+      let syncedQuery = supabase
         .from("open_contribution_issues")
-        .select("github_item_id,item_number,title,html_url,author_login,labels,created_at,updated_at,repository_full_name,project_id,project_slug,project_title,project_category,project_technologies")
+        .select(
+          "github_item_id,item_number,title,html_url,author_login,labels,created_at,updated_at,repository_full_name,project_id,project_slug,project_title,project_category,project_technologies",
+        );
+
+      if (filters.category) {
+        syncedQuery = syncedQuery.eq("project_category", filters.category);
+      }
+      if (filters.project) {
+        syncedQuery = syncedQuery.eq("project_slug", filters.project);
+      }
+      if (filters.technology) {
+        syncedQuery = syncedQuery.contains("project_technologies", [filters.technology]);
+      }
+
+      const { data: syncedRows, error } = await syncedQuery
         .order("updated_at", { ascending: false })
-        .limit(200);
+        .limit(1000);
 
       throwSupabaseQueryError("load open contribution issues", error);
 
-      const merged: ContributionIssue[] = z
+      const syncedIssues: ContributionIssue[] = z
         .array(contributionIssueSchema)
         .parse(syncedRows ?? [])
         .map((item) => ({ ...item, can_request_assignment: true }));
 
-      const seenReposWithSyncedIssues = new Set(
-        merged.map((item) => item.project_id),
+      const seenIssueKeys = new Set(
+        syncedIssues.map((item) => `${item.repository_full_name.toLowerCase()}#${item.item_number}`),
       );
+      const merged: ContributionIssue[] = [...syncedIssues];
 
       // 2. Load active public projects (including BullBridge, AgentForge, Dropout Signal, etc.)
-      const { data: publicProjects } = await supabase
+      let projectsQuery = supabase
         .from("projects")
         .select("id, slug, title, category, technologies, repository_url, source")
         .eq("visibility", "public")
@@ -72,18 +87,22 @@ export async function listOpenContributionIssues(
         .not("repository_url", "is", null)
         .order("display_order", { ascending: true });
 
-      const missingProjects = (publicProjects ?? []).filter(
-        (proj) => !seenReposWithSyncedIssues.has(proj.id),
-      );
+      if (filters.category) projectsQuery = projectsQuery.eq("category", filters.category);
+      if (filters.project) projectsQuery = projectsQuery.eq("slug", filters.project);
 
-      // Fetch live cached open issues for repositories not yet populated in open_contribution_issues
+      const { data: publicProjects } = await projectsQuery;
+
+      // Merge live cached open issues per (repository_full_name, item_number) without excluding entire projects
       const liveBatches = await Promise.all(
-        missingProjects.map(async (proj) => {
+        (publicProjects ?? []).map(async (proj) => {
           const parsedRepo = parseGitHubRepositoryUrl(proj.repository_url);
           if (!parsedRepo) return [];
           const snapshot = await fetchPublicGitHubRepoSnapshot(parsedRepo.fullName);
           return snapshot.issues
             .filter((issue) => issue.state === "open")
+            .filter(
+              (issue) => !seenIssueKeys.has(`${parsedRepo.fullName.toLowerCase()}#${issue.number}`),
+            )
             .map<ContributionIssue>((gh) => ({
               github_item_id: gh.id,
               item_number: gh.number,

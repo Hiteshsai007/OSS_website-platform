@@ -12,6 +12,7 @@ import {
   type RepositoryIssueFilters,
   type RepositoryWorkspaceContext,
 } from "@/lib/issues/repository-service";
+import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 
 function normalizeHexColor(raw?: string | null): string {
   const cleaned = (raw ?? "").replace(/^#/, "");
@@ -383,6 +384,21 @@ export async function getIssueDetailWithFallback(
     const dbDetail = await getIssueDetailByNumber(supabase, workspace.repository.id, issueNumber, viewerUserId);
     if (dbDetail) {
       return dbDetail;
+    }
+
+    // Do not leak archived or confidential DB issues via public GitHub fallback.
+    const secretSupabase = createSupabaseSecretClient();
+    if (secretSupabase) {
+      const { data: hiddenRow } = await secretSupabase
+        .from("issues")
+        .select("id")
+        .eq("repository_id", workspace.repository.id)
+        .eq("issue_number", issueNumber)
+        .or("is_archived.eq.true,is_confidential.eq.true")
+        .maybeSingle();
+      if (hiddenRow) {
+        return null;
+      }
     }
   }
 

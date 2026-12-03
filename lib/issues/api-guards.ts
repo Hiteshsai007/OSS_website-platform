@@ -107,21 +107,31 @@ export async function pushIssueUpdateToGitHub(
     return { synced: false, syncState: "pending_update", syncError: tokenResult.message };
   }
 
+  const syncStartedIso = new Date().toISOString();
   try {
     const writer = createUserGitHubWriter(tokenResult.accessToken);
     const res = await writer.updateIssue(repository.full_name, issue.issue_number, patch);
 
-    await secretSupabase
-      .from("github_sync_jobs")
-      .update({
-        status: "completed",
-        completed_at: new Date().toISOString(),
-        last_error: "Superseded by newer successful sync",
-        updated_at: new Date().toISOString(),
-      })
-      .eq("issue_id", issue.id)
-      .in("operation_type", ["issue.update", "issue.transition"])
-      .in("status", ["pending", "failed"]);
+    const isFullIssuePatch =
+      patch.title !== undefined && patch.body !== undefined && patch.labels !== undefined;
+    const opsToSupersede: string[] = [];
+    if (isFullIssuePatch) opsToSupersede.push("issue.update");
+    if (patch.state !== undefined) opsToSupersede.push("issue.transition");
+
+    if (opsToSupersede.length > 0) {
+      await secretSupabase
+        .from("github_sync_jobs")
+        .update({
+          status: "completed",
+          completed_at: new Date().toISOString(),
+          last_error: "Superseded by newer successful sync",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("issue_id", issue.id)
+        .in("operation_type", opsToSupersede)
+        .in("status", ["pending", "failed"])
+        .lte("created_at", syncStartedIso);
+    }
 
     await recordSyncOperation(secretSupabase, {
       repositoryId: repository.id,

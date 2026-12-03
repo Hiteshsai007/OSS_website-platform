@@ -65,6 +65,20 @@ export function validateWorkflowTransition({
     };
   }
 
+  if (!fromStatus && transitions.length > 0) {
+    const canRecoverUnknownStatus =
+      actorRoles.includes("admin") ||
+      actorRoles.includes("lead") ||
+      actorRoles.includes("maintainer");
+    if (!canRecoverUnknownStatus) {
+      return {
+        ok: false,
+        code: "UNKNOWN_CURRENT_STATUS",
+        message: `Current issue status "${fromStatusKey}" is not in the configured workflow. Ask a maintainer to move this issue.`,
+      };
+    }
+  }
+
   if (fromStatus && transitions.length > 0) {
     const rule = transitions.find(
       (item) => item.from_status_id === fromStatus.id && item.to_status_id === toStatus.id,
@@ -124,7 +138,17 @@ export function validateWorkflowTransition({
   };
 }
 
-const acyclicRelationshipTypes = new Set<RelationshipType>(["blocks", "parent_of", "causes", "duplicates"]);
+const relationshipPairMap: Record<RelationshipType, { group: string; reverse: boolean } | undefined> = {
+  blocks: { group: "blocks", reverse: false },
+  is_blocked_by: { group: "blocks", reverse: true },
+  parent_of: { group: "parent_of", reverse: false },
+  child_of: { group: "parent_of", reverse: true },
+  causes: { group: "causes", reverse: false },
+  is_caused_by: { group: "causes", reverse: true },
+  duplicates: { group: "duplicates", reverse: false },
+  is_duplicated_by: { group: "duplicates", reverse: true },
+  relates_to: undefined,
+};
 
 export function wouldCreateRelationshipCycle(
   existingEdges: Array<{ source_issue_id: string; target_issue_id: string; relationship_type: RelationshipType }>,
@@ -135,24 +159,31 @@ export function wouldCreateRelationshipCycle(
   if (sourceIssueId === targetIssueId) {
     return true;
   }
-  if (!acyclicRelationshipTypes.has(relationshipType)) {
+  const pair = relationshipPairMap[relationshipType];
+  if (!pair) {
     return false;
   }
 
+  const canonicalSrc = pair.reverse ? targetIssueId : sourceIssueId;
+  const canonicalDst = pair.reverse ? sourceIssueId : targetIssueId;
+
   const adjacency = new Map<string, string[]>();
   for (const edge of existingEdges) {
-    if (edge.relationship_type !== relationshipType) continue;
-    const neighbors = adjacency.get(edge.source_issue_id) ?? [];
-    neighbors.push(edge.target_issue_id);
-    adjacency.set(edge.source_issue_id, neighbors);
+    const edgePair = relationshipPairMap[edge.relationship_type];
+    if (!edgePair || edgePair.group !== pair.group) continue;
+    const u = edgePair.reverse ? edge.target_issue_id : edge.source_issue_id;
+    const v = edgePair.reverse ? edge.source_issue_id : edge.target_issue_id;
+    const neighbors = adjacency.get(u) ?? [];
+    neighbors.push(v);
+    adjacency.set(u, neighbors);
   }
 
   const visited = new Set<string>();
-  const stack = [targetIssueId];
+  const stack = [canonicalDst];
   while (stack.length > 0) {
     const current = stack.pop();
     if (!current || visited.has(current)) continue;
-    if (current === sourceIssueId) {
+    if (current === canonicalSrc) {
       return true;
     }
     visited.add(current);

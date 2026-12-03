@@ -90,17 +90,40 @@ export async function POST(
     if (!tokenResult.ok) {
       return apiError(tokenResult.code, tokenResult.message, 412);
     }
-    authorGitHubLogin = tokenResult.githubUsername;
 
-    try {
-      const writer = createUserGitHubWriter(tokenResult.accessToken);
-      const res = await writer.createComment(repo.full_name, issue.issue_number, validated.data.body);
-      githubCommentId = res.data?.id ?? null;
-      syncState = "synced";
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to publish comment to GitHub.";
-      syncState = error instanceof GitHubSyncWriteError && error.retryable ? "pending_create" : "sync_failed";
-      syncError = message;
+    const { data: prePublishCheck } = await actor.secretSupabase
+      .from("issues")
+      .select("is_confidential")
+      .eq("id", issue.id)
+      .maybeSingle();
+
+    if (prePublishCheck && !prePublishCheck.is_confidential) {
+      authorGitHubLogin = tokenResult.githubUsername;
+      try {
+        const writer = createUserGitHubWriter(tokenResult.accessToken);
+        const res = await writer.createComment(repo.full_name, issue.issue_number, validated.data.body);
+        const createdCommentId = res.data?.id ?? null;
+
+        const { data: postPublishCheck } = await actor.secretSupabase
+          .from("issues")
+          .select("is_confidential")
+          .eq("id", issue.id)
+          .maybeSingle();
+
+        if (postPublishCheck?.is_confidential && createdCommentId) {
+          // Issue became confidential while comment was in flight; remove public GitHub copy immediately.
+          await writer.deleteComment(repo.full_name, createdCommentId).catch(() => undefined);
+          githubCommentId = null;
+          syncState = "local_only";
+        } else {
+          githubCommentId = createdCommentId;
+          syncState = "synced";
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Failed to publish comment to GitHub.";
+        syncState = error instanceof GitHubSyncWriteError && error.retryable ? "pending_create" : "sync_failed";
+        syncError = message;
+      }
     }
   }
 
@@ -125,7 +148,7 @@ export async function POST(
   }
 
   if (syncState === "pending_create" || syncState === "sync_failed") {
-    await enqueueGitHubSyncJob(actor.secretSupabase, {
+    const enqueuedId = await enqueueGitHubSyncJob(actor.secretSupabase, {
       repositoryId: repo.id,
       issueId: issue.id,
       commentId: inserted.id,
@@ -135,6 +158,15 @@ export async function POST(
       correlationId,
       lastError: syncError,
     });
+    if (!enqueuedId) {
+      await actor.secretSupabase
+        .from("issue_comments")
+        .update({
+          sync_state: "sync_failed",
+          sync_error: "Unable to queue automatic GitHub retry; trigger manual retry.",
+        })
+        .eq("id", inserted.id);
+    }
   } else if (githubCommentId) {
     await recordSyncOperation(actor.secretSupabase, {
       repositoryId: repo.id,

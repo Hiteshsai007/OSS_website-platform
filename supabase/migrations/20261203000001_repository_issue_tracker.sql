@@ -144,6 +144,7 @@ create table public.project_repositories (
   installation_id bigint check (installation_id is null or installation_id > 0),
   default_workflow_id uuid,
   github_last_synced_at timestamptz,
+  github_last_webhook_at timestamptz,
   github_sync_cursor text,
   last_allocated_issue_number integer not null default 0 check (last_allocated_issue_number >= 0),
   last_sync_status text not null default 'pending'
@@ -459,8 +460,8 @@ begin
 end;
 $$;
 
-revoke execute on function public.allocate_repository_issue_number(uuid) from public, anon;
-grant execute on function public.allocate_repository_issue_number(uuid) to authenticated, service_role;
+revoke execute on function public.allocate_repository_issue_number(uuid) from public, anon, authenticated;
+grant execute on function public.allocate_repository_issue_number(uuid) to service_role;
 
 -- 8. Label links, Comments, Activity, Status History
 create table public.issue_label_links (
@@ -545,19 +546,41 @@ set search_path = ''
 as $$
 declare
   has_cycle boolean := false;
+  canonical_fwd text;
+  canonical_rev text;
+  edge_src uuid;
+  edge_dst uuid;
 begin
-  if new.relationship_type in ('blocks', 'parent_of', 'causes', 'duplicates') then
-    with recursive graph(node_id, depth) as (
-      select new.target_issue_id, 1
+  case new.relationship_type
+    when 'blocks' then canonical_fwd := 'blocks'; canonical_rev := 'is_blocked_by'; edge_src := new.source_issue_id; edge_dst := new.target_issue_id;
+    when 'is_blocked_by' then canonical_fwd := 'blocks'; canonical_rev := 'is_blocked_by'; edge_src := new.target_issue_id; edge_dst := new.source_issue_id;
+    when 'parent_of' then canonical_fwd := 'parent_of'; canonical_rev := 'child_of'; edge_src := new.source_issue_id; edge_dst := new.target_issue_id;
+    when 'child_of' then canonical_fwd := 'parent_of'; canonical_rev := 'child_of'; edge_src := new.target_issue_id; edge_dst := new.source_issue_id;
+    when 'causes' then canonical_fwd := 'causes'; canonical_rev := 'is_caused_by'; edge_src := new.source_issue_id; edge_dst := new.target_issue_id;
+    when 'is_caused_by' then canonical_fwd := 'causes'; canonical_rev := 'is_caused_by'; edge_src := new.target_issue_id; edge_dst := new.source_issue_id;
+    when 'duplicates' then canonical_fwd := 'duplicates'; canonical_rev := 'is_duplicated_by'; edge_src := new.source_issue_id; edge_dst := new.target_issue_id;
+    when 'is_duplicated_by' then canonical_fwd := 'duplicates'; canonical_rev := 'is_duplicated_by'; edge_src := new.target_issue_id; edge_dst := new.source_issue_id;
+    else canonical_fwd := null;
+  end case;
+
+  if canonical_fwd is not null then
+    with recursive directed_edges(src_id, dst_id) as (
+      select
+        case when ir.relationship_type = canonical_fwd then ir.source_issue_id else ir.target_issue_id end,
+        case when ir.relationship_type = canonical_fwd then ir.target_issue_id else ir.source_issue_id end
+      from public.issue_relationships ir
+      where ir.relationship_type in (canonical_fwd, canonical_rev)
+        and (tg_op = 'INSERT' or ir.id <> new.id)
+    ),
+    graph(node_id, depth) as (
+      select edge_dst, 1
       union all
-      select ir.target_issue_id, g.depth + 1
+      select de.dst_id, g.depth + 1
       from graph g
-      join public.issue_relationships ir
-        on ir.source_issue_id = g.node_id
-       and ir.relationship_type = new.relationship_type
+      join directed_edges de on de.src_id = g.node_id
       where g.depth < 32
     )
-    select exists (select 1 from graph where node_id = new.source_issue_id)
+    select exists (select 1 from graph where node_id = edge_src)
     into has_cycle;
 
     if has_cycle then
@@ -926,9 +949,9 @@ insert into public.project_repositories (
 select
   p.id,
   p.github_repository_id,
-  coalesce(gr.owner_login, split_part(regexp_replace(p.repository_url, '^https://github\.com/', ''), '/', 1)),
-  coalesce(gr.name, split_part(regexp_replace(p.repository_url, '^https://github\.com/', ''), '/', 2)),
-  coalesce(gr.full_name, regexp_replace(regexp_replace(p.repository_url, '^https://github\.com/', ''), '/+$', '')),
+  coalesce(gr.owner_login, split_part(regexp_replace(substring(p.repository_url from '^https://github\.com/([^/]+/[^/?#]+)'), '\.git$', ''), '/', 1)),
+  coalesce(gr.name, split_part(regexp_replace(substring(p.repository_url from '^https://github\.com/([^/]+/[^/?#]+)'), '\.git$', ''), '/', 2)),
+  coalesce(gr.full_name, regexp_replace(substring(p.repository_url from '^https://github\.com/([^/]+/[^/?#]+)'), '\.git$', '')),
   lower(regexp_replace(coalesce(gr.name, p.slug), '[^a-zA-Z0-9._-]+', '-', 'g')),
   coalesce(gr.description, p.summary, ''),
   coalesce(gr.repository_url, p.repository_url),
@@ -937,7 +960,7 @@ select
   coalesce(gr.is_archived, false)
 from public.projects p
 left join public.github_repositories gr on gr.github_repository_id = p.github_repository_id
-where p.repository_url ~ '^https://github\.com/[^/]+/[^/]+'
+where p.repository_url ~ '^https://github\.com/[^/]+/[^/?#]+'
 on conflict do nothing;
 
 -- 15. Row Level Security & Column Privileges
@@ -1123,6 +1146,37 @@ using (
   )
 );
 
+create or replace function public.enforce_issue_insert_permissions()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if current_setting('role', true) = 'service_role' or public.is_project_maintainer(new.project_id) then
+    return new;
+  end if;
+
+  if new.is_confidential
+     or new.is_locked
+     or new.is_archived
+     or new.github_issue_id is not null
+     or new.assignee_user_id is not null
+     or new.milestone_id is not null
+     or new.status_key <> 'open'
+     or new.github_state <> 'open'
+     or new.sync_state not in ('pending_create', 'local_only') then
+    raise exception 'Only project maintainers may set privileged issue fields on creation' using errcode = '42501';
+  end if;
+
+  return new;
+end;
+$$;
+
+create trigger issues_enforce_insert_permissions
+before insert on public.issues
+for each row execute function public.enforce_issue_insert_permissions();
+
 create policy issues_insert
 on public.issues for insert to authenticated
 with check (
@@ -1142,7 +1196,20 @@ security definer
 set search_path = ''
 as $$
 begin
+  if (new.repository_id is distinct from old.repository_id or new.project_id is distinct from old.project_id)
+     and not exists (
+       select 1 from public.project_repositories pr
+       where pr.id = new.repository_id and pr.project_id = new.project_id
+     ) then
+    raise exception 'Issue repository does not belong to target project' using errcode = '22023';
+  end if;
+
   if current_setting('role', true) = 'service_role' or public.is_project_maintainer(old.project_id) then
+    if new.project_id is distinct from old.project_id
+       and current_setting('role', true) <> 'service_role'
+       and not public.is_project_maintainer(new.project_id) then
+      raise exception 'Maintainer does not have permission on target project' using errcode = '42501';
+    end if;
     return new;
   end if;
 
@@ -1500,6 +1567,93 @@ using (exists (
   join public.project_repositories pr on pr.id = ar.repository_id
   where ar.id = issue_automation_executions.rule_id and public.is_project_maintainer(pr.project_id)
 ));
+
+-- Explicit table privileges aligned with RLS policies
+grant select on
+  public.project_repositories,
+  public.issue_workflows,
+  public.issue_workflow_statuses,
+  public.issue_workflow_transitions,
+  public.issue_labels,
+  public.issue_components,
+  public.issue_versions,
+  public.repository_milestones,
+  public.issues,
+  public.issue_label_links,
+  public.issue_comments,
+  public.issue_activity,
+  public.issue_status_history,
+  public.issue_relationships,
+  public.issue_watchers,
+  public.issue_reactions,
+  public.issue_attachments,
+  public.issue_saved_filters,
+  public.issue_custom_field_definitions,
+  public.issue_custom_field_values,
+  public.issue_boards,
+  public.issue_board_columns,
+  public.issue_board_settings
+to anon, authenticated;
+
+grant select on
+  public.issue_automation_rules,
+  public.issue_automation_executions
+to authenticated;
+
+grant insert, update, delete on
+  public.project_repositories,
+  public.issue_workflows,
+  public.issue_workflow_statuses,
+  public.issue_workflow_transitions,
+  public.issue_labels,
+  public.issue_components,
+  public.issue_versions,
+  public.repository_milestones,
+  public.issues,
+  public.issue_label_links,
+  public.issue_comments,
+  public.issue_activity,
+  public.issue_status_history,
+  public.issue_relationships,
+  public.issue_watchers,
+  public.issue_reactions,
+  public.issue_attachments,
+  public.issue_saved_filters,
+  public.issue_custom_field_definitions,
+  public.issue_custom_field_values,
+  public.issue_boards,
+  public.issue_board_columns,
+  public.issue_board_settings,
+  public.issue_automation_rules
+to authenticated;
+
+grant all on
+  public.project_repositories,
+  public.issue_workflows,
+  public.issue_workflow_statuses,
+  public.issue_workflow_transitions,
+  public.issue_labels,
+  public.issue_components,
+  public.issue_versions,
+  public.repository_milestones,
+  public.issues,
+  public.issue_label_links,
+  public.issue_comments,
+  public.issue_activity,
+  public.issue_status_history,
+  public.issue_relationships,
+  public.issue_watchers,
+  public.issue_reactions,
+  public.issue_attachments,
+  public.issue_saved_filters,
+  public.issue_custom_field_definitions,
+  public.issue_custom_field_values,
+  public.issue_boards,
+  public.issue_board_columns,
+  public.issue_board_settings,
+  public.issue_automation_rules,
+  public.issue_automation_executions
+to service_role;
 
 -- Sync tables locked down to maintainers + service role
 revoke all on public.github_webhook_deliveries, public.github_sync_jobs, public.github_sync_operations from public, anon, authenticated;

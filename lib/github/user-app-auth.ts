@@ -290,7 +290,8 @@ export async function getValidUserGitHubAccessToken(
     await secretSupabase
       .from("github_user_authorizations")
       .update({ authorization_status: "expired", updated_at: new Date().toISOString() })
-      .eq("id", authRow.id);
+      .eq("id", authRow.id)
+      .neq("authorization_status", "revoked");
 
     return {
       ok: false,
@@ -309,7 +310,7 @@ export async function getValidUserGitHubAccessToken(
   }
 
   const now = Date.now();
-  await secretSupabase
+  const { data: persistedRefresh, error: persistError } = await secretSupabase
     .from("github_user_authorizations")
     .update({
       access_token_encrypted: encryptCredentialValue(parsedRefresh.data.access_token),
@@ -325,7 +326,18 @@ export async function getValidUserGitHubAccessToken(
       authorization_status: "active",
       updated_at: new Date(now).toISOString(),
     })
-    .eq("id", authRow.id);
+    .eq("id", authRow.id)
+    .neq("authorization_status", "revoked")
+    .select("id")
+    .maybeSingle();
+
+  if (persistError || !persistedRefresh) {
+    return {
+      ok: false,
+      code: "GITHUB_APP_AUTHORIZATION_EXPIRED",
+      message: "Your GitHub App authorization could not be updated or was revoked. Please reconnect GitHub write access.",
+    };
+  }
 
   return {
     ok: true,

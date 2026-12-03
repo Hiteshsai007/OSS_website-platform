@@ -20,25 +20,36 @@ export async function POST(
     return apiError("ISSUE_NOT_FOUND", "Issue not found or inaccessible.", 404);
   }
 
-  const { data: existing } = await actor.supabase
+  const { data: existing, error: lookupError } = await actor.supabase
     .from("issue_watchers")
     .select("user_id")
     .eq("issue_id", issueId)
     .eq("user_id", actor.user.id)
     .maybeSingle();
 
+  if (lookupError) {
+    return apiError("WATCHER_LOOKUP_FAILED", lookupError.message, 500);
+  }
+
   if (existing) {
-    await actor.supabase
+    const { error: deleteError } = await actor.supabase
       .from("issue_watchers")
       .delete()
       .eq("issue_id", issueId)
       .eq("user_id", actor.user.id);
+    if (deleteError) {
+      return apiError("WATCHER_UPDATE_FAILED", deleteError.message, 500);
+    }
     return apiSuccess({ watching: false });
   }
 
-  await actor.supabase
+  const { error: insertError } = await actor.supabase
     .from("issue_watchers")
     .insert({ issue_id: issueId, user_id: actor.user.id });
+
+  if (insertError) {
+    return apiError("WATCHER_UPDATE_FAILED", insertError.message, 500);
+  }
 
   return apiSuccess({ watching: true });
 }

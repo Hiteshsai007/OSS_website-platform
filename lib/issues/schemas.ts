@@ -232,6 +232,8 @@ export const linkRepositoryInputSchema = z.object({
   sync_enabled: z.boolean().default(true),
 });
 
+const ossSectionsStartMarker = "<!-- oss-club-sections:start -->";
+const ossSectionsEndMarker = "<!-- oss-club-sections:end -->";
 const ossMetaFooterRegex = /\n*<!--\s*oss-club-meta:[^\n]*-->\s*$/;
 const generatedHeadingNames = [
   "Steps to Reproduce",
@@ -248,9 +250,15 @@ export function parseStructuredGitHubIssueBody(rawBody: string): {
   environment: string | null;
 } {
   const normalized = rawBody.replace(/\r\n/g, "\n").trim();
-  if (!ossMetaFooterRegex.test(normalized)) {
+  const startIdx = normalized.indexOf(ossSectionsStartMarker);
+  const endIdx = normalized.indexOf(ossSectionsEndMarker);
+
+  if (startIdx === -1 || endIdx === -1 || endIdx < startIdx) {
+    const bodyOnly = ossMetaFooterRegex.test(normalized)
+      ? normalized.replace(ossMetaFooterRegex, "").trim()
+      : normalized;
     return {
-      body: normalized,
+      body: bodyOnly,
       reproductionSteps: null,
       expectedBehavior: null,
       actualBehavior: null,
@@ -258,22 +266,22 @@ export function parseStructuredGitHubIssueBody(rawBody: string): {
     };
   }
 
-  const withoutMeta = normalized.replace(ossMetaFooterRegex, "").trim();
+  const userBody = normalized.slice(0, startIdx).trim();
+  const generatedBlock = normalized
+    .slice(startIdx + ossSectionsStartMarker.length, endIdx)
+    .trim();
+
   const headingPattern = new RegExp(
     `(?:^|\\n\\n)### (${generatedHeadingNames.join("|")})\\n([\\s\\S]*?)(?=\\n\\n### (?:${generatedHeadingNames.join("|")})\\n|$)`,
     "g",
   );
 
-  let firstHeadingIndex = withoutMeta.length;
   let reproductionSteps: string | null = null;
   let expectedBehavior: string | null = null;
   let actualBehavior: string | null = null;
   let environment: string | null = null;
 
-  for (const match of withoutMeta.matchAll(headingPattern)) {
-    if (typeof match.index === "number" && match.index < firstHeadingIndex) {
-      firstHeadingIndex = match.index;
-    }
+  for (const match of generatedBlock.matchAll(headingPattern)) {
     const heading = match[1];
     const value = (match[2] ?? "").trim() || null;
     if (heading === "Steps to Reproduce") reproductionSteps = value;
@@ -283,7 +291,7 @@ export function parseStructuredGitHubIssueBody(rawBody: string): {
   }
 
   return {
-    body: withoutMeta.slice(0, firstHeadingIndex).trim(),
+    body: userBody,
     reproductionSteps,
     expectedBehavior,
     actualBehavior,
@@ -302,25 +310,29 @@ export function composeStructuredGitHubIssueBody(input: {
   actualBehavior?: string | null;
 }): string {
   const cleanedBody = parseStructuredGitHubIssueBody(input.body).body;
-  const sections: string[] = [];
-  if (cleanedBody) {
-    sections.push(cleanedBody);
-  }
+  const generatedSections: string[] = [];
   if (input.reproductionSteps?.trim()) {
-    sections.push(`### Steps to Reproduce\n${input.reproductionSteps.trim()}`);
+    generatedSections.push(`### Steps to Reproduce\n${input.reproductionSteps.trim()}`);
   }
   if (input.expectedBehavior?.trim()) {
-    sections.push(`### Expected Behavior\n${input.expectedBehavior.trim()}`);
+    generatedSections.push(`### Expected Behavior\n${input.expectedBehavior.trim()}`);
   }
   if (input.actualBehavior?.trim()) {
-    sections.push(`### Actual Behavior\n${input.actualBehavior.trim()}`);
+    generatedSections.push(`### Actual Behavior\n${input.actualBehavior.trim()}`);
   }
   if (input.environment?.trim()) {
-    sections.push(`### Environment\n${input.environment.trim()}`);
+    generatedSections.push(`### Environment\n${input.environment.trim()}`);
   }
 
-  sections.push(
+  const output: string[] = [];
+  if (cleanedBody) {
+    output.push(cleanedBody);
+  }
+  if (generatedSections.length > 0) {
+    output.push(`${ossSectionsStartMarker}\n${generatedSections.join("\n\n")}\n${ossSectionsEndMarker}`);
+  }
+  output.push(
     `<!-- oss-club-meta: type=${input.issueType} severity=${input.severity} priority=${input.priority} -->`,
   );
-  return sections.join("\n\n");
+  return output.join("\n\n");
 }

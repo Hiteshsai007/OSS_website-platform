@@ -88,12 +88,17 @@ export async function GET(request: NextRequest) {
     );
     const [jobQueueSummary, trackerSyncSummary] = await Promise.all([
       processPendingGitHubSyncJobs(supabase, 30),
-      reconcileProjectRepositoryIssues(
-        supabase,
-        githubClient,
-        forceValue === "1" ? null : undefined,
-      ),
+      reconcileProjectRepositoryIssues(supabase, githubClient, {
+        sinceOverride: forceValue === "1" ? null : undefined,
+        budgetMs: 60_000,
+      }),
     ]);
+    if (trackerSyncSummary.repositoriesAttempted > 0 && trackerSyncSummary.repositoriesSynced === 0) {
+      throw new GitHubReconciliationError(
+        "All repository tracker reconciliations failed during cron run.",
+        "tracker_sync_failed",
+      );
+    }
     const finishedAt = Date.now();
     const { error: finishError } = await supabase
       .from("github_sync_state")
@@ -113,10 +118,12 @@ export async function GET(request: NextRequest) {
     }
 
     return NextResponse.json({
-      completed: true,
+      completed: trackerSyncSummary.repositoriesFailed === 0,
       repositoryCount: result.repositoryCount,
       workItemCount: result.workItemCount,
+      trackerRepositoriesAttempted: trackerSyncSummary.repositoriesAttempted,
       trackerRepositoriesSynced: trackerSyncSummary.repositoriesSynced,
+      trackerRepositoriesFailed: trackerSyncSummary.repositoriesFailed,
       trackerIssuesUpserted: trackerSyncSummary.issuesUpserted,
       syncJobsProcessed: jobQueueSummary.processed,
       syncJobsSucceeded: jobQueueSummary.succeeded,

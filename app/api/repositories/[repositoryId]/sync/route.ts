@@ -90,7 +90,7 @@ export async function POST(
 
   const jobId = request.nextUrl.searchParams.get("retryJobId");
   if (jobId) {
-    await actor.secretSupabase
+    const { data: resetJob, error: resetError } = await actor.secretSupabase
       .from("github_sync_jobs")
       .update({
         status: "pending",
@@ -99,18 +99,41 @@ export async function POST(
         last_error: null,
       })
       .eq("id", jobId)
-      .eq("repository_id", repo.id);
+      .eq("repository_id", repo.id)
+      .in("status", ["pending", "failed", "dead_letter"])
+      .select("id")
+      .maybeSingle();
 
-    const processed = await processPendingGitHubSyncJobs(actor.secretSupabase, 10);
-    return apiSuccess({ retriedJobId: jobId, processed });
+    if (resetError || !resetJob) {
+      return apiError(
+        "JOB_RETRY_UNAVAILABLE",
+        resetError?.message ?? "No failed or pending sync job matching that ID can be retried.",
+        resetError ? 500 : 409,
+      );
+    }
+
+    const processed = await processPendingGitHubSyncJobs(actor.secretSupabase, 10, {
+      repositoryId: repo.id,
+    });
+    return apiSuccess({ retriedJobId: resetJob.id, processed });
   }
 
-  const queueResult = await processPendingGitHubSyncJobs(actor.secretSupabase, 20);
-  let reconcileSummary = { repositoriesSynced: 0, issuesUpserted: 0 };
+  const queueResult = await processPendingGitHubSyncJobs(actor.secretSupabase, 20, {
+    repositoryId: repo.id,
+  });
+  let reconcileSummary = {
+    repositoriesAttempted: 0,
+    repositoriesSynced: 0,
+    repositoriesFailed: 0,
+    issuesUpserted: 0,
+  };
 
   try {
     const github = await createGitHubAppClient();
-    reconcileSummary = await reconcileProjectRepositoryIssues(actor.secretSupabase, github, null);
+    reconcileSummary = await reconcileProjectRepositoryIssues(actor.secretSupabase, github, {
+      sinceOverride: null,
+      repositoryId: repo.id,
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "GitHub reconciliation unavailable.";
     return apiSuccess({
