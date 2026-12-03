@@ -1,12 +1,12 @@
 import { createBrowserClient } from "@supabase/ssr";
+import { getPublicSupabaseConfig } from "@/lib/env";
 
 export function createSupabaseBrowserClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const config = getPublicSupabaseConfig();
 
-  if (!url || !key) {
+  if (!config) {
     return null;
   }
 
-  return createBrowserClient(url, key);
+  return createBrowserClient(config.url, config.publishableKey);
 }

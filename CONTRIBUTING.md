@@ -99,28 +99,34 @@ To prevent duplicate effort and ensure fair opportunity:
 
 ### 2. Install Dependencies
 
-We use **pnpm** exclusively for package management:
+We use **pnpm** (`v10.28.0`) exclusively for package management:
 
 ```bash
-# Verify pnpm is installed (v8 or v9 required)
+# Verify pnpm is installed (or run `corepack enable`)
 pnpm -v
 
 # Install project dependencies
-pnpm install
+pnpm install --frozen-lockfile
 ```
 
 > [!CAUTION]
 > Do NOT run `npm install` or `yarn install`. Doing so generates conflicting lockfiles (`package-lock.json` or `yarn.lock`) and will cause automated CI workflows to fail.
 
-### 3. Configure Environment
+### 3. Configure Environment & Self-Hosted Supabase
 
-Copy the example environment configuration:
+For full database, authentication, and RLS features, start Docker (Docker Desktop on Windows/macOS or Docker Engine on Linux) and run:
+
+```bash
+pnpm setup:local
+```
+
+This starts your own self-hosted Supabase stack locally, applies all migrations in `supabase/migrations/`, and writes `.env.local` automatically—no maintainer credentials are required.
+
+For UI-only work without Docker, copy the example template (or leave `.env.local` absent) so public pages fall back gracefully:
 
 ```bash
 cp .env.example .env.local
 ```
-
-For basic UI development, the default mock or placeholder values will suffice. For features requiring database authentication or dynamic Supabase queries, ask maintainers in the club Discord/discussions for development sandbox credentials.
 
 ### 4. Create a Working Branch
 
@@ -267,19 +273,19 @@ Before committing and pushing your code, run the following verification steps lo
 
 ```bash
 # 1. Check TypeScript types
-pnpm typecheck
+pnpm type-check
 
 # 2. Check for ESLint warnings and errors
 pnpm lint
 
-# 3. Check code formatting against Prettier
-pnpm format:check
-
-# If format check fails, automatically format files:
-pnpm format
+# 3. Run unit and integration tests
+pnpm test
 
 # 4. Verify production build compiles without errors
 pnpm build
+
+# 5. Run local Supabase RLS/pgTAP tests (when Docker + local Supabase are running)
+pnpm db:test
 ```
 
 ---
