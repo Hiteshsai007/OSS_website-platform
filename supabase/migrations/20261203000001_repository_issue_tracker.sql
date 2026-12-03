@@ -53,15 +53,6 @@ insert into public.role_permissions (role_id, permission_id)
 select r.id, p.id
 from public.roles r
 join public.permissions p on p.key in (
-  'issues.view', 'issues.export_reports', 'issues.view_sync_logs'
-)
-where r.key = 'faculty_coordinator'
-on conflict do nothing;
-
-insert into public.role_permissions (role_id, permission_id)
-select r.id, p.id
-from public.roles r
-join public.permissions p on p.key in (
   'issues.view', 'issues.create', 'issues.edit_own', 'issues.comment', 'issues.attach_files'
 )
 where r.key = 'member'
@@ -1171,9 +1162,10 @@ with check (exists (
 ));
 
 -- Comments (internal notes isolated from public & non-maintainers)
-create policy issue_comments_read on public.issue_comments for select to anon, authenticated
+create policy issue_comments_public_read on public.issue_comments for select to anon, authenticated
 using (
   not is_deleted
+  and not is_internal
   and exists (
     select 1 from public.issues i
     where i.id = issue_comments.issue_id
@@ -1185,9 +1177,20 @@ using (
         or (select auth.uid()) = i.assignee_user_id
         or public.is_project_maintainer(i.project_id)
       )
+  )
+);
+
+create policy issue_comments_internal_read on public.issue_comments for select to authenticated
+using (
+  not is_deleted
+  and is_internal
+  and exists (
+    select 1 from public.issues i
+    where i.id = issue_comments.issue_id
+      and not i.is_archived
+      and public.can_view_project_repository(i.repository_id)
       and (
-        not issue_comments.is_internal
-        or public.is_project_maintainer(i.project_id)
+        public.is_project_maintainer(i.project_id)
         or public.has_permission('issues.comment_internal')
       )
   )

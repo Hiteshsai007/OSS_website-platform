@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
 import type { GitHubAppClient } from "@/lib/github-app";
 import { fetchPublicGitHubRepoSnapshot } from "@/lib/github/public-issues";
 import {
@@ -352,6 +353,17 @@ export async function upsertRepositoryIssueFromGitHub(
   return { issueId: upserted.id, decision: "apply_inbound" };
 }
 
+const webhookEnvelopeSchema = z.object({
+  action: z.enum(["opened", "edited", "deleted", "closed", "reopened", "created", "labeled", "unlabeled", "assigned", "unassigned", "transferred", "locked", "unlocked", "milestoned", "demilestoned"]).optional(),
+  repository: z.object({ id: z.number().int().positive() }).optional(),
+  issue: githubIssueResponseSchema.optional(),
+  comment: githubCommentResponseSchema.optional(),
+  label: githubLabelResponseSchema.optional(),
+  milestone: githubMilestoneResponseSchema.optional(),
+}).passthrough();
+
+const allowedWebhookEventSchema = z.enum(["issues", "issue_comment", "label", "milestone"]);
+
 export async function ingestRepositoryIssueWebhook(
   supabase: SupabaseClient,
   {
@@ -364,9 +376,10 @@ export async function ingestRepositoryIssueWebhook(
     payload: Record<string, unknown>;
   },
 ) {
-  const repositoryRaw = payload.repository as { id?: number } | undefined;
-  const githubRepoId = typeof repositoryRaw?.id === "number" ? repositoryRaw.id : null;
-  const action = typeof payload.action === "string" ? payload.action : null;
+  const eventParsed = allowedWebhookEventSchema.safeParse(eventName);
+  const envelopeParsed = webhookEnvelopeSchema.safeParse(payload);
+  const githubRepoId = envelopeParsed.success ? (envelopeParsed.data.repository?.id ?? null) : null;
+  const action = envelopeParsed.success ? (envelopeParsed.data.action ?? null) : null;
 
   await supabase.from("github_webhook_deliveries").upsert(
     {
@@ -381,13 +394,16 @@ export async function ingestRepositoryIssueWebhook(
     { onConflict: "delivery_id" },
   );
 
-  if (!githubRepoId) {
+  if (!githubRepoId || !eventParsed.success || !envelopeParsed.success) {
     await supabase
       .from("github_webhook_deliveries")
       .update({ status: "ignored", processed_at: new Date().toISOString() })
       .eq("delivery_id", deliveryId);
     return;
   }
+
+  const verifiedEvent = eventParsed.data;
+  const verifiedEnvelope = envelopeParsed.data;
 
   const { data: repo } = await supabase
     .from("project_repositories")
@@ -405,14 +421,13 @@ export async function ingestRepositoryIssueWebhook(
   }
 
   try {
-    if (eventName === "issues" && payload.issue) {
-      await upsertRepositoryIssueFromGitHub(supabase, repo, payload.issue, "webhook");
-    } else if (eventName === "issue_comment" && payload.issue && payload.comment) {
-      const { issueId } = await upsertRepositoryIssueFromGitHub(supabase, repo, payload.issue, "webhook");
-      const commentParsed = githubCommentResponseSchema.safeParse(payload.comment);
-      if (issueId && commentParsed.success) {
-        const ghComment = commentParsed.data;
-        if (action === "deleted") {
+    if (verifiedEvent === "issues" && verifiedEnvelope.issue) {
+      await upsertRepositoryIssueFromGitHub(supabase, repo, verifiedEnvelope.issue, "webhook");
+    } else if (verifiedEvent === "issue_comment" && verifiedEnvelope.issue && verifiedEnvelope.comment) {
+      const { issueId } = await upsertRepositoryIssueFromGitHub(supabase, repo, verifiedEnvelope.issue, "webhook");
+      const ghComment = verifiedEnvelope.comment;
+      if (issueId) {
+        if (verifiedEnvelope.action === "deleted") {
           await supabase
             .from("issue_comments")
             .update({ is_deleted: true, sync_state: "synced", updated_at: new Date().toISOString() })
@@ -435,58 +450,54 @@ export async function ingestRepositoryIssueWebhook(
           );
         }
       }
-    } else if (eventName === "label" && payload.label) {
-      const labelParsed = githubLabelResponseSchema.safeParse(payload.label);
-      if (labelParsed.success) {
-        if (action === "deleted") {
-          await supabase
-            .from("issue_labels")
-            .delete()
-            .eq("repository_id", repo.id)
-            .ilike("name", labelParsed.data.name);
-        } else {
-          await supabase.from("issue_labels").upsert(
-            {
-              repository_id: repo.id,
-              github_label_id: labelParsed.data.id,
-              name: labelParsed.data.name.slice(0, 80),
-              color: normalizeLabelColor(labelParsed.data.color),
-              description: (labelParsed.data.description ?? "").slice(0, 200),
-              sync_state: "synced",
-              synced_at: new Date().toISOString(),
-            },
-            { onConflict: "repository_id,lower(name)" },
-          );
-        }
+    } else if (verifiedEvent === "label" && verifiedEnvelope.label) {
+      const ghLabel = verifiedEnvelope.label;
+      if (verifiedEnvelope.action === "deleted") {
+        await supabase
+          .from("issue_labels")
+          .delete()
+          .eq("repository_id", repo.id)
+          .ilike("name", ghLabel.name);
+      } else {
+        await supabase.from("issue_labels").upsert(
+          {
+            repository_id: repo.id,
+            github_label_id: ghLabel.id,
+            name: ghLabel.name.slice(0, 80),
+            color: normalizeLabelColor(ghLabel.color),
+            description: (ghLabel.description ?? "").slice(0, 200),
+            sync_state: "synced",
+            synced_at: new Date().toISOString(),
+          },
+          { onConflict: "repository_id,lower(name)" },
+        );
       }
-    } else if (eventName === "milestone" && payload.milestone) {
-      const msParsed = githubMilestoneResponseSchema.safeParse(payload.milestone);
-      if (msParsed.success) {
-        if (action === "deleted") {
-          await supabase
-            .from("repository_milestones")
-            .delete()
-            .eq("repository_id", repo.id)
-            .eq("github_milestone_number", msParsed.data.number);
-        } else {
-          await supabase.from("repository_milestones").upsert(
-            {
-              repository_id: repo.id,
-              github_milestone_id: msParsed.data.id,
-              github_milestone_number: msParsed.data.number,
-              title: msParsed.data.title,
-              description: msParsed.data.description ?? "",
-              state: msParsed.data.state,
-              due_on: msParsed.data.due_on ?? null,
-              closed_at: msParsed.data.closed_at ?? null,
-              open_issues_count: msParsed.data.open_issues ?? 0,
-              closed_issues_count: msParsed.data.closed_issues ?? 0,
-              sync_state: "synced",
-              synced_at: new Date().toISOString(),
-            },
-            { onConflict: "repository_id,github_milestone_number" },
-          );
-        }
+    } else if (verifiedEvent === "milestone" && verifiedEnvelope.milestone) {
+      const ghMilestone = verifiedEnvelope.milestone;
+      if (verifiedEnvelope.action === "deleted") {
+        await supabase
+          .from("repository_milestones")
+          .delete()
+          .eq("repository_id", repo.id)
+          .eq("github_milestone_number", ghMilestone.number);
+      } else {
+        await supabase.from("repository_milestones").upsert(
+          {
+            repository_id: repo.id,
+            github_milestone_id: ghMilestone.id,
+            github_milestone_number: ghMilestone.number,
+            title: ghMilestone.title,
+            description: ghMilestone.description ?? "",
+            state: ghMilestone.state,
+            due_on: ghMilestone.due_on ?? null,
+            closed_at: ghMilestone.closed_at ?? null,
+            open_issues_count: ghMilestone.open_issues ?? 0,
+            closed_issues_count: ghMilestone.closed_issues ?? 0,
+            sync_state: "synced",
+            synced_at: new Date().toISOString(),
+          },
+          { onConflict: "repository_id,github_milestone_number" },
+        );
       }
     }
 
