@@ -1153,7 +1153,8 @@ security definer
 set search_path = ''
 as $$
 begin
-  if current_setting('role', true) = 'service_role' or public.is_project_maintainer(new.project_id) then
+  if current_setting('role', true) is distinct from 'authenticated'
+     or public.is_project_maintainer(new.project_id) then
     return new;
   end if;
 
@@ -1204,9 +1205,10 @@ begin
     raise exception 'Issue repository does not belong to target project' using errcode = '22023';
   end if;
 
-  if current_setting('role', true) = 'service_role' or public.is_project_maintainer(old.project_id) then
+  if current_setting('role', true) is distinct from 'authenticated'
+     or public.is_project_maintainer(old.project_id) then
     if new.project_id is distinct from old.project_id
-       and current_setting('role', true) <> 'service_role'
+       and current_setting('role', true) = 'authenticated'
        and not public.is_project_maintainer(new.project_id) then
       raise exception 'Maintainer does not have permission on target project' using errcode = '42501';
     end if;
