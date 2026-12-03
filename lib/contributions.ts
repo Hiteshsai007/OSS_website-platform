@@ -10,6 +10,7 @@ import {
   type ContributionRequestHistory,
   type ContributionRequestStatus,
 } from "@/lib/contribution-schema";
+import { fetchPublicGitHubRepoSnapshot, parseGitHubRepositoryUrl } from "@/lib/github/public-issues";
 import {
   runPublicSupabaseQuery,
   throwSupabaseQueryError,
@@ -44,39 +45,117 @@ export async function listOpenContributionIssues(
     operation: "Contributions",
     onSetupIssue: options?.onSetupIssue,
     run: async (supabase) => {
-      const offset = (filters.page - 1) * contributionPageSize;
-      let query = supabase
+      // 1. Load synced club issues from open_contribution_issues view
+      const { data: syncedRows, error } = await supabase
         .from("open_contribution_issues")
-        .select("github_item_id,item_number,title,html_url,author_login,labels,created_at,updated_at,repository_full_name,project_id,project_slug,project_title,project_category,project_technologies", { count: "exact" })
+        .select("github_item_id,item_number,title,html_url,author_login,labels,created_at,updated_at,repository_full_name,project_id,project_slug,project_title,project_category,project_technologies")
         .order("updated_at", { ascending: false })
-        .range(offset, offset + contributionPageSize - 1);
+        .limit(200);
 
-      if (filters.q) {
-        const escapedSearch = filters.q.replace(/[\\%_]/g, "\\$&");
-        query = query.ilike("title", `%${escapedSearch}%`);
-      }
-      if (filters.category) {
-        query = query.eq("project_category", filters.category);
-      }
-      if (filters.technology) {
-        query = query.contains("project_technologies", [filters.technology]);
-      }
-      if (filters.project) {
-        query = query.eq("project_slug", filters.project);
-      }
-      if (filters.difficulty === "beginner") {
-        query = query.overlaps("labels", ["good first issue", "beginner"]);
-      }
-
-      const { data, error, count } = await query;
       throwSupabaseQueryError("load open contribution issues", error);
 
-      const issues = z.array(contributionIssueSchema).parse(data ?? []);
-      const totalCount = count ?? issues.length;
+      const merged: ContributionIssue[] = z
+        .array(contributionIssueSchema)
+        .parse(syncedRows ?? [])
+        .map((item) => ({ ...item, can_request_assignment: true }));
+
+      const seenReposWithSyncedIssues = new Set(
+        merged.map((item) => item.project_id),
+      );
+
+      // 2. Load active public projects (including BullBridge, AgentForge, Dropout Signal, etc.)
+      const { data: publicProjects } = await supabase
+        .from("projects")
+        .select("id, slug, title, category, technologies, repository_url, source")
+        .eq("visibility", "public")
+        .eq("status", "active")
+        .not("repository_url", "is", null)
+        .order("display_order", { ascending: true });
+
+      const missingProjects = (publicProjects ?? []).filter(
+        (proj) => !seenReposWithSyncedIssues.has(proj.id),
+      );
+
+      // Fetch live cached open issues for repositories not yet populated in open_contribution_issues
+      const liveBatches = await Promise.all(
+        missingProjects.map(async (proj) => {
+          const parsedRepo = parseGitHubRepositoryUrl(proj.repository_url);
+          if (!parsedRepo) return [];
+          const snapshot = await fetchPublicGitHubRepoSnapshot(parsedRepo.fullName);
+          return snapshot.issues
+            .filter((issue) => issue.state === "open")
+            .map<ContributionIssue>((gh) => ({
+              github_item_id: gh.id,
+              item_number: gh.number,
+              title: gh.title,
+              html_url: gh.html_url,
+              author_login: gh.user?.login ?? null,
+              labels: (gh.labels ?? []).map((l) => l.name),
+              label_details: (gh.labels ?? []).map((l) => ({
+                name: l.name,
+                color: /^[0-9a-fA-F]{6}$/.test((l.color ?? "").replace(/^#/, ""))
+                  ? `#${(l.color ?? "").replace(/^#/, "").toLowerCase()}`
+                  : "#6b7280",
+              })),
+              comments_count: gh.comments ?? 0,
+              can_request_assignment: proj.source === "github_org",
+              created_at: gh.created_at,
+              updated_at: gh.updated_at,
+              repository_full_name: parsedRepo.fullName,
+              project_id: proj.id,
+              project_slug: proj.slug,
+              project_title: proj.title,
+              project_category: proj.category,
+              project_technologies: Array.isArray(proj.technologies) ? proj.technologies : [],
+            }));
+        }),
+      );
+
+      for (const batch of liveBatches) {
+        merged.push(...batch);
+      }
+
+      const filtered = merged.filter((issue) => {
+        if (filters.q) {
+          const q = filters.q.toLowerCase();
+          const numMatch = `#${issue.item_number}`.includes(q);
+          if (
+            !numMatch &&
+            !issue.title.toLowerCase().includes(q) &&
+            !issue.repository_full_name.toLowerCase().includes(q)
+          ) {
+            return false;
+          }
+        }
+        if (filters.category && issue.project_category !== filters.category) {
+          return false;
+        }
+        if (filters.technology && !issue.project_technologies.includes(filters.technology)) {
+          return false;
+        }
+        if (filters.project && issue.project_slug !== filters.project) {
+          return false;
+        }
+        if (
+          filters.difficulty === "beginner" &&
+          !issue.labels.some((lbl) => ["good first issue", "beginner"].includes(lbl.trim().toLowerCase()))
+        ) {
+          return false;
+        }
+        return true;
+      });
+
+      filtered.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+
+      const totalCount = filtered.length;
+      const totalPages = Math.max(1, Math.ceil(totalCount / contributionPageSize));
+      const offset = (filters.page - 1) * contributionPageSize;
+      const issues = filtered.slice(offset, offset + contributionPageSize);
+
       return {
         issues,
         totalCount,
-        totalPages: Math.max(1, Math.ceil(totalCount / contributionPageSize)),
+        totalPages,
         page: filters.page,
       };
     },

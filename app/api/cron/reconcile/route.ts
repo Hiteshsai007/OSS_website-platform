@@ -6,6 +6,10 @@ import {
   GitHubReconciliationError,
   reconcileGitHubData,
 } from "@/lib/github-reconciliation";
+import {
+  processPendingGitHubSyncJobs,
+  reconcileProjectRepositoryIssues,
+} from "@/lib/github/sync-processor";
 
 export const maxDuration = 120;
 
@@ -82,6 +86,14 @@ export async function GET(request: NextRequest) {
       githubClient,
       forceValue === "1" ? null : state.last_success_at,
     );
+    const [jobQueueSummary, trackerSyncSummary] = await Promise.all([
+      processPendingGitHubSyncJobs(supabase, 30),
+      reconcileProjectRepositoryIssues(
+        supabase,
+        githubClient,
+        forceValue === "1" ? null : state.last_success_at,
+      ),
+    ]);
     const finishedAt = Date.now();
     const { error: finishError } = await supabase
       .from("github_sync_state")
@@ -104,6 +116,11 @@ export async function GET(request: NextRequest) {
       completed: true,
       repositoryCount: result.repositoryCount,
       workItemCount: result.workItemCount,
+      trackerRepositoriesSynced: trackerSyncSummary.repositoriesSynced,
+      trackerIssuesUpserted: trackerSyncSummary.issuesUpserted,
+      syncJobsProcessed: jobQueueSummary.processed,
+      syncJobsSucceeded: jobQueueSummary.succeeded,
+      syncJobsFailed: jobQueueSummary.failed,
       durationMs: finishedAt - startedAt,
       rateLimitRemaining: result.rateLimitRemaining,
       rateLimitResetAt: result.rateLimitResetAt,

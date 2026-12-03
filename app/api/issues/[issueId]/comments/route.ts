@@ -1,0 +1,184 @@
+import { randomUUID } from "node:crypto";
+import type { NextRequest } from "next/server";
+import { parseJsonBody } from "@/lib/auth/route-helpers";
+import { createUserGitHubWriter, GitHubSyncWriteError } from "@/lib/github/issue-sync-client";
+import { enqueueGitHubSyncJob, recordSyncOperation } from "@/lib/github/sync-processor";
+import { getValidUserGitHubAccessToken } from "@/lib/github/user-app-auth";
+import { apiError, apiSuccess } from "@/lib/http/api-response";
+import { requireVerifiedIssueActor, resolveIssueActorPermissions } from "@/lib/issues/api-guards";
+import { runRepositoryAutomations } from "@/lib/issues/automation-engine";
+import { dispatchIssueNotifications, extractMentionUsernames } from "@/lib/issues/notifications";
+import { createCommentInputSchema } from "@/lib/issues/schemas";
+
+export async function POST(
+  request: NextRequest,
+  context: { params: Promise<{ issueId: string }> },
+) {
+  const { issueId } = await context.params;
+  const actor = await requireVerifiedIssueActor();
+  if (!actor.ok) return actor.response;
+
+  const { data: issue } = await actor.secretSupabase
+    .from("issues")
+    .select("*")
+    .eq("id", issueId)
+    .eq("is_archived", false)
+    .maybeSingle();
+
+  if (!issue) {
+    return apiError("ISSUE_NOT_FOUND", "Issue not found.", 404);
+  }
+
+  const perms = await resolveIssueActorPermissions(
+    actor.supabase,
+    actor.secretSupabase,
+    issue.project_id,
+    actor.user.id,
+  );
+
+  if (issue.is_locked && !perms.isMaintainer) {
+    return apiError("ISSUE_LOCKED", "This issue is locked to project maintainers.", 403);
+  }
+
+  const parsedBody = await parseJsonBody(request);
+  if (!parsedBody.ok) return parsedBody.response;
+
+  const validated = createCommentInputSchema.safeParse(parsedBody.body);
+  if (!validated.success) {
+    return apiError("VALIDATION_ERROR", validated.error.issues[0]?.message ?? "Invalid comment.", 400);
+  }
+
+  if (validated.data.is_internal && !perms.isMaintainer) {
+    return apiError("FORBIDDEN", "Only project maintainers can post internal notes.", 403);
+  }
+
+  const { data: repo } = await actor.secretSupabase
+    .from("project_repositories")
+    .select("id, slug, full_name, sync_enabled")
+    .eq("id", issue.repository_id)
+    .maybeSingle();
+
+  if (!repo) {
+    return apiError("REPOSITORY_NOT_FOUND", "Linked repository not found.", 404);
+  }
+
+  const correlationId = randomUUID();
+  const shouldSyncGitHub =
+    !validated.data.is_internal &&
+    !issue.is_confidential &&
+    repo.sync_enabled &&
+    issue.github_issue_id !== null;
+
+  let githubCommentId: number | null = null;
+  let authorGitHubLogin: string | null = null;
+  let syncState: "synced" | "pending_create" | "sync_failed" | "local_only" = "local_only";
+  let syncError: string | null = null;
+
+  if (shouldSyncGitHub) {
+    const tokenResult = await getValidUserGitHubAccessToken(actor.secretSupabase, actor.user.id);
+    if (!tokenResult.ok) {
+      return apiError(tokenResult.code, tokenResult.message, 412);
+    }
+    authorGitHubLogin = tokenResult.githubUsername;
+
+    try {
+      const writer = createUserGitHubWriter(tokenResult.accessToken);
+      const res = await writer.createComment(repo.full_name, issue.issue_number, validated.data.body);
+      githubCommentId = res.data?.id ?? null;
+      syncState = "synced";
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to publish comment to GitHub.";
+      syncState = error instanceof GitHubSyncWriteError && error.retryable ? "pending_create" : "sync_failed";
+      syncError = message;
+    }
+  }
+
+  const { data: inserted, error: insertError } = await actor.secretSupabase
+    .from("issue_comments")
+    .insert({
+      issue_id: issue.id,
+      github_comment_id: githubCommentId,
+      author_user_id: actor.user.id,
+      author_github_login: authorGitHubLogin,
+      body: validated.data.body,
+      is_internal: validated.data.is_internal,
+      sync_state: syncState,
+      sync_error: syncError,
+      correlation_id: correlationId,
+    })
+    .select("*")
+    .single();
+
+  if (insertError || !inserted) {
+    return apiError("COMMENT_CREATE_FAILED", insertError?.message ?? "Could not post comment.", 500);
+  }
+
+  if (syncState === "pending_create" || syncState === "sync_failed") {
+    await enqueueGitHubSyncJob(actor.secretSupabase, {
+      repositoryId: repo.id,
+      issueId: issue.id,
+      commentId: inserted.id,
+      actorUserId: actor.user.id,
+      operationType: "comment.create",
+      payload: { issueNumber: issue.issue_number, body: validated.data.body },
+      correlationId,
+      lastError: syncError,
+    });
+  } else if (githubCommentId) {
+    await recordSyncOperation(actor.secretSupabase, {
+      repositoryId: repo.id,
+      issueId: issue.id,
+      actorUserId: actor.user.id,
+      direction: "outbound",
+      operationType: "comment.create",
+      correlationId,
+      outcome: "success",
+      httpStatus: 201,
+    });
+  }
+
+  await actor.secretSupabase.from("issue_activity").insert({
+    issue_id: issue.id,
+    actor_user_id: actor.user.id,
+    actor_github_login: authorGitHubLogin,
+    event_type: validated.data.is_internal ? "internal_note_added" : "comment_added",
+    new_value: { comment_id: inserted.id },
+    source: "platform",
+    correlation_id: correlationId,
+  });
+
+  await runRepositoryAutomations(actor.secretSupabase, {
+    repositoryId: issue.repository_id,
+    issueId: issue.id,
+    triggerEvent: "comment_added",
+    correlationId,
+    issueSnapshot: {
+      issue_type: issue.issue_type,
+      severity: issue.severity,
+      priority: issue.priority,
+      status_key: issue.status_key,
+    },
+  });
+
+  const { data: projectRow } = await actor.secretSupabase
+    .from("projects")
+    .select("slug")
+    .eq("id", issue.project_id)
+    .maybeSingle();
+
+  await dispatchIssueNotifications(actor.secretSupabase, {
+    actorUserId: actor.user.id,
+    projectId: issue.project_id,
+    issueId: issue.id,
+    recipientUserIds: [issue.reporter_user_id, issue.assignee_user_id].filter(Boolean) as string[],
+    mentionedUsernames: extractMentionUsernames(validated.data.body),
+    isInternal: validated.data.is_internal || issue.is_confidential,
+    title: `${validated.data.is_internal ? "Internal note" : "Comment"} on #${issue.issue_number}`,
+    body: validated.data.body.slice(0, 180),
+    href: projectRow?.slug
+      ? `/projects/${projectRow.slug}/repositories/${repo.slug}/issues/${issue.issue_number}`
+      : "/projects",
+  });
+
+  return apiSuccess({ comment: inserted }, 201);
+}
