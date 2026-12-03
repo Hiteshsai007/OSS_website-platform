@@ -69,6 +69,8 @@ describe("setup-local dotenv parsing helpers", () => {
       'EMPTY_QUOTED=""',
       "EMPTY_SINGLE=''",
       'QUOTED_PLACEHOLDER="<your-local-supabase-publishable-key>"',
+      'ADJACENT_COMMENT=<your-local-supabase-publishable-key>#replace-me',
+      'QUOTED_HASH="value#kept"',
       'ESCAPED="hello \\"world\\""',
       "URL_WITH_SPACE =   https://sample-project.supabase.co  ",
     ].join("\n"));
@@ -80,6 +82,8 @@ describe("setup-local dotenv parsing helpers", () => {
       EMPTY_QUOTED: "",
       EMPTY_SINGLE: "",
       QUOTED_PLACEHOLDER: "<your-local-supabase-publishable-key>",
+      ADJACENT_COMMENT: "<your-local-supabase-publishable-key>",
+      QUOTED_HASH: "value#kept",
       ESCAPED: 'hello "world"',
       URL_WITH_SPACE: "https://sample-project.supabase.co",
     });
@@ -106,10 +110,13 @@ describe("setup-local dotenv parsing helpers", () => {
     expect(isPlaceholderOrEmpty("''")).toBe(true);
     expect(isPlaceholderOrEmpty('"   "')).toBe(true);
     expect(isPlaceholderOrEmpty("<your-local-supabase-publishable-key>")).toBe(true);
+    expect(isPlaceholderOrEmpty("<your-local-supabase-publishable-key>#replace-me")).toBe(true);
     expect(isPlaceholderOrEmpty('"<your-local-supabase-publishable-key>"')).toBe(true);
     expect(isPlaceholderOrEmpty("'<your-local-supabase-publishable-key>'")).toBe(true);
     expect(isPlaceholderOrEmpty(" # inline comment")).toBe(true);
+    expect(isPlaceholderOrEmpty("#replace-me")).toBe(true);
     expect(isPlaceholderOrEmpty('"dummy-local-publishable-key"')).toBe(false);
+    expect(isPlaceholderOrEmpty('"dummy#hash-kept"')).toBe(false);
     expect(isPlaceholderOrEmpty("dummy-local-publishable-key")).toBe(false);
   });
 
@@ -343,6 +350,7 @@ describe("syncEnvLocalFile race-safe and symlink-safe file I/O", () => {
     expect(written.NEXT_PUBLIC_SUPABASE_URL).toBe("http://127.0.0.1:54321");
     expect(written.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY).toBe("dummy-local-publishable-key");
     expect(written.SUPABASE_SECRET_KEY).toBe("dummy-local-secret-key");
+    expect(readdirSync(dir).filter((name) => name.includes(".tmp"))).toEqual([]);
 
     if (process.platform !== "win32") {
       expect(statSync(envLocalPath).mode & 0o777).toBe(0o600);

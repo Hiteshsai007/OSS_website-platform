@@ -6,6 +6,7 @@ import {
   constants,
   fchmodSync,
   fstatSync,
+  linkSync,
   openSync,
   readFileSync,
   realpathSync,
@@ -82,7 +83,7 @@ export function decodeEnvValue(rawValue) {
     return trimmed;
   }
 
-  return trimmed.replace(/(?:^|[ \t]+)#.*$/, "").trim();
+  return trimmed.replace(/#.*$/, "").trim();
 }
 
 /**
@@ -459,35 +460,9 @@ function readRegularFile(filePath, { optional = false } = {}) {
   }
 }
 
-function writeNewFileExclusively(filePath, content, mode = 0o600) {
-  let fd;
-  try {
-    fd = openSync(
-      filePath,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NO_FOLLOW_FLAG,
-      mode,
-    );
-  } catch (error) {
-    if (isNodeErrorWithCode(error, "EEXIST")) {
-      return false;
-    }
-    throw error;
-  }
-
-  try {
-    writeFileSync(fd, content, "utf8");
-    if (process.platform !== "win32") {
-      fchmodSync(fd, mode);
-    }
-  } finally {
-    closeSync(fd);
-  }
-  return true;
-}
-
-function replaceFileAtomically(filePath, content, mode = 0o600) {
+function createTempEnvFile(targetPath, content, mode = 0o600) {
   const tempPath = resolve(
-    dirname(filePath),
+    dirname(targetPath),
     `.env.local.${process.pid}.${randomBytes(6).toString("hex")}.tmp`,
   );
   let tempFd;
@@ -505,6 +480,39 @@ function replaceFileAtomically(filePath, content, mode = 0o600) {
     } finally {
       closeSync(tempFd);
     }
+    return tempPath;
+  } catch (error) {
+    try {
+      unlinkSync(tempPath);
+    } catch {
+      // Ignore cleanup errors when removing temp file.
+    }
+    throw error;
+  }
+}
+
+function writeNewFileExclusively(filePath, content, mode = 0o600) {
+  const tempPath = createTempEnvFile(filePath, content, mode);
+  try {
+    linkSync(tempPath, filePath);
+    return true;
+  } catch (error) {
+    if (isNodeErrorWithCode(error, "EEXIST")) {
+      return false;
+    }
+    throw error;
+  } finally {
+    try {
+      unlinkSync(tempPath);
+    } catch {
+      // Ignore cleanup errors when removing temp file.
+    }
+  }
+}
+
+function replaceFileAtomically(filePath, content, mode = 0o600) {
+  const tempPath = createTempEnvFile(filePath, content, mode);
+  try {
     renameSync(tempPath, filePath);
   } catch (error) {
     try {
