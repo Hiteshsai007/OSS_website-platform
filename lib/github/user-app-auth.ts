@@ -77,6 +77,7 @@ export async function exchangeGitHubAppUserCode(
   },
   fetcher: typeof fetch = fetch,
 ) {
+  const { clientId: appId, clientSecret: appCred } = config;
   const response = await fetcher("https://github.com/login/oauth/access_token", {
     method: "POST",
     headers: {
@@ -84,8 +85,8 @@ export async function exchangeGitHubAppUserCode(
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      client_id: config.clientId,
-      client_secret: config.clientSecret,
+      client_id: appId,
+      client_secret: appCred,
       code,
       redirect_uri: redirectUri,
     }),
@@ -268,6 +269,7 @@ export async function getValidUserGitHubAccessToken(
     };
   }
 
+  const { clientId: appId, clientSecret: appCred } = config;
   const refreshToken = decryptCredentialValue(authRow.refresh_token_encrypted);
   const refreshResponse = await fetcher("https://github.com/login/oauth/access_token", {
     method: "POST",
@@ -276,8 +278,8 @@ export async function getValidUserGitHubAccessToken(
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      client_id: config.clientId,
-      client_secret: config.clientSecret,
+      client_id: appId,
+      client_secret: appCred,
       grant_type: "refresh_token",
       refresh_token: refreshToken,
     }),
