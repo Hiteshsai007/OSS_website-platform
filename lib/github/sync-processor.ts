@@ -58,15 +58,15 @@ function normalizeLabelColor(color?: string | null): string {
   return /^[0-9a-fA-F]{6}$/.test(cleaned) ? `#${cleaned.toLowerCase()}` : "#6b7280";
 }
 
-async function resolveUserIdByGitHubLogin(
+async function findProfileIdByHandle(
   supabase: SupabaseClient,
-  login: string | null | undefined,
+  handle: string | null | undefined,
 ): Promise<string | null> {
-  if (!login) return null;
+  if (!handle) return null;
   const { data } = await supabase
     .from("github_accounts")
     .select("user_id")
-    .ilike("username", login)
+    .ilike("username", handle)
     .is("disconnected_at", null)
     .maybeSingle();
   return data?.user_id ?? null;
@@ -218,9 +218,9 @@ export async function upsertRepositoryIssueFromGitHub(
     milestoneId = ms?.id ?? null;
   }
 
-  const reporterUserId = await resolveUserIdByGitHubLogin(supabase, ghIssue.user?.login ?? null);
+  const reporterUserId = await findProfileIdByHandle(supabase, ghIssue.user?.login ?? null);
   const firstAssigneeLogin = ghIssue.assignees?.[0]?.login ?? null;
-  const assigneeUserId = await resolveUserIdByGitHubLogin(supabase, firstAssigneeLogin);
+  const assigneeUserId = await findProfileIdByHandle(supabase, firstAssigneeLogin);
 
   // Preserve granular workflow states like in_progress / in_review while keeping open/closed aligned
   let nextStatusKey = existing?.status_key ?? (ghIssue.state === "closed" ? "closed" : "open");
@@ -353,6 +353,43 @@ export async function upsertRepositoryIssueFromGitHub(
   return { issueId: upserted.id, decision: "apply_inbound" };
 }
 
+async function syncWebhookIssueComment(
+  supabase: SupabaseClient,
+  repo: { id: string; project_id: string },
+  ghIssue: z.infer<typeof githubIssueResponseSchema>,
+  ghComment: z.infer<typeof githubCommentResponseSchema>,
+  isDeleted: boolean,
+) {
+  const { issueId } = await upsertRepositoryIssueFromGitHub(supabase, repo, ghIssue, "webhook");
+  if (!issueId) {
+    return;
+  }
+
+  if (isDeleted) {
+    await supabase
+      .from("issue_comments")
+      .update({ is_deleted: true, sync_state: "synced", updated_at: new Date().toISOString() })
+      .eq("github_comment_id", ghComment.id);
+    return;
+  }
+
+  const authorProfileId = await findProfileIdByHandle(supabase, ghComment.user?.login ?? null);
+  await supabase.from("issue_comments").upsert(
+    {
+      issue_id: issueId,
+      github_comment_id: ghComment.id,
+      author_user_id: authorProfileId,
+      author_github_login: ghComment.user?.login ?? null,
+      body: ghComment.body.slice(0, 30000),
+      is_internal: false,
+      sync_state: "synced",
+      created_at: ghComment.created_at,
+      updated_at: ghComment.updated_at,
+    },
+    { onConflict: "github_comment_id" },
+  );
+}
+
 const webhookEnvelopeSchema = z.object({
   action: z.enum(["opened", "edited", "deleted", "closed", "reopened", "created", "labeled", "unlabeled", "assigned", "unassigned", "transferred", "locked", "unlocked", "milestoned", "demilestoned"]).optional(),
   repository: z.object({ id: z.number().int().positive() }).optional(),
@@ -424,32 +461,13 @@ export async function ingestRepositoryIssueWebhook(
     if (verifiedEvent === "issues" && verifiedEnvelope.issue) {
       await upsertRepositoryIssueFromGitHub(supabase, repo, verifiedEnvelope.issue, "webhook");
     } else if (verifiedEvent === "issue_comment" && verifiedEnvelope.issue && verifiedEnvelope.comment) {
-      const { issueId } = await upsertRepositoryIssueFromGitHub(supabase, repo, verifiedEnvelope.issue, "webhook");
-      const ghComment = verifiedEnvelope.comment;
-      if (issueId) {
-        if (verifiedEnvelope.action === "deleted") {
-          await supabase
-            .from("issue_comments")
-            .update({ is_deleted: true, sync_state: "synced", updated_at: new Date().toISOString() })
-            .eq("github_comment_id", ghComment.id);
-        } else {
-          const authorUserId = await resolveUserIdByGitHubLogin(supabase, ghComment.user?.login ?? null);
-          await supabase.from("issue_comments").upsert(
-            {
-              issue_id: issueId,
-              github_comment_id: ghComment.id,
-              author_user_id: authorUserId,
-              author_github_login: ghComment.user?.login ?? null,
-              body: ghComment.body.slice(0, 30000),
-              is_internal: false,
-              sync_state: "synced",
-              created_at: ghComment.created_at,
-              updated_at: ghComment.updated_at,
-            },
-            { onConflict: "github_comment_id" },
-          );
-        }
-      }
+      await syncWebhookIssueComment(
+        supabase,
+        repo,
+        verifiedEnvelope.issue,
+        verifiedEnvelope.comment,
+        verifiedEnvelope.action === "deleted",
+      );
     } else if (verifiedEvent === "label" && verifiedEnvelope.label) {
       const ghLabel = verifiedEnvelope.label;
       if (verifiedEnvelope.action === "deleted") {
