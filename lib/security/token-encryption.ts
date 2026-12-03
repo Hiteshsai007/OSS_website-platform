@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 
 const tokenPrefix = "v1";
 const hkdfSalt = Buffer.from("oss-club-github-token-envelope-v1", "utf8");
@@ -52,30 +52,13 @@ export function decryptCredentialValue(ciphertext: string, keyMaterial?: string)
 }
 
 export function signOAuthState(payload: string, keyMaterial?: string): string {
-  const key = resolveEncryptionKey(keyMaterial);
-  const mac = createHmac("sha256", key).update(payload).digest("base64url");
-  return `${Buffer.from(payload, "utf8").toString("base64url")}.${mac}`;
+  return encryptCredentialValue(payload, keyMaterial);
 }
 
 export function verifySignedOAuthState(signedState: string, keyMaterial?: string): string | null {
-  const separator = signedState.indexOf(".");
-  if (separator <= 0 || separator === signedState.length - 1) {
-    return null;
-  }
-  const encodedPayload = signedState.slice(0, separator);
-  const providedMac = signedState.slice(separator + 1);
-  let payload: string;
   try {
-    payload = Buffer.from(encodedPayload, "base64url").toString("utf8");
+    return decryptCredentialValue(signedState, keyMaterial);
   } catch {
     return null;
   }
-  const key = resolveEncryptionKey(keyMaterial);
-  const expectedMac = createHmac("sha256", key).update(payload).digest("base64url");
-  const a = Buffer.from(providedMac, "utf8");
-  const b = Buffer.from(expectedMac, "utf8");
-  if (a.length !== b.length || !timingSafeEqual(a, b)) {
-    return null;
-  }
-  return payload;
 }

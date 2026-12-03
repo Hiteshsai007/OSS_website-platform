@@ -12,10 +12,18 @@ import { signOAuthState } from "@/lib/security/token-encryption";
 const oauthStateCookieName = "oss_gh_app_state";
 
 function sanitizeReturnTo(raw: string | null): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) {
     return "/dashboard/profile";
   }
-  return raw;
+  try {
+    const parsed = new URL(raw, "https://oss-club.local");
+    if (parsed.origin !== "https://oss-club.local" || !parsed.pathname.startsWith("/")) {
+      return "/dashboard/profile";
+    }
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return "/dashboard/profile";
+  }
 }
 
 export async function GET(request: NextRequest) {

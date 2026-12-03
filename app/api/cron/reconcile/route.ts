@@ -91,7 +91,7 @@ export async function GET(request: NextRequest) {
       reconcileProjectRepositoryIssues(
         supabase,
         githubClient,
-        forceValue === "1" ? null : state.last_success_at,
+        forceValue === "1" ? null : undefined,
       ),
     ]);
     const finishedAt = Date.now();

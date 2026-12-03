@@ -6,6 +6,7 @@ import {
   pushIssueUpdateToGitHub,
   requireVerifiedIssueActor,
   resolveIssueActorPermissions,
+  validateIssueRepositoryLinks,
 } from "@/lib/issues/api-guards";
 import { runRepositoryAutomations } from "@/lib/issues/automation-engine";
 import { dispatchIssueNotifications } from "@/lib/issues/notifications";
@@ -105,6 +106,24 @@ export async function PATCH(
     if (input.is_confidential !== undefined) updates.is_confidential = input.is_confidential;
   }
 
+  const linkValidationError = await validateIssueRepositoryLinks(
+    actor.secretSupabase,
+    issue.repository_id,
+    {
+      label_ids: perms.isMaintainer ? input.label_ids : undefined,
+      milestone_id: perms.isMaintainer ? input.milestone_id : undefined,
+      component_id: perms.isMaintainer ? input.component_id : undefined,
+      affected_version_id: perms.isMaintainer ? input.affected_version_id : undefined,
+      target_version_id: perms.isMaintainer ? input.target_version_id : undefined,
+      parent_issue_id: perms.isMaintainer ? input.parent_issue_id : undefined,
+      epic_issue_id: perms.isMaintainer ? input.epic_issue_id : undefined,
+    },
+    issue.id,
+  );
+  if (linkValidationError) {
+    return apiError("INVALID_REPOSITORY_REFERENCE", linkValidationError, 400);
+  }
+
   if (input.custom_fields) {
     const { data: defs } = await actor.secretSupabase
       .from("issue_custom_field_definitions")
@@ -184,15 +203,53 @@ export async function PATCH(
     actualBehavior: (updates.actual_behavior ?? issue.actual_behavior) as string | null,
   });
 
+  let patchAssignees: string[] | undefined;
+  if (perms.isMaintainer && input.assignee_user_id !== undefined) {
+    if (input.assignee_user_id) {
+      const { data: assigneeGh } = await actor.secretSupabase
+        .from("github_accounts")
+        .select("username")
+        .eq("user_id", input.assignee_user_id)
+        .is("disconnected_at", null)
+        .maybeSingle();
+      patchAssignees = assigneeGh?.username ? [assigneeGh.username] : [];
+      updates.assignee_github_logins = patchAssignees;
+    } else {
+      patchAssignees = [];
+      updates.assignee_github_logins = [];
+    }
+  }
+
+  let patchMilestone: number | null | undefined;
+  if (perms.isMaintainer && input.milestone_id !== undefined) {
+    if (input.milestone_id) {
+      const { data: milestoneRow } = await actor.secretSupabase
+        .from("repository_milestones")
+        .select("github_milestone_number")
+        .eq("id", input.milestone_id)
+        .eq("repository_id", issue.repository_id)
+        .maybeSingle();
+      patchMilestone = milestoneRow?.github_milestone_number ?? undefined;
+    } else {
+      patchMilestone = null;
+    }
+  }
+
+  const nextConfidential = Boolean(updates.is_confidential ?? issue.is_confidential);
   const syncRes = await pushIssueUpdateToGitHub(actor.secretSupabase, {
     repository: repo,
-    issue,
+    issue: {
+      ...issue,
+      is_confidential: nextConfidential,
+    },
     actorUserId: actor.user.id,
     correlationId,
     patch: {
       title: String(updates.title ?? issue.title),
       body: mergedBody,
       labels: labelNames,
+      ...(patchAssignees !== undefined ? { assignees: patchAssignees } : {}),
+      ...(patchMilestone !== undefined ? { milestone: patchMilestone } : {}),
     },
   });
 

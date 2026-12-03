@@ -111,6 +111,18 @@ export async function pushIssueUpdateToGitHub(
     const writer = createUserGitHubWriter(tokenResult.accessToken);
     const res = await writer.updateIssue(repository.full_name, issue.issue_number, patch);
 
+    await secretSupabase
+      .from("github_sync_jobs")
+      .update({
+        status: "completed",
+        completed_at: new Date().toISOString(),
+        last_error: "Superseded by newer successful sync",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("issue_id", issue.id)
+      .in("operation_type", ["issue.update", "issue.transition"])
+      .in("status", ["pending", "failed"]);
+
     await recordSyncOperation(secretSupabase, {
       repositoryId: repository.id,
       issueId: issue.id,
@@ -152,4 +164,104 @@ export async function pushIssueUpdateToGitHub(
 
     return { synced: false, syncState: "sync_failed", syncError: message };
   }
+}
+
+export async function validateIssueRepositoryLinks(
+  secretSupabase: SupabaseClient,
+  repositoryId: string,
+  links: {
+    label_ids?: string[] | null;
+    milestone_id?: string | null;
+    component_id?: string | null;
+    affected_version_id?: string | null;
+    target_version_id?: string | null;
+    parent_issue_id?: string | null;
+    epic_issue_id?: string | null;
+  },
+  currentIssueId?: string,
+): Promise<string | null> {
+  if (links.parent_issue_id && links.parent_issue_id === currentIssueId) {
+    return "An issue cannot be its own parent.";
+  }
+  if (links.epic_issue_id && links.epic_issue_id === currentIssueId) {
+    return "An issue cannot be its own epic.";
+  }
+
+  const checks: Array<Promise<string | null>> = [];
+
+  if (links.label_ids && links.label_ids.length > 0) {
+    const uniqueLabelIds = [...new Set(links.label_ids)];
+    checks.push(
+      Promise.resolve(
+        secretSupabase
+          .from("issue_labels")
+          .select("id")
+          .eq("repository_id", repositoryId)
+          .in("id", uniqueLabelIds),
+      ).then(({ data }) =>
+        (data?.length ?? 0) === uniqueLabelIds.length ? null : "One or more selected labels do not belong to this repository.",
+      ),
+    );
+  }
+
+  if (links.milestone_id) {
+    checks.push(
+      Promise.resolve(
+        secretSupabase
+          .from("repository_milestones")
+          .select("id")
+          .eq("repository_id", repositoryId)
+          .eq("id", links.milestone_id)
+          .maybeSingle(),
+      ).then(({ data }) => (data ? null : "Selected milestone does not belong to this repository.")),
+    );
+  }
+
+  if (links.component_id) {
+    checks.push(
+      Promise.resolve(
+        secretSupabase
+          .from("issue_components")
+          .select("id")
+          .eq("repository_id", repositoryId)
+          .eq("id", links.component_id)
+          .maybeSingle(),
+      ).then(({ data }) => (data ? null : "Selected component does not belong to this repository.")),
+    );
+  }
+
+  const versionIds = [links.affected_version_id, links.target_version_id].filter(Boolean) as string[];
+  if (versionIds.length > 0) {
+    const uniqueVersionIds = [...new Set(versionIds)];
+    checks.push(
+      Promise.resolve(
+        secretSupabase
+          .from("issue_versions")
+          .select("id")
+          .eq("repository_id", repositoryId)
+          .in("id", uniqueVersionIds),
+      ).then(({ data }) =>
+        (data?.length ?? 0) === uniqueVersionIds.length ? null : "Selected version does not belong to this repository.",
+      ),
+    );
+  }
+
+  const relatedIssueIds = [links.parent_issue_id, links.epic_issue_id].filter(Boolean) as string[];
+  if (relatedIssueIds.length > 0) {
+    const uniqueRelatedIds = [...new Set(relatedIssueIds)];
+    checks.push(
+      Promise.resolve(
+        secretSupabase
+          .from("issues")
+          .select("id")
+          .eq("repository_id", repositoryId)
+          .in("id", uniqueRelatedIds),
+      ).then(({ data }) =>
+        (data?.length ?? 0) === uniqueRelatedIds.length ? null : "Linked parent or epic issue does not belong to this repository.",
+      ),
+    );
+  }
+
+  const errors = await Promise.all(checks);
+  return errors.find(Boolean) ?? null;
 }

@@ -90,12 +90,41 @@ export async function runRepositoryAutomations(
 
     const actions = Array.isArray(rule.actions) ? (rule.actions as AutomationAction[]) : [];
     const issuePatch: Record<string, unknown> = {};
+    let statusTransitionTarget: { key: string; id: string; category: string } | null = null;
 
     for (const action of actions) {
       if (action.type === "set_priority" && action.priority) {
         issuePatch.priority = action.priority;
       } else if (action.type === "set_status" && action.status_key) {
-        issuePatch.status_key = action.status_key;
+        const { data: wf } = await supabase
+          .from("issue_workflows")
+          .select("id")
+          .eq("repository_id", repositoryId)
+          .eq("is_default", true)
+          .maybeSingle();
+
+        const { data: targetStatus } = wf
+          ? await supabase
+              .from("issue_workflow_statuses")
+              .select("id, key, category")
+              .eq("workflow_id", wf.id)
+              .eq("key", action.status_key)
+              .maybeSingle()
+          : { data: null };
+
+        if (targetStatus) {
+          statusTransitionTarget = targetStatus;
+          const isClosing = targetStatus.category === "done";
+          issuePatch.status_id = targetStatus.id;
+          issuePatch.status_key = targetStatus.key;
+          issuePatch.github_state = isClosing ? "closed" : "open";
+          issuePatch.closed_at = isClosing ? new Date().toISOString() : null;
+          issuePatch.state_reason = isClosing
+            ? targetStatus.key === "resolved"
+              ? "completed"
+              : "not_planned"
+            : "reopened";
+        }
       } else if (action.type === "assign_user" && action.user_id) {
         issuePatch.assignee_user_id = action.user_id;
       } else if (action.type === "add_label" && action.label_id) {
@@ -114,7 +143,41 @@ export async function runRepositoryAutomations(
 
     if (Object.keys(issuePatch).length > 0) {
       issuePatch.updated_at = new Date().toISOString();
+      const { data: currentIssue } = await supabase
+        .from("issues")
+        .select("issue_number, github_issue_id, is_confidential, status_key, assignee_user_id, reporter_user_id")
+        .eq("id", issueId)
+        .maybeSingle();
+
       await supabase.from("issues").update(issuePatch).eq("id", issueId);
+
+      if (statusTransitionTarget && currentIssue && currentIssue.status_key !== statusTransitionTarget.key) {
+        await supabase.from("issue_status_history").insert({
+          issue_id: issueId,
+          from_status_key: currentIssue.status_key,
+          to_status_key: statusTransitionTarget.key,
+          source: "automation",
+        });
+
+        const actorId = currentIssue.assignee_user_id ?? currentIssue.reporter_user_id;
+        if (!currentIssue.is_confidential && currentIssue.github_issue_id && actorId) {
+          await supabase.from("github_sync_jobs").insert({
+            repository_id: repositoryId,
+            issue_id: issueId,
+            actor_user_id: actorId,
+            direction: "outbound",
+            operation_type: "issue.transition",
+            payload: {
+              issueNumber: currentIssue.issue_number,
+              state: statusTransitionTarget.category === "done" ? "closed" : "open",
+            },
+            correlation_id: correlationId,
+            status: "pending",
+            attempts: 0,
+            next_retry_at: new Date().toISOString(),
+          });
+        }
+      }
     }
 
     await supabase.from("issue_activity").insert({

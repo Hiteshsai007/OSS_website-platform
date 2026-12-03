@@ -76,8 +76,27 @@ export async function dispatchIssueNotifications(
   }
 
   let finalRecipients = [...candidates];
-  if (isInternal && finalRecipients.length > 0) {
-    // Only notify project maintainers for internal notes!
+  if (finalRecipients.length === 0) return;
+
+  const { data: issueAccess } = await secretSupabase
+    .from("issues")
+    .select(
+      "is_confidential, reporter_user_id, assignee_user_id, project:projects(visibility), repository:project_repositories(is_private, is_active)",
+    )
+    .eq("id", issueId)
+    .maybeSingle();
+
+  if (!issueAccess) return;
+
+  const projectMeta = Array.isArray(issueAccess.project) ? issueAccess.project[0] : issueAccess.project;
+  const repoMeta = Array.isArray(issueAccess.repository) ? issueAccess.repository[0] : issueAccess.repository;
+  if (repoMeta && repoMeta.is_active === false) return;
+
+  const isConfidentialIssue = isInternal || Boolean(issueAccess.is_confidential);
+  const requiresProjectMembership =
+    Boolean(repoMeta?.is_private) || projectMeta?.visibility === "members";
+
+  if (isInternal) {
     const { data: maintainers } = await secretSupabase
       .from("project_members")
       .select("user_id")
@@ -86,6 +105,35 @@ export async function dispatchIssueNotifications(
       .eq("status", "active");
     const allowedSet = new Set((maintainers ?? []).map((m) => m.user_id));
     finalRecipients = finalRecipients.filter((uid) => allowedSet.has(uid));
+  } else if (isConfidentialIssue) {
+    const { data: maintainers } = await secretSupabase
+      .from("project_members")
+      .select("user_id")
+      .eq("project_id", projectId)
+      .in("role", ["lead", "maintainer"])
+      .eq("status", "active");
+    const allowedSet = new Set((maintainers ?? []).map((m) => m.user_id));
+    if (issueAccess.reporter_user_id) allowedSet.add(issueAccess.reporter_user_id);
+    if (issueAccess.assignee_user_id) allowedSet.add(issueAccess.assignee_user_id);
+    finalRecipients = finalRecipients.filter((uid) => allowedSet.has(uid));
+  } else if (requiresProjectMembership) {
+    const { data: members } = await secretSupabase
+      .from("project_members")
+      .select("user_id")
+      .eq("project_id", projectId)
+      .eq("status", "active");
+    const allowedSet = new Set((members ?? []).map((m) => m.user_id));
+    finalRecipients = finalRecipients.filter((uid) => allowedSet.has(uid));
+  }
+
+  if (finalRecipients.length > 0) {
+    const { data: activeProfiles } = await secretSupabase
+      .from("profiles")
+      .select("id")
+      .in("id", finalRecipients)
+      .eq("account_status", "active");
+    const activeSet = new Set((activeProfiles ?? []).map((p) => p.id));
+    finalRecipients = finalRecipients.filter((uid) => activeSet.has(uid));
   }
 
   if (finalRecipients.length === 0) return;

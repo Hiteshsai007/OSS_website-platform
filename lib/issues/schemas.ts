@@ -232,6 +232,65 @@ export const linkRepositoryInputSchema = z.object({
   sync_enabled: z.boolean().default(true),
 });
 
+const ossMetaFooterRegex = /\n*<!--\s*oss-club-meta:[^\n]*-->\s*$/;
+const generatedHeadingNames = [
+  "Steps to Reproduce",
+  "Expected Behavior",
+  "Actual Behavior",
+  "Environment",
+] as const;
+
+export function parseStructuredGitHubIssueBody(rawBody: string): {
+  body: string;
+  reproductionSteps: string | null;
+  expectedBehavior: string | null;
+  actualBehavior: string | null;
+  environment: string | null;
+} {
+  const normalized = rawBody.replace(/\r\n/g, "\n").trim();
+  if (!ossMetaFooterRegex.test(normalized)) {
+    return {
+      body: normalized,
+      reproductionSteps: null,
+      expectedBehavior: null,
+      actualBehavior: null,
+      environment: null,
+    };
+  }
+
+  const withoutMeta = normalized.replace(ossMetaFooterRegex, "").trim();
+  const headingPattern = new RegExp(
+    `(?:^|\\n\\n)### (${generatedHeadingNames.join("|")})\\n([\\s\\S]*?)(?=\\n\\n### (?:${generatedHeadingNames.join("|")})\\n|$)`,
+    "g",
+  );
+
+  let firstHeadingIndex = withoutMeta.length;
+  let reproductionSteps: string | null = null;
+  let expectedBehavior: string | null = null;
+  let actualBehavior: string | null = null;
+  let environment: string | null = null;
+
+  for (const match of withoutMeta.matchAll(headingPattern)) {
+    if (typeof match.index === "number" && match.index < firstHeadingIndex) {
+      firstHeadingIndex = match.index;
+    }
+    const heading = match[1];
+    const value = (match[2] ?? "").trim() || null;
+    if (heading === "Steps to Reproduce") reproductionSteps = value;
+    else if (heading === "Expected Behavior") expectedBehavior = value;
+    else if (heading === "Actual Behavior") actualBehavior = value;
+    else if (heading === "Environment") environment = value;
+  }
+
+  return {
+    body: withoutMeta.slice(0, firstHeadingIndex).trim(),
+    reproductionSteps,
+    expectedBehavior,
+    actualBehavior,
+    environment,
+  };
+}
+
 export function composeStructuredGitHubIssueBody(input: {
   body: string;
   issueType: IssueType;
@@ -242,9 +301,10 @@ export function composeStructuredGitHubIssueBody(input: {
   expectedBehavior?: string | null;
   actualBehavior?: string | null;
 }): string {
+  const cleanedBody = parseStructuredGitHubIssueBody(input.body).body;
   const sections: string[] = [];
-  if (input.body.trim()) {
-    sections.push(input.body.trim());
+  if (cleanedBody) {
+    sections.push(cleanedBody);
   }
   if (input.reproductionSteps?.trim()) {
     sections.push(`### Steps to Reproduce\n${input.reproductionSteps.trim()}`);

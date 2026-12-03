@@ -145,6 +145,7 @@ create table public.project_repositories (
   default_workflow_id uuid,
   github_last_synced_at timestamptz,
   github_sync_cursor text,
+  last_allocated_issue_number integer not null default 0 check (last_allocated_issue_number >= 0),
   last_sync_status text not null default 'pending'
     check (last_sync_status in ('pending', 'healthy', 'degraded', 'paused', 'error')),
   last_sync_error text,
@@ -337,8 +338,7 @@ create table public.repository_milestones (
 create unique index repository_milestones_repo_title_lower_unique
   on public.repository_milestones (repository_id, lower(title));
 create unique index repository_milestones_github_id_unique
-  on public.repository_milestones (repository_id, github_milestone_number)
-  where github_milestone_number is not null;
+  on public.repository_milestones (repository_id, github_milestone_number);
 
 -- 7. Core Issues Table
 create table public.issues (
@@ -437,13 +437,24 @@ security definer
 set search_path = ''
 as $$
 declare
+  current_max integer;
   next_number integer;
 begin
-  perform pg_advisory_xact_lock(hashtext(target_repository_id::text));
-  select coalesce(max(i.issue_number), 0) + 1
-  into next_number
+  select coalesce(max(i.issue_number), 0)
+  into current_max
   from public.issues i
   where i.repository_id = target_repository_id;
+
+  update public.project_repositories pr
+  set last_allocated_issue_number = greatest(pr.last_allocated_issue_number, current_max) + 1,
+      updated_at = now()
+  where pr.id = target_repository_id
+  returning pr.last_allocated_issue_number into next_number;
+
+  if next_number is null then
+    raise exception 'Repository % does not exist', target_repository_id using errcode = '22023';
+  end if;
+
   return next_number;
 end;
 $$;
@@ -1123,6 +1134,58 @@ with check (
     where pr.id = issues.repository_id and pr.project_id = issues.project_id and not pr.is_archived
   )
 );
+
+create or replace function public.enforce_issue_update_permissions()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if current_setting('role', true) = 'service_role' or public.is_project_maintainer(old.project_id) then
+    return new;
+  end if;
+
+  if new.project_id is distinct from old.project_id
+     or new.repository_id is distinct from old.repository_id
+     or new.issue_number is distinct from old.issue_number
+     or new.github_issue_id is distinct from old.github_issue_id
+     or new.github_node_id is distinct from old.github_node_id
+     or new.github_html_url is distinct from old.github_html_url
+     or new.is_confidential is distinct from old.is_confidential
+     or new.is_locked is distinct from old.is_locked
+     or new.is_archived is distinct from old.is_archived
+     or new.status_id is distinct from old.status_id
+     or new.status_key is distinct from old.status_key
+     or new.github_state is distinct from old.github_state
+     or new.state_reason is distinct from old.state_reason
+     or new.resolution is distinct from old.resolution
+     or new.resolution_note is distinct from old.resolution_note
+     or new.assignee_user_id is distinct from old.assignee_user_id
+     or new.assignee_github_logins is distinct from old.assignee_github_logins
+     or new.milestone_id is distinct from old.milestone_id
+     or new.component_id is distinct from old.component_id
+     or new.affected_version_id is distinct from old.affected_version_id
+     or new.target_version_id is distinct from old.target_version_id
+     or new.parent_issue_id is distinct from old.parent_issue_id
+     or new.epic_issue_id is distinct from old.epic_issue_id
+     or new.reporter_user_id is distinct from old.reporter_user_id
+     or new.reporter_github_login is distinct from old.reporter_github_login
+     or new.sync_state is distinct from old.sync_state
+     or new.sync_error is distinct from old.sync_error
+     or new.last_synced_at is distinct from old.last_synced_at
+     or new.closed_at is distinct from old.closed_at
+     or new.closed_by is distinct from old.closed_by then
+    raise exception 'Only project maintainers may modify restricted issue fields' using errcode = '42501';
+  end if;
+
+  return new;
+end;
+$$;
+
+create trigger issues_enforce_update_permissions
+before update on public.issues
+for each row execute function public.enforce_issue_update_permissions();
 
 create policy issues_update
 on public.issues for update to authenticated

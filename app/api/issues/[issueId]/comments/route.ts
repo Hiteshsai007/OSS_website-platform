@@ -18,6 +18,17 @@ export async function POST(
   const actor = await requireVerifiedIssueActor();
   if (!actor.ok) return actor.response;
 
+  const { data: visibleIssue } = await actor.supabase
+    .from("issues")
+    .select("id")
+    .eq("id", issueId)
+    .eq("is_archived", false)
+    .maybeSingle();
+
+  if (!visibleIssue) {
+    return apiError("ISSUE_NOT_FOUND", "Issue not found.", 404);
+  }
+
   const { data: issue } = await actor.secretSupabase
     .from("issues")
     .select("*")

@@ -14,7 +14,18 @@ import {
 const oauthStateCookieName = "oss_gh_app_state";
 
 function buildRedirectUrl(siteUrl: string, returnTo: string, status: string, detail?: string) {
-  const target = new URL(returnTo.startsWith("/") ? returnTo : "/dashboard/profile", siteUrl);
+  const safeBase = new URL(siteUrl).origin;
+  let target = new URL("/dashboard/profile", safeBase);
+  if (returnTo.startsWith("/") && !returnTo.startsWith("//") && !returnTo.startsWith("/\\")) {
+    try {
+      const candidate = new URL(returnTo, safeBase);
+      if (candidate.origin === safeBase && candidate.pathname.startsWith("/")) {
+        target = candidate;
+      }
+    } catch {
+      target = new URL("/dashboard/profile", safeBase);
+    }
+  }
   target.searchParams.set("github_app", status);
   if (detail) {
     target.searchParams.set("github_app_detail", detail);
@@ -70,7 +81,10 @@ export async function GET(request: NextRequest) {
   }
 
   const returnTo =
-    parsedState.returnTo && parsedState.returnTo.startsWith("/") && !parsedState.returnTo.startsWith("//")
+    parsedState.returnTo &&
+    parsedState.returnTo.startsWith("/") &&
+    !parsedState.returnTo.startsWith("//") &&
+    !parsedState.returnTo.startsWith("/\\")
       ? parsedState.returnTo
       : "/dashboard/profile";
 

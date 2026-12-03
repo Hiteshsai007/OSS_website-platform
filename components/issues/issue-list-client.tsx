@@ -110,7 +110,7 @@ export function IssueListClient({
     };
     const params = new URLSearchParams();
     for (const [key, val] of Object.entries(merged)) {
-      if (val && val !== "all") {
+      if (val && (val !== "all" || key === "status")) {
         params.set(key, val);
       }
     }

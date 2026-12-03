@@ -5,7 +5,11 @@ import { createUserGitHubWriter, GitHubSyncWriteError } from "@/lib/github/issue
 import { recordSyncOperation } from "@/lib/github/sync-processor";
 import { getValidUserGitHubAccessToken } from "@/lib/github/user-app-auth";
 import { apiError, apiSuccess } from "@/lib/http/api-response";
-import { requireVerifiedIssueActor, resolveIssueActorPermissions } from "@/lib/issues/api-guards";
+import {
+  requireVerifiedIssueActor,
+  resolveIssueActorPermissions,
+  validateIssueRepositoryLinks,
+} from "@/lib/issues/api-guards";
 import { runRepositoryAutomations } from "@/lib/issues/automation-engine";
 import { dispatchIssueNotifications, extractMentionUsernames } from "@/lib/issues/notifications";
 import { searchRepositoryIssues, type RepositoryIssueFilters } from "@/lib/issues/repository-service";
@@ -81,6 +85,19 @@ export async function POST(
   // Only maintainers/triage can assign someone else or set confidential/milestone on creation unless allowed
   const assigneeUserId = perms.isMaintainer ? (input.assignee_user_id ?? null) : null;
   const correlationId = randomUUID();
+
+  const linkValidationError = await validateIssueRepositoryLinks(actor.secretSupabase, repo.id, {
+    label_ids: input.label_ids,
+    milestone_id: input.milestone_id ?? null,
+    component_id: input.component_id ?? null,
+    affected_version_id: input.affected_version_id ?? null,
+    target_version_id: input.target_version_id ?? null,
+    parent_issue_id: input.parent_issue_id ?? null,
+    epic_issue_id: input.epic_issue_id ?? null,
+  });
+  if (linkValidationError) {
+    return apiError("INVALID_REPOSITORY_REFERENCE", linkValidationError, 400);
+  }
 
   // Validate custom fields before creating
   const { data: cfDefs } = await actor.secretSupabase

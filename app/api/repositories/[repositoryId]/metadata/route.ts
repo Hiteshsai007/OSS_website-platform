@@ -289,6 +289,17 @@ export async function POST(
   }
 
   if (input.kind === "board_column_wip") {
+    const { data: ownedColumn } = await actor.secretSupabase
+      .from("issue_board_columns")
+      .select("id, board:issue_boards!inner(repository_id)")
+      .eq("id", input.column_id)
+      .eq("board.repository_id", repo.id)
+      .maybeSingle();
+
+    if (!ownedColumn) {
+      return apiError("BOARD_COLUMN_NOT_FOUND", "Board column does not belong to this repository.", 404);
+    }
+
     const { data, error } = await actor.secretSupabase
       .from("issue_board_columns")
       .update({ wip_limit: input.wip_limit })
@@ -303,6 +314,17 @@ export async function POST(
   }
 
   if (input.kind === "board_settings") {
+    const { data: ownedBoard } = await actor.secretSupabase
+      .from("issue_boards")
+      .select("id")
+      .eq("id", input.board_id)
+      .eq("repository_id", repo.id)
+      .maybeSingle();
+
+    if (!ownedBoard) {
+      return apiError("BOARD_NOT_FOUND", "Board does not belong to this repository.", 404);
+    }
+
     const { data, error } = await actor.secretSupabase
       .from("issue_board_settings")
       .upsert({

@@ -12,6 +12,7 @@ import {
   GitHubSyncWriteError,
 } from "@/lib/github/issue-sync-client";
 import { getValidUserGitHubAccessToken } from "@/lib/github/user-app-auth";
+import { parseStructuredGitHubIssueBody } from "@/lib/issues/schemas";
 
 export type OutboundSyncOperationType =
   | "issue.update"
@@ -153,12 +154,36 @@ export async function upsertRepositoryIssueFromGitHub(
   }
 
   const ghIssue = parsed.data;
-  const { data: existing } = await supabase
+  const { data: existingByGitHubId } = await supabase
     .from("issues")
-    .select("id, status_key, github_state, sync_state, updated_at, github_updated_at")
+    .select("id, status_key, github_state, sync_state, updated_at, github_updated_at, environment, reproduction_steps, expected_behavior, actual_behavior")
     .eq("repository_id", repository.id)
-    .eq("issue_number", ghIssue.number)
+    .eq("github_issue_id", ghIssue.id)
     .maybeSingle();
+
+  const existing = existingByGitHubId;
+  if (!existing) {
+    const { data: sameNumberRow } = await supabase
+      .from("issues")
+      .select("id, github_issue_id")
+      .eq("repository_id", repository.id)
+      .eq("issue_number", ghIssue.number)
+      .maybeSingle();
+
+    if (sameNumberRow && sameNumberRow.github_issue_id === null) {
+      // Unlinked local-only issue collided with GitHub's issue number; relocate local issue safely.
+      const { data: reassignedNumber } = await supabase.rpc("allocate_repository_issue_number", {
+        target_repository_id: repository.id,
+      });
+      if (reassignedNumber) {
+        await supabase
+          .from("issues")
+          .update({ issue_number: Number(reassignedNumber), updated_at: new Date().toISOString() })
+          .eq("id", sameNumberRow.id)
+          .is("github_issue_id", null);
+      }
+    }
+  }
 
   if (existing) {
     const decision = resolveInboundConflict({
@@ -256,46 +281,48 @@ export async function upsertRepositoryIssueFromGitHub(
       ? ghIssue.state_reason
       : null;
 
-  const { data: upserted, error: upsertError } = await supabase
-    .from("issues")
-    .upsert(
-      {
-        project_id: repository.project_id,
-        repository_id: repository.id,
-        issue_number: ghIssue.number,
-        github_issue_id: ghIssue.id,
-        github_node_id: ghIssue.node_id ?? null,
-        github_html_url: ghIssue.html_url,
-        title: ghIssue.title.slice(0, 500),
-        body: (ghIssue.body ?? "").slice(0, 65000),
-        status_id: statusId,
-        status_key: nextStatusKey,
-        github_state: ghIssue.state,
-        state_reason: normalizedReason,
-        milestone_id: milestoneId,
-        reporter_user_id: reporterUserId,
-        reporter_github_login: ghIssue.user?.login ?? null,
-        assignee_user_id: assigneeUserId,
-        assignee_github_logins: (ghIssue.assignees ?? []).map((a) => a.login),
-        is_locked: Boolean(ghIssue.locked),
-        sync_state: "synced",
-        sync_error: null,
-        last_synced_at: new Date().toISOString(),
-        github_created_at: ghIssue.created_at,
-        github_updated_at: ghIssue.updated_at,
-        closed_at: ghIssue.closed_at ?? null,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "repository_id,issue_number" },
-    )
-    .select("id")
-    .single();
+  const parsedBodySections = parseStructuredGitHubIssueBody(ghIssue.body ?? "");
+  const issueFields = {
+    project_id: repository.project_id,
+    repository_id: repository.id,
+    issue_number: ghIssue.number,
+    github_issue_id: ghIssue.id,
+    github_node_id: ghIssue.node_id ?? null,
+    github_html_url: ghIssue.html_url,
+    title: ghIssue.title.slice(0, 500),
+    body: parsedBodySections.body.slice(0, 65000),
+    environment: parsedBodySections.environment ?? existing?.environment ?? null,
+    reproduction_steps: parsedBodySections.reproductionSteps ?? existing?.reproduction_steps ?? null,
+    expected_behavior: parsedBodySections.expectedBehavior ?? existing?.expected_behavior ?? null,
+    actual_behavior: parsedBodySections.actualBehavior ?? existing?.actual_behavior ?? null,
+    status_id: statusId,
+    status_key: nextStatusKey,
+    github_state: ghIssue.state,
+    state_reason: normalizedReason,
+    milestone_id: milestoneId,
+    reporter_user_id: reporterUserId,
+    reporter_github_login: ghIssue.user?.login ?? null,
+    assignee_user_id: assigneeUserId,
+    assignee_github_logins: (ghIssue.assignees ?? []).map((a) => a.login),
+    is_locked: Boolean(ghIssue.locked),
+    sync_state: "synced",
+    sync_error: null,
+    last_synced_at: new Date().toISOString(),
+    github_created_at: ghIssue.created_at,
+    github_updated_at: ghIssue.updated_at,
+    closed_at: ghIssue.closed_at ?? null,
+    updated_at: new Date().toISOString(),
+  };
+
+  const { data: upserted, error: upsertError } = existing
+    ? await supabase.from("issues").update(issueFields).eq("id", existing.id).select("id").single()
+    : await supabase.from("issues").insert(issueFields).select("id").single();
 
   if (upsertError || !upserted) {
     return { issueId: existing?.id ?? null, decision: "apply_inbound" };
   }
 
-  if (ghIssue.labels && ghIssue.labels.length > 0) {
+  if (ghIssue.labels !== undefined) {
     const labelIds: string[] = [];
     for (const label of ghIssue.labels) {
       const { data: existingLabel } = await supabase
@@ -407,10 +434,14 @@ export async function ingestRepositoryIssueWebhook(
     deliveryId,
     eventName,
     payload,
+    isReplay = false,
+    attemptNumber = 1,
   }: {
     deliveryId: string;
     eventName: string;
     payload: Record<string, unknown>;
+    isReplay?: boolean;
+    attemptNumber?: number;
   },
 ) {
   const eventParsed = allowedWebhookEventSchema.safeParse(eventName);
@@ -418,18 +449,20 @@ export async function ingestRepositoryIssueWebhook(
   const githubRepoId = envelopeParsed.success ? (envelopeParsed.data.repository?.id ?? null) : null;
   const action = envelopeParsed.success ? (envelopeParsed.data.action ?? null) : null;
 
-  await supabase.from("github_webhook_deliveries").upsert(
-    {
-      delivery_id: deliveryId,
-      event_name: eventName,
-      action,
-      github_repository_id: githubRepoId,
-      payload,
-      status: "processing",
-      attempts: 1,
-    },
-    { onConflict: "delivery_id" },
-  );
+  if (!isReplay) {
+    await supabase.from("github_webhook_deliveries").upsert(
+      {
+        delivery_id: deliveryId,
+        event_name: eventName,
+        action,
+        github_repository_id: githubRepoId,
+        payload,
+        status: "processing",
+        attempts: attemptNumber,
+      },
+      { onConflict: "delivery_id" },
+    );
+  }
 
   if (!githubRepoId || !eventParsed.success || !envelopeParsed.success) {
     await supabase
@@ -477,18 +510,28 @@ export async function ingestRepositoryIssueWebhook(
           .eq("repository_id", repo.id)
           .ilike("name", ghLabel.name);
       } else {
-        await supabase.from("issue_labels").upsert(
-          {
-            repository_id: repo.id,
-            github_label_id: ghLabel.id,
-            name: ghLabel.name.slice(0, 80),
-            color: normalizeLabelColor(ghLabel.color),
-            description: (ghLabel.description ?? "").slice(0, 200),
-            sync_state: "synced",
-            synced_at: new Date().toISOString(),
-          },
-          { onConflict: "repository_id,lower(name)" },
-        );
+        const { data: existingLabel } = await supabase
+          .from("issue_labels")
+          .select("id")
+          .eq("repository_id", repo.id)
+          .ilike("name", ghLabel.name)
+          .maybeSingle();
+
+        const labelFields = {
+          repository_id: repo.id,
+          github_label_id: ghLabel.id,
+          name: ghLabel.name.slice(0, 80),
+          color: normalizeLabelColor(ghLabel.color),
+          description: (ghLabel.description ?? "").slice(0, 200),
+          sync_state: "synced",
+          synced_at: new Date().toISOString(),
+        };
+
+        if (existingLabel) {
+          await supabase.from("issue_labels").update(labelFields).eq("id", existingLabel.id);
+        } else {
+          await supabase.from("issue_labels").insert(labelFields);
+        }
       }
     } else if (verifiedEvent === "milestone" && verifiedEnvelope.milestone) {
       const ghMilestone = verifiedEnvelope.milestone;
@@ -534,22 +577,72 @@ export async function ingestRepositoryIssueWebhook(
       .eq("delivery_id", deliveryId);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Webhook processing failure.";
+    const nextStatus = attemptNumber >= 5 ? "dead_letter" : "failed";
+    const backoffSeconds = computeExponentialBackoffSeconds(attemptNumber);
     await supabase
       .from("github_webhook_deliveries")
       .update({
-        status: "failed",
+        status: nextStatus,
         last_error: message.slice(0, 500),
-        next_retry_at: new Date(Date.now() + 60_000).toISOString(),
+        next_retry_at: new Date(Date.now() + backoffSeconds * 1000).toISOString(),
       })
       .eq("delivery_id", deliveryId);
   }
+}
+
+export async function replayFailedWebhookDeliveries(
+  supabase: SupabaseClient,
+  limit = 20,
+): Promise<{ replayed: number }> {
+  const nowIso = new Date().toISOString();
+  const { data: failedDeliveries } = await supabase
+    .from("github_webhook_deliveries")
+    .select("delivery_id, event_name, payload, attempts")
+    .eq("status", "failed")
+    .lte("next_retry_at", nowIso)
+    .order("created_at", { ascending: true })
+    .limit(limit);
+
+  let replayed = 0;
+  for (const delivery of failedDeliveries ?? []) {
+    const nextAttempt = Number(delivery.attempts ?? 1) + 1;
+    const { data: claimed } = await supabase
+      .from("github_webhook_deliveries")
+      .update({ status: "processing", attempts: nextAttempt })
+      .eq("delivery_id", delivery.delivery_id)
+      .eq("status", "failed")
+      .select("delivery_id")
+      .maybeSingle();
+
+    if (!claimed) continue;
+
+    replayed += 1;
+    await ingestRepositoryIssueWebhook(supabase, {
+      deliveryId: delivery.delivery_id,
+      eventName: String(delivery.event_name ?? ""),
+      payload: (delivery.payload ?? {}) as Record<string, unknown>,
+      isReplay: true,
+      attemptNumber: nextAttempt,
+    });
+  }
+
+  return { replayed };
 }
 
 export async function processPendingGitHubSyncJobs(
   supabase: SupabaseClient,
   limit = 20,
 ): Promise<{ processed: number; succeeded: number; failed: number }> {
+  await replayFailedWebhookDeliveries(supabase, limit);
+
   const nowIso = new Date().toISOString();
+  const staleLockCutoff = new Date(Date.now() - 5 * 60_000).toISOString();
+  await supabase
+    .from("github_sync_jobs")
+    .update({ status: "failed", locked_at: null, next_retry_at: nowIso })
+    .eq("status", "processing")
+    .lt("locked_at", staleLockCutoff);
+
   const { data: jobs } = await supabase
     .from("github_sync_jobs")
     .select("*")
@@ -563,15 +656,57 @@ export async function processPendingGitHubSyncJobs(
   let failed = 0;
 
   for (const job of jobs ?? []) {
-    processed += 1;
-    await supabase
+    const { data: claimed } = await supabase
       .from("github_sync_jobs")
       .update({ status: "processing", locked_at: new Date().toISOString() })
-      .eq("id", job.id);
+      .eq("id", job.id)
+      .in("status", ["pending", "failed"])
+      .select("id")
+      .maybeSingle();
+
+    if (!claimed) continue;
+    processed += 1;
 
     try {
       if (!job.actor_user_id || !job.repository_id) {
         throw new GitHubSyncWriteError("Missing actor or repository reference.", "invalid_job", null, false);
+      }
+
+      if (job.issue_id) {
+        const { data: currentIssue } = await supabase
+          .from("issues")
+          .select("is_confidential, correlation_id, last_synced_at")
+          .eq("id", job.issue_id)
+          .maybeSingle();
+
+        const isNewerSuccess =
+          currentIssue?.last_synced_at &&
+          currentIssue.correlation_id &&
+          currentIssue.correlation_id !== job.correlation_id &&
+          Date.parse(currentIssue.last_synced_at) > Date.parse(String(job.created_at ?? ""));
+
+        if (currentIssue?.is_confidential || isNewerSuccess) {
+          await supabase
+            .from("github_sync_jobs")
+            .update({
+              status: "completed",
+              completed_at: new Date().toISOString(),
+              last_error: currentIssue?.is_confidential ? "Skipped confidential issue" : "Superseded by newer sync",
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", job.id);
+          await recordSyncOperation(supabase, {
+            repositoryId: job.repository_id,
+            issueId: job.issue_id,
+            actorUserId: job.actor_user_id,
+            direction: "outbound",
+            operationType: job.operation_type,
+            correlationId: job.correlation_id,
+            outcome: "skipped",
+          });
+          succeeded += 1;
+          continue;
+        }
       }
 
       const [{ data: repo }, tokenResult] = await Promise.all([
@@ -603,6 +738,10 @@ export async function processPendingGitHubSyncJobs(
           state: payload.state === "open" || payload.state === "closed" ? payload.state : undefined,
           labels: Array.isArray(payload.labels) ? (payload.labels as string[]) : undefined,
           assignees: Array.isArray(payload.assignees) ? (payload.assignees as string[]) : undefined,
+          milestone:
+            typeof payload.milestone === "number" || payload.milestone === null
+              ? (payload.milestone as number | null)
+              : undefined,
         });
         if (job.issue_id && res.data) {
           await supabase
@@ -694,14 +833,56 @@ export async function processPendingGitHubSyncJobs(
   return { processed, succeeded, failed };
 }
 
+async function syncGitHubIssueComments(
+  supabase: SupabaseClient,
+  github: GitHubAppClient,
+  repoFullName: string,
+  issueNumber: number,
+  issueId: string,
+) {
+  for (let page = 1; page <= 5; page += 1) {
+    const rawComments = await github.getJson(
+      `/repos/${repoFullName}/issues/${issueNumber}/comments?per_page=100&page=${page}`,
+    );
+    if (!Array.isArray(rawComments) || rawComments.length === 0) {
+      break;
+    }
+
+    for (const rawComment of rawComments) {
+      const parsedComment = githubCommentResponseSchema.safeParse(rawComment);
+      if (!parsedComment.success) continue;
+      const ghComment = parsedComment.data;
+      const authorProfileId = await findProfileIdByHandle(supabase, ghComment.user?.login ?? null);
+      await supabase.from("issue_comments").upsert(
+        {
+          issue_id: issueId,
+          github_comment_id: ghComment.id,
+          author_user_id: authorProfileId,
+          author_github_login: ghComment.user?.login ?? null,
+          body: ghComment.body.slice(0, 30000),
+          is_internal: false,
+          sync_state: "synced",
+          created_at: ghComment.created_at,
+          updated_at: ghComment.updated_at,
+        },
+        { onConflict: "github_comment_id" },
+      );
+    }
+
+    if (rawComments.length < 100) {
+      break;
+    }
+  }
+}
+
 export async function reconcileProjectRepositoryIssues(
   supabase: SupabaseClient,
   github: GitHubAppClient,
-  since: string | null,
+  sinceOverride?: string | null,
 ): Promise<{ repositoriesSynced: number; issuesUpserted: number }> {
   const { data: repos } = await supabase
     .from("project_repositories")
-    .select("id, project_id, full_name, github_repository_id, is_private, sync_enabled, is_active")
+    .select("id, project_id, full_name, github_repository_id, is_private, sync_enabled, is_active, github_last_synced_at")
     .eq("is_active", true)
     .eq("sync_enabled", true);
 
@@ -709,33 +890,53 @@ export async function reconcileProjectRepositoryIssues(
   let issuesUpserted = 0;
 
   for (const repo of repos ?? []) {
+    const effectiveSince = sinceOverride === undefined ? (repo.github_last_synced_at ?? null) : sinceOverride;
+
     try {
-      let rawIssues: unknown = null;
+      const collectedIssues: unknown[] = [];
+      let usedPublicFallback = false;
+
       try {
-        const path = since
-          ? `/repos/${repo.full_name}/issues?state=all&per_page=100&since=${encodeURIComponent(since)}`
-          : `/repos/${repo.full_name}/issues?state=all&per_page=100`;
-        rawIssues = await github.getJson(path);
+        for (let page = 1; page <= 20; page += 1) {
+          const basePath = `/repos/${repo.full_name}/issues?state=all&per_page=100&page=${page}`;
+          const path = effectiveSince ? `${basePath}&since=${encodeURIComponent(effectiveSince)}` : basePath;
+          const pageItems = await github.getJson(path);
+          if (!Array.isArray(pageItems) || pageItems.length === 0) {
+            break;
+          }
+          collectedIssues.push(...pageItems);
+          if (pageItems.length < 100) {
+            break;
+          }
+        }
       } catch (appError) {
         if (repo.is_private) {
           throw appError;
         }
         const publicSnapshot = await fetchPublicGitHubRepoSnapshot(repo.full_name);
         if (publicSnapshot.issues.length > 0 || !publicSnapshot.rateLimited) {
-          rawIssues = publicSnapshot.issues;
+          collectedIssues.push(...publicSnapshot.issues);
+          usedPublicFallback = true;
         } else {
           throw appError;
         }
       }
 
-      if (Array.isArray(rawIssues)) {
-        for (const rawIssue of rawIssues) {
-          const result = await upsertRepositoryIssueFromGitHub(supabase, repo, rawIssue, "reconciliation");
-          if (result.issueId && result.decision === "apply_inbound") {
-            issuesUpserted += 1;
+      for (const rawIssue of collectedIssues) {
+        const result = await upsertRepositoryIssueFromGitHub(supabase, repo, rawIssue, "reconciliation");
+        if (result.issueId && result.decision === "apply_inbound") {
+          issuesUpserted += 1;
+          const parsedRaw = rawIssue as { number?: number; comments?: number; pull_request?: unknown };
+          if (!usedPublicFallback && parsedRaw.pull_request === undefined && typeof parsedRaw.number === "number" && (parsedRaw.comments ?? 0) > 0) {
+            try {
+              await syncGitHubIssueComments(supabase, github, repo.full_name, parsedRaw.number, result.issueId);
+            } catch {
+              // Best-effort comment backfill should not fail repository issue sync.
+            }
           }
         }
       }
+
       await supabase
         .from("project_repositories")
         .update({
