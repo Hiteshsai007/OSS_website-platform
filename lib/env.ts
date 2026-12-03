@@ -22,14 +22,26 @@ function isValidHttpUrl(value: string): boolean {
 }
 
 /**
+ * Returns the normalized, validated Supabase HTTP(S) URL, or `undefined` when
+ * missing, blank, a `<placeholder>`, or not a valid HTTP(S) URL.
+ */
+export function getSupabaseUrl(): string | undefined {
+  const url = normalizeEnvValue(process.env.NEXT_PUBLIC_SUPABASE_URL);
+  if (!url || !isValidHttpUrl(url)) {
+    return undefined;
+  }
+  return url;
+}
+
+/**
  * Returns the browser-safe Supabase URL and publishable key when both are
  * configured with real non-placeholder values, or `null` otherwise.
  */
 export function getPublicSupabaseConfig(): { url: string; publishableKey: string } | null {
-  const url = normalizeEnvValue(process.env.NEXT_PUBLIC_SUPABASE_URL);
+  const url = getSupabaseUrl();
   const publishableKey = normalizeEnvValue(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY);
 
-  if (!url || !publishableKey || !isValidHttpUrl(url)) {
+  if (!url || !publishableKey) {
     return null;
   }
 

@@ -1,11 +1,11 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { getPublicSupabaseConfig, normalizeEnvValue } from "@/lib/env";
+import { getSupabaseUrl, normalizeEnvValue } from "@/lib/env";
 
 const staleAfterMs = 30 * 60 * 1000;
 
 export async function GET() {
-  const supabaseUrl = getPublicSupabaseConfig()?.url;
+  const supabaseUrl = getSupabaseUrl();
   const supabaseSecretKey = normalizeEnvValue(process.env.SUPABASE_SECRET_KEY);
   if (!supabaseUrl || !supabaseSecretKey) {
     return NextResponse.json({ error: "Sync health is not configured." }, { status: 503 });

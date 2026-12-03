@@ -1,15 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { getSafeReturnPath } from "@/lib/auth/redirect";
-
-
 import { getPublicSupabaseConfig } from "@/lib/env";
 import { scheduleWelcomeEmailIfNeeded } from "@/lib/auth/route-helpers";
 import { recordSecurityAudit } from "@/lib/security/audit";
 import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 
 const VALID_STATUSES = new Set(["active", "restricted", "suspended", "deletion_pending", "deleted"]);
-
 
 export async function GET(request: NextRequest) {
   const oauthError = request.nextUrl.searchParams.get("error");
@@ -39,15 +36,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL(failurePath, request.url));
   }
 
-const config = getPublicSupabaseConfig();
-
-if (!config) {
-  const failurePath = isGitHubLink
-    ? "/dashboard/profile?github_link=error"
-    : loginPath;
-
-  return NextResponse.redirect(new URL(failurePath, request.url));
-}
+  const config = getPublicSupabaseConfig();
+  if (!config) {
+    return NextResponse.redirect(new URL(resolveFailurePath("error"), request.url));
+  }
 
   const destination = new URL(next, request.url);
   if (isGitHubLink) {

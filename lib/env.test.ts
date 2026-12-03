@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getPublicSupabaseConfig, normalizeEnvValue } from "./env";
+import { getPublicSupabaseConfig, getSupabaseUrl, normalizeEnvValue } from "./env";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -16,6 +16,28 @@ describe("normalizeEnvValue", () => {
   it("trims and returns real configured values", () => {
     expect(normalizeEnvValue("  http://127.0.0.1:54321  ")).toBe("http://127.0.0.1:54321");
     expect(normalizeEnvValue("ci-placeholder-publishable-key")).toBe("ci-placeholder-publishable-key");
+  });
+});
+
+describe("getSupabaseUrl", () => {
+  it("returns undefined for missing, placeholder, non-http, or invalid URLs", () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
+    expect(getSupabaseUrl()).toBeUndefined();
+
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "<your-local-supabase-url>");
+    expect(getSupabaseUrl()).toBeUndefined();
+
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "not-a-url");
+    expect(getSupabaseUrl()).toBeUndefined();
+
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "ftp://supabase.example.com");
+    expect(getSupabaseUrl()).toBeUndefined();
+  });
+
+  it("returns trimmed valid HTTP(S) URL independently of publishable key", () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "  https://sample-project.supabase.co  ");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "<your-local-supabase-publishable-key>");
+    expect(getSupabaseUrl()).toBe("https://sample-project.supabase.co");
   });
 });
 
