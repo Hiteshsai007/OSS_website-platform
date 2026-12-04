@@ -90,8 +90,9 @@ create index if not exists profiles_search_document_idx
 -- explicit visibility predicates matching every table's RLS policies. PostgreSQL's
 -- tsvector @@ tsquery operator (ts_match_vq) is not marked LEAKPROOF, so running
 -- FTS directly as SECURITY INVOKER behind RLS security barriers prevents PostgreSQL
--- from choosing GIN Bitmap Index Scans for anon/authenticated callers. Explicit
--- caller checks preserve strict row-level visibility while guaranteeing GIN index usage.
+-- from considering GIN Bitmap Index Scans for anon/authenticated callers. Explicit
+-- caller checks preserve strict row-level visibility while keeping GIN indexes
+-- eligible for PostgreSQL's query planner.
 
 create or replace function public.search_platform(
   search_query text,

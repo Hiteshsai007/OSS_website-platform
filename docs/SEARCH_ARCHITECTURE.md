@@ -36,8 +36,9 @@ policies (`auth.role()`, `auth.uid()`, `public.is_active_member`, `public.is_pro
 necessary in PostgreSQL because `tsvector @@ tsquery` (`ts_match_vq`) is not marked
 `LEAKPROOF`, so PostgreSQL refuses to push `@@` predicates into GIN indexes behind RLS
 security barriers for `anon`/`authenticated` roles. Running the visibility checks explicitly
-inside the `SECURITY DEFINER` RPCs guarantees both strict row-level visibility and real GIN
-Bitmap Index Scans for every caller.
+inside the `SECURITY DEFINER` RPCs preserves strict row-level visibility while keeping all
+seven GIN indexes eligible for PostgreSQL's planner as tables grow (small tables may still
+use sequential or B-tree scans when the cost planner estimates them to be cheaper).
 
 | Caller role | Projects | Repositories & GitHub issues | Events | Discussions | Contributor profiles |
 |---|---|---|---|---|---|

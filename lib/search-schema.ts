@@ -72,7 +72,9 @@ export function parseSearchFilters(
   const first = (value: string | string[] | undefined) =>
     Array.isArray(value) ? value[0] : value;
 
-  const rawQuery = (first(params.q) ?? "").trim().slice(0, maxSearchQueryLength);
+  const rawQuery = Array.from((first(params.q) ?? "").trim())
+    .slice(0, maxSearchQueryLength)
+    .join("");
   const rawType = (first(params.type) ?? "").trim().toLowerCase();
   const type: SearchTypeFilter = isSearchEntityType(rawType) ? rawType : "all";
   const parsedPage = Number.parseInt(first(params.page) ?? "1", 10);

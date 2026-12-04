@@ -57,7 +57,7 @@ render "not available yet" empty states and are recorded as not started.
 | Recruitment | `20261201000010_recruitment_management.sql` (private `recruitment-resumes` bucket) |
 | Sponsors | `20261201000013_sponsors.sql`, `/admin/sponsors`, `/sponsors` |
 | Announcements / CMS | `20261201000012_announcements.sql`, `20261130000015_homepage_cms.sql`, `/admin/announcements`, `/announcements` |
-| Global search | weighted `search_document` tsvectors + 7 GIN indexes across projects, repositories, GitHub issues, events, project discussions, and contributor profiles (`20261204000002_global_search.sql`), visibility-checked `SECURITY DEFINER` RPCs (`search_platform`, `search_platform_facets`), `/search`, `/contributors/[id]`, `supabase/tests/global_search.test.sql`, `docs/SEARCH_ARCHITECTURE.md` |
+| Global search | weighted `search_document` tsvectors + 7 GIN indexes (`20261204000002_global_search.sql`), visibility-checked `search_platform` & `search_platform_facets` RPCs, `/search`, `/contributors/[id]`, `global_search.test.sql`, `docs/SEARCH_ARCHITECTURE.md` |
 | Security CI | `.github/workflows/{security,codeql,scorecard,workflow-security}.yml`, `SECURITY.md` |
 | Accessibility | `.github/lighthouse/config.json` (performance 0.9, accessibility 0.95), `components/layout/theme-toggle.tsx` |
 | GitHub integration | `lib/github-app.ts` (bounded retries), `lib/github-webhooks.ts` (signature), `20261130000006`–`20261130000010`, `/api/health/sync` |

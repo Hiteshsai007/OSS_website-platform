@@ -9,7 +9,7 @@ import {
 } from "./search-schema";
 
 describe("parseSearchFilters", () => {
-  it("trims and bounds query, validates type, and bounds page numbers", () => {
+  it("trims and bounds query at Unicode code-point boundaries, validates type, and bounds page numbers", () => {
     const overlongQuery = "a".repeat(maxSearchQueryLength + 40);
     expect(
       parseSearchFilters({
@@ -22,6 +22,11 @@ describe("parseSearchFilters", () => {
       type: "project",
       page: maxSearchPage,
     });
+
+    const surrogateBoundaryQuery = `${"a".repeat(maxSearchQueryLength - 1)}𠮷b`;
+    expect(parseSearchFilters({ q: surrogateBoundaryQuery }).query).toBe(
+      `${"a".repeat(maxSearchQueryLength - 1)}𠮷`,
+    );
   });
 
   it("rejects excluded learning_resources and unknown categories back to all", () => {
