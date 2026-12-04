@@ -469,8 +469,22 @@ jobs:
       - name: Start local Supabase stack
         if: steps.detect.outputs.app == 'true'
         run: |
-          if ! supabase start > "$RUNNER_TEMP/supabase-start.log" 2>&1; then
-            echo "::error::Unable to start the local Supabase stack."
+          log_file="$RUNNER_TEMP/supabase-start.log"
+          started=false
+          for attempt in 1 2; do
+            if supabase start > "$log_file" 2>&1; then
+              started=true
+              break
+            fi
+            if [ "$attempt" -lt 2 ]; then
+              echo "::warning::Local Supabase stack failed to start on attempt $attempt; stopping partial services and retrying once."
+              supabase stop > /dev/null 2>&1 || true
+              sleep 10
+            fi
+          done
+          if [ "$started" != "true" ]; then
+            echo "::error::Unable to start the local Supabase stack after 2 attempts."
+            tail -n 50 "$log_file" || true
             exit 1
           fi
 

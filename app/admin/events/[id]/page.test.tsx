@@ -30,7 +30,9 @@ it("shows pending registration rows for the edited event, even when a profile is
     data: [{ id: adaId, display_name: "Ada" }],
     error: null,
   });
+  const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
   const db = {
+    rpc,
     from: (table: string) => ({
       select: () => {
         if (table === "event_registrations") return { eq };
@@ -61,6 +63,9 @@ it("shows pending registration rows for the edited event, even when a profile is
   const queue = within(screen.getByRole("region", { name: "Registration review" }));
   expect(eq).toHaveBeenCalledWith("event_id", eventId);
   expect(inProfiles).toHaveBeenCalledWith("id", [adaId, missingProfileId]);
+  expect(rpc).toHaveBeenCalledWith("list_event_registration_status_history", {
+    target_event_id: eventId,
+  });
   expect(queue.getByText("2 registrations awaiting approval")).toBeInTheDocument();
   expect(queue.getByRole("button", { name: "Approve registration for Ada" })).toBeEnabled();
   expect(queue.getByRole("button", { name: "Approve registration for attendee" })).toBeEnabled();

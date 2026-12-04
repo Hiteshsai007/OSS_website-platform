@@ -53,7 +53,7 @@ render "not available yet" empty states and are recorded as not started.
 | Membership lifecycle | `20261201000005_membership_lifecycle.sql`, `/api/cron/membership-lifecycle`, `.github/workflows/membership-lifecycle.yml`, 50 pgTAP assertions |
 | Notifications | `notifications`, `notification_preferences` (`security` cannot be disabled), `/dashboard/notifications`, `/dashboard/settings` |
 | Projects & collaboration | `20261201000002_project_task_workflow.sql`, `20261201000003_project_discussions.sql`, `20261201000004_project_documentation.sql`, `/dashboard/projects/[projectId]/{tasks,discussions,documentation}` |
-| Events | `20261201000008_event_registration_review.sql`, `20261201000009_event_certificates.sql`, `/admin/events/[id]` (page + `registration-review`, `attendance` and `certificate-manager` components) |
+| Events | `20261201000008_event_registration_review.sql`, `20261201000009_event_certificates.sql`, `20261204000001_event_updates_and_history.sql`, `/admin/events/[id]` (searchable `registration-review` & `attendance` with per-participant history, `certificate-manager`), `supabase/tests/event_updates_and_history.test.sql` |
 | Recruitment | `20261201000010_recruitment_management.sql` (private `recruitment-resumes` bucket) |
 | Sponsors | `20261201000013_sponsors.sql`, `/admin/sponsors`, `/sponsors` |
 | Announcements / CMS | `20261201000012_announcements.sql`, `20261130000015_homepage_cms.sql`, `/admin/announcements`, `/announcements` |
@@ -66,9 +66,9 @@ render "not available yet" empty states and are recorded as not started.
 
 | State | Issues |
 |---|---|
-| Delivered — close after a scope confirmation | #21, #28 |
-| Largely delivered | #17, #23, #37 |
-| Partial | #15, #16, #18, #19, #20, #22, #25, #26, #29, #30, #31, #32, #34, #38, #40, #41, #42 |
+| Delivered — closed | #21, #28 |
+| Largely delivered | #17, #22, #23, #37 |
+| Partial | #15, #16, #18, #19, #20, #25, #26, #29, #30, #31, #32, #34, #38, #40, #41, #42 |
 | Not started | #24, #27, #33, #35, #36, #39 |
 
 ## Blocked-on-club items

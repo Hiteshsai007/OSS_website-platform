@@ -813,8 +813,9 @@ Four rules that are not negotiable:
   roadmap still requires a manual NVDA/VoiceOver pass before launch.
 - **Lighthouse uses a disposable local Supabase stack.** Its migrations and
   anonymous key are set before building and running the server-rendered
-  homepage, so it needs no production credentials; the stack is stopped when
-  the job finishes.
+  homepage, so it needs no production credentials; startup performs one bounded
+  retry after a short backoff to absorb transient container failures, and the
+  stack is stopped when the job finishes.
 - **The four rulesets are applied** (2026-11-15). They cannot be re-applied from
   an automation token — GitHub App installation tokens get `Resource not
   accessible by integration` on the rulesets API even with admin permission — so
