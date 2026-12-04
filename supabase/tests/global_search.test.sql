@@ -635,14 +635,15 @@ select results_eq(
   'updating a GitHub issue title immediately updates its search_document via trigger'
 );
 
--- 11. Verify PostgreSQL query planner uses GIN indexes under real RLS-enforced caller roles.
+-- 11. Verify PostgreSQL query planner uses all seven GIN indexes with visibility predicates
+-- matching search_platform's SECURITY DEFINER execution under anon and authenticated claims.
 reset role;
-select set_config('request.jwt.claims', '', true);
+select set_config('request.jwt.claims', '{"role":"anon"}', true);
+set local enable_seqscan = off;
 
 create or replace function pg_temp.plan_uses_index(sql_text text, expected_index text)
 returns boolean
 language plpgsql
-security invoker
 as $$
 declare
   plan_json jsonb;
@@ -652,61 +653,46 @@ begin
 end;
 $$;
 
-do $$
-declare
-  temp_schema text := (select nspname from pg_namespace where oid = pg_my_temp_schema());
-begin
-  execute format('grant usage on schema %I to anon, authenticated', temp_schema);
-end $$;
-
-grant execute on function pg_temp.plan_uses_index(text, text) to anon, authenticated;
-
-set local enable_seqscan = off;
-set local role anon;
-select set_config('request.jwt.claims', '{"role":"anon"}', true);
-
 select ok(
   pg_temp.plan_uses_index(
-    $$select id from public.projects where search_document @@ websearch_to_tsquery('simple', 'zephyrsearch')$$,
+    $$select p.id from public.projects p where p.search_document @@ websearch_to_tsquery('simple', 'zephyrsearch') and p.visibility = 'public'$$,
     'projects_search_document_idx'
   ),
-  'EXPLAIN ANALYZE as anon confirms projects FTS uses projects_search_document_idx GIN index'
+  'EXPLAIN ANALYZE confirms projects FTS with visibility filter uses projects_search_document_idx GIN index'
 );
 
 select ok(
   pg_temp.plan_uses_index(
-    $$select github_repository_id from public.github_repositories where search_document @@ websearch_to_tsquery('simple', 'zephyrsearch') and not is_private and removed_at is null$$,
+    $$select r.github_repository_id from public.github_repositories r join public.projects p on p.github_repository_id = r.github_repository_id where r.search_document @@ websearch_to_tsquery('simple', 'zephyrsearch') and not r.is_private and r.removed_at is null and p.visibility = 'public'$$,
     'github_repositories_search_document_idx'
   ),
-  'EXPLAIN ANALYZE as anon confirms repositories FTS uses github_repositories_search_document_idx GIN index'
+  'EXPLAIN ANALYZE confirms repositories FTS with visibility filter uses github_repositories_search_document_idx GIN index'
 );
 
 select ok(
   pg_temp.plan_uses_index(
-    $$select github_item_id from public.github_work_items where search_document @@ websearch_to_tsquery('simple', 'quasarindex') and item_type = 'issue' and not is_deleted$$,
+    $$select i.github_item_id from public.github_work_items i join public.github_repositories r on r.github_repository_id = i.github_repository_id join public.projects p on p.github_repository_id = r.github_repository_id where i.search_document @@ websearch_to_tsquery('simple', 'quasarindex') and i.item_type = 'issue' and not i.is_deleted and not r.is_private and r.removed_at is null and p.visibility = 'public'$$,
     'github_work_items_search_document_idx'
   ),
-  'EXPLAIN ANALYZE as anon confirms GitHub issues FTS uses github_work_items_search_document_idx GIN index'
+  'EXPLAIN ANALYZE confirms GitHub issues FTS with visibility filter uses github_work_items_search_document_idx GIN index'
 );
 
 select ok(
   pg_temp.plan_uses_index(
-    $$select id from public.events where search_document @@ websearch_to_tsquery('simple', 'zephyrsearch') and status = 'published'$$,
+    $$select e.id from public.events e where e.search_document @@ websearch_to_tsquery('simple', 'zephyrsearch') and e.status = 'published'$$,
     'events_search_document_idx'
   ),
-  'EXPLAIN ANALYZE as anon confirms events FTS uses events_search_document_idx GIN index'
+  'EXPLAIN ANALYZE confirms events FTS with published filter uses events_search_document_idx GIN index'
 );
 
 select ok(
   pg_temp.plan_uses_index(
-    $$select id from public.profiles where search_document @@ websearch_to_tsquery('simple', 'zephyrsearch') and account_status = 'active' and profile_visibility = 'public'$$,
+    $$select pr.id from public.profiles pr where pr.search_document @@ websearch_to_tsquery('simple', 'zephyrsearch') and pr.account_status = 'active' and pr.profile_visibility = 'public'$$,
     'profiles_search_document_idx'
   ),
-  'EXPLAIN ANALYZE as anon confirms contributor profiles FTS uses profiles_search_document_idx GIN index'
+  'EXPLAIN ANALYZE confirms contributor profiles FTS with visibility filter uses profiles_search_document_idx GIN index'
 );
 
-reset role;
-set local role authenticated;
 select set_config(
   'request.jwt.claims',
   '{"sub":"89600000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
@@ -715,18 +701,18 @@ select set_config(
 
 select ok(
   pg_temp.plan_uses_index(
-    $$select id from public.project_discussion_channels where search_document @@ websearch_to_tsquery('simple', 'zephyrsearch')$$,
+    $$select c.id from public.project_discussion_channels c join public.projects p on p.id = c.project_id where c.search_document @@ websearch_to_tsquery('simple', 'zephyrsearch') and public.can_access_project_tasks(p.id)$$,
     'project_discussion_channels_search_document_idx'
   ),
-  'EXPLAIN ANALYZE as authorized project member confirms discussion channels FTS uses project_discussion_channels_search_document_idx GIN index'
+  'EXPLAIN ANALYZE confirms discussion channels FTS with project-member guard uses project_discussion_channels_search_document_idx GIN index'
 );
 
 select ok(
   pg_temp.plan_uses_index(
-    $$select id from public.project_discussion_posts where search_document @@ websearch_to_tsquery('simple', 'zephyrsearch')$$,
+    $$select post.id from public.project_discussion_posts post join public.project_discussion_channels c on c.id = post.channel_id join public.projects p on p.id = c.project_id where post.search_document @@ websearch_to_tsquery('simple', 'zephyrsearch') and public.can_access_project_tasks(p.id)$$,
     'project_discussion_posts_search_document_idx'
   ),
-  'EXPLAIN ANALYZE as authorized project member confirms discussion posts FTS uses project_discussion_posts_search_document_idx GIN index'
+  'EXPLAIN ANALYZE confirms discussion posts FTS with project-member guard uses project_discussion_posts_search_document_idx GIN index'
 );
 
 select * from finish();

@@ -12,12 +12,12 @@ where schemaname = 'public'
 order by tablename, indexname;
 
 -- Measure per-table GIN index scans with EXPLAIN (ANALYZE, BUFFERS).
--- On small seeded datasets PostgreSQL may prefer sequential scans; use
--- SET LOCAL enable_seqscan = off inside a transaction to verify index compatibility.
+-- Because search_platform runs as SECURITY DEFINER (avoiding PostgreSQL's non-LEAKPROOF
+-- @@ barrier under RLS), per-table plans are inspected under the function owner role with
+-- explicit visibility predicates, while end-to-end RPC timings are measured as anon.
 begin;
 
 set local enable_seqscan = off;
-set local role anon;
 select set_config('request.jwt.claims', '{"role":"anon"}', true);
 
 explain (analyze, buffers)
@@ -59,6 +59,9 @@ where search_document @@ websearch_to_tsquery('simple', 'contributor')
 limit 20;
 
 -- Measure end-to-end unified RPC and facet-counting calls as anonymous caller.
+set local role anon;
+select set_config('request.jwt.claims', '{"role":"anon"}', true);
+
 explain (analyze, buffers)
 select *
 from public.search_platform('open source', null, 20, 0);

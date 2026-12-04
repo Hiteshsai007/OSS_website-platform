@@ -29,8 +29,15 @@ lossy English stemming.
 
 ## Visibility & RLS matrix
 
-Both `public.search_platform` and `public.search_platform_facets` run as `SECURITY INVOKER`
-so PostgreSQL RLS governs every row read by caller role:
+Both `public.search_platform` and `public.search_platform_facets` run as `SECURITY DEFINER`
+with `set search_path = ''` and explicit visibility predicates matching each table's RLS
+policies (`auth.role()`, `auth.uid()`, `public.is_active_member`, `public.is_project_member`,
+`public.has_permission`, `public.can_access_project_tasks`). Using `SECURITY DEFINER` is
+necessary in PostgreSQL because `tsvector @@ tsquery` (`ts_match_vq`) is not marked
+`LEAKPROOF`, so PostgreSQL refuses to push `@@` predicates into GIN indexes behind RLS
+security barriers for `anon`/`authenticated` roles. Running the visibility checks explicitly
+inside the `SECURITY DEFINER` RPCs guarantees both strict row-level visibility and real GIN
+Bitmap Index Scans for every caller.
 
 | Caller role | Projects | Repositories & GitHub issues | Events | Discussions | Contributor profiles |
 |---|---|---|---|---|---|
