@@ -209,7 +209,7 @@ export default async function ProjectsPage({ searchParams }: ProjectsPageProps) 
             description={
               hasFilters
                 ? "Try a different search or clear the filters to see available projects."
-                : "Approved club projects will appear here after their repository details are synchronized."
+                : "Approved student projects will appear here soon — check back shortly or explore our contribution guide."
             }
             icon={Search}
             title={hasFilters ? "No projects match those filters" : "No projects published yet"}

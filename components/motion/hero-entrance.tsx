@@ -14,11 +14,11 @@ export function HeroEntrance({ children, className }: { children: ReactNode; cla
       const mm = gsap.matchMedia();
       mm.add(
         {
+          normalMotion: '(prefers-reduced-motion: no-preference)',
           reduceMotion: '(prefers-reduced-motion: reduce)'
         },
         context => {
-          const reduceMotion = Boolean(context.conditions?.reduceMotion);
-          if (reduceMotion) return;
+          if (context.conditions?.reduceMotion) return;
 
           gsap.from('[data-hero-animate]', {
             y: 18,

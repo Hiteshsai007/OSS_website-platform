@@ -74,7 +74,7 @@ const statusStepIndex: Record<keyof typeof statusLabels, number> = {
   shortlisted: 3,
   interview_scheduled: 4,
   interview_completed: 5,
-  selected: 7,
+  selected: 6,
   rejected: 6,
 };
 

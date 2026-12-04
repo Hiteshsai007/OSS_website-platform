@@ -4,11 +4,11 @@
   color-scheme: dark;
   --background: #0d1117;
   --foreground: #e6edf3;
-  --muted: #8b949e;
+  --muted: #9ba3ae;
   --border: #30363d;
   --surface: #161b22;
   --surface-elevated: #1c232b;
-  --accent: #2da44e;
+  --accent: #1f6f3a;
   --accent-fg: #56d364;
   --accent-solid: #1f6f3a;
   --accent-solid-hover: #238636;
@@ -62,11 +62,14 @@
   color-scheme: light;
   --background: #ffffff;
   --foreground: #1f2328;
-  --muted: #656d76;
+  --muted: #57606a;
   --border: #d0d7de;
   --surface: #f6f8fa;
   --surface-elevated: #ffffff;
-  --accent-fg: #1f6f3a;
+  --accent: #1f6f3a;
+  --accent-fg: #1a7f37;
+  --accent-solid: #1f6f3a;
+  --accent-solid-hover: #1a5c30;
   --control-border: #656d76;
   --danger: var(--color-red-600);
   --danger-fg: var(--color-red-700);
@@ -84,6 +87,8 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans-family), sans-serif;
+  font-size: 1rem;
+  line-height: 1.6;
 }
 
 h1,

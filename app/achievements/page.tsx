@@ -20,7 +20,7 @@ export default function AchievementsPage() {
         <EmptyState
           actionHref="/contribute"
           actionLabel="Explore contribution opportunities"
-          description="Achievement records will appear after verified contribution activity and recognition rules are available. We will not display unverified milestones."
+          description="Contributor milestones and club achievements will appear here soon as student projects ship."
           icon={Award}
           title="No achievements published yet"
         />
