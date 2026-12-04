@@ -133,7 +133,9 @@ after insert or update of status on public.event_registrations
 for each row execute function public.record_event_registration_status_history();
 
 create or replace function public.list_event_registration_status_history(
-  target_event_id uuid
+  target_event_id uuid,
+  before_created_at timestamptz default null,
+  before_id bigint default null
 )
 returns table (
   id bigint,
@@ -170,12 +172,23 @@ begin
   from public.event_registration_status_history h
   left join public.profiles p on p.id = h.actor_id
   where h.event_id = target_event_id
+    and (
+      before_created_at is null
+      or (
+        before_id is not null
+        and (h.created_at, h.id) < (before_created_at, before_id)
+      )
+      or (
+        before_id is null
+        and h.created_at < before_created_at
+      )
+    )
   order by h.created_at desc, h.id desc;
 end;
 $$;
 
-revoke all on function public.list_event_registration_status_history(uuid) from public, anon, authenticated;
-grant execute on function public.list_event_registration_status_history(uuid) to authenticated;
+revoke all on function public.list_event_registration_status_history(uuid, timestamptz, bigint) from public, anon, authenticated;
+grant execute on function public.list_event_registration_status_history(uuid, timestamptz, bigint) to authenticated;
 
 create or replace function public.notify_event_operational_update()
 returns trigger

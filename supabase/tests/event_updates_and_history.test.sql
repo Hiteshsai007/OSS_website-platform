@@ -1,6 +1,6 @@
 begin;
 
-select plan(29);
+select plan(30);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -140,12 +140,12 @@ select ok(
 );
 
 select ok(
-  not has_function_privilege('anon', 'public.list_event_registration_status_history(uuid)', 'EXECUTE'),
+  not has_function_privilege('anon', 'public.list_event_registration_status_history(uuid, timestamptz, bigint)', 'EXECUTE'),
   'anonymous clients cannot call list_event_registration_status_history'
 );
 
 select ok(
-  has_function_privilege('authenticated', 'public.list_event_registration_status_history(uuid)', 'EXECUTE'),
+  has_function_privilege('authenticated', 'public.list_event_registration_status_history(uuid, timestamptz, bigint)', 'EXECUTE'),
   'authenticated clients can invoke the permission-checked history RPC'
 );
 
@@ -291,6 +291,21 @@ select is(
    where actor_display_name = 'Event Manager'),
   2::bigint,
   'AAL2 organizers receive actor display names from list_event_registration_status_history'
+);
+
+select is(
+  (select count(*)
+   from public.list_event_registration_status_history(
+     '22500000-0000-0000-0000-000000000003',
+     (select created_at
+      from public.list_event_registration_status_history('22500000-0000-0000-0000-000000000003')
+      limit 1),
+     (select id
+      from public.list_event_registration_status_history('22500000-0000-0000-0000-000000000003')
+      limit 1)
+   )),
+  2::bigint,
+  'cursor pagination returns only strictly older history rows without repeating the cursor row'
 );
 
 -- 18-27: Notification fan-out on draft edits, reschedule, location change, and cancellation

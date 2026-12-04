@@ -157,25 +157,39 @@ async function loadEventRegistrationStatusHistory(
   eventId: string,
 ) {
   const history: z.infer<typeof eventRegistrationStatusHistorySchema>[] = [];
-  let offset = 0;
+  const seenIds = new Set<string>();
+  let beforeCreatedAt: string | null = null;
+  let beforeId: number | string | null = null;
 
   while (true) {
     const { data, error } = await supabase
       .rpc("list_event_registration_status_history", {
         target_event_id: eventId,
+        before_created_at: beforeCreatedAt,
+        before_id: beforeId,
       })
-      .range(offset, offset + REGISTRATION_HISTORY_PAGE_SIZE - 1);
+      .limit(REGISTRATION_HISTORY_PAGE_SIZE);
 
     if (error) {
       throw new Error(`Unable to load registration status history: ${error.message}`);
     }
 
     const page = z.array(eventRegistrationStatusHistorySchema).parse(data ?? []);
-    history.push(...page);
+    for (const entry of page) {
+      const key = String(entry.id);
+      if (!seenIds.has(key)) {
+        seenIds.add(key);
+        history.push(entry);
+      }
+    }
+
     if (page.length < REGISTRATION_HISTORY_PAGE_SIZE) {
       break;
     }
-    offset += REGISTRATION_HISTORY_PAGE_SIZE;
+
+    const lastEntry = page[page.length - 1];
+    beforeCreatedAt = lastEntry.created_at;
+    beforeId = lastEntry.id;
   }
 
   return history;
