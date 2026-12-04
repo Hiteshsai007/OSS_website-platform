@@ -48,7 +48,7 @@ export default async function TeamPage() {
         <section aria-labelledby="core-team-directory-heading">
           <SectionHeader
             actionHref="/join"
-            actionLabel="Join the community"
+            actionLabel="Join the club"
             description="Official club leadership, technical leads, LinkedIn profiles, and GitHub repositories."
             eyebrow="Leadership directory"
             id="core-team-directory-heading"

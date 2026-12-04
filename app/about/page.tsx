@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, BookOpenCheck, Code2, GitPullRequest, Users } from "lucide-react";
 import { PageShell } from "@/components/layout/page-shell";
+import MagicBento from "@/components/motion/MagicBento";
 import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SectionHeader } from "@/components/ui/section-header";
@@ -66,14 +67,26 @@ export default function AboutPage() {
             id="club-values-heading"
             title="A few principles guide every contribution"
           />
-          <div className="mt-6 grid gap-4 md:grid-cols-3">
-            {values.map(({ icon: Icon, title, description }) => (
-              <Card key={title}>
-                <Icon aria-hidden="true" className="size-5 text-accent-fg" />
-                <h3 className="mt-5 font-semibold">{title}</h3>
-                <p className="mt-2 text-sm leading-6 text-muted">{description}</p>
-              </Card>
-            ))}
+          <div className="mt-6">
+            <MagicBento
+              clickEffect
+              columns={3}
+              enableBorderGlow
+              enableSpotlight
+              gap={16}
+              glowColor="#56d364"
+              items={values.map(({ icon: Icon, title, description }) => ({
+                id: title,
+                icon: <Icon aria-hidden="true" className="size-5 text-accent-fg" />,
+                label: "Principle",
+                title,
+                description,
+              }))}
+              radius={12}
+              rowHeight={185}
+              spotlightRadius={280}
+              textAutoHide={false}
+            />
           </div>
         </section>
 
@@ -89,7 +102,7 @@ export default function AboutPage() {
               Explore projects <ArrowRight aria-hidden="true" className="size-4" />
             </Link>
             <Link className={buttonClasses({ variant: "outline", size: "sm", className: "w-full justify-center" })} href="/join">
-              Join the community
+              Join the club
             </Link>
           </div>
         </Card>
