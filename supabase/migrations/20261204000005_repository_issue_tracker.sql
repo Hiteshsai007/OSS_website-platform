@@ -1031,9 +1031,11 @@ begin
   if tg_op = 'INSERT' then
     if new.is_private = false
        or new.github_repository_id is not null
-       or new.github_installation_id is not null
+       or new.installation_id is not null
        or new.github_last_synced_at is not null
-       or new.last_sync_status is distinct from 'idle' then
+       or new.github_last_webhook_at is not null
+       or new.github_sync_cursor is not null
+       or new.last_sync_status is distinct from 'pending' then
       raise exception 'GitHub repository privacy and sync metadata are server-managed'
         using errcode = '42501';
     end if;
@@ -1042,8 +1044,10 @@ begin
 
   if new.is_private is distinct from old.is_private
      or new.github_repository_id is distinct from old.github_repository_id
-     or new.github_installation_id is distinct from old.github_installation_id
+     or new.installation_id is distinct from old.installation_id
      or new.github_last_synced_at is distinct from old.github_last_synced_at
+     or new.github_last_webhook_at is distinct from old.github_last_webhook_at
+     or new.github_sync_cursor is distinct from old.github_sync_cursor
      or new.last_sync_status is distinct from old.last_sync_status then
     raise exception 'GitHub repository privacy and sync metadata are server-managed'
       using errcode = '42501';
