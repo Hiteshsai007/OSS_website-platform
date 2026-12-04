@@ -38,6 +38,7 @@ describe("SearchPage", () => {
       allTypesTotalCount: 0,
       totalCount: 0,
       totalPages: 0,
+      hasMoreBeyondPageLimit: false,
       page: 1,
       pageSize: 20,
     });
@@ -86,6 +87,7 @@ describe("SearchPage", () => {
       allTypesTotalCount: 2,
       totalCount: 2,
       totalPages: 1,
+      hasMoreBeyondPageLimit: false,
       page: 1,
       pageSize: 20,
     });
@@ -118,6 +120,7 @@ describe("SearchPage", () => {
       allTypesTotalCount: 25,
       totalCount: 25,
       totalPages: 2,
+      hasMoreBeyondPageLimit: false,
       page: 5,
       pageSize: 20,
     });
@@ -126,5 +129,36 @@ describe("SearchPage", () => {
       SearchPage({ searchParams: Promise.resolve({ q: "oss", page: "5" }) }),
     ).rejects.toThrow("REDIRECT:/search?q=oss&page=2");
     expect(redirect).toHaveBeenCalledWith("/search?q=oss&page=2");
+  });
+
+  it("omits Next link on page 250 when total results exceed the 5,000-row cap", async () => {
+    vi.mocked(searchPlatform).mockResolvedValue({
+      items: [
+        {
+          entity_type: "project",
+          entity_id: "p-250",
+          title: "Capped Result",
+          summary: "At page 250",
+          href: "/projects/capped-result",
+          rank: 0.1,
+          updated_at: "2026-12-04T10:00:00Z",
+          metadata: {},
+          total_count: 6500,
+        },
+      ],
+      facets: { ...createEmptyFacetCounts(), project: 6500 },
+      allTypesTotalCount: 6500,
+      totalCount: 6500,
+      totalPages: 250,
+      hasMoreBeyondPageLimit: true,
+      page: 250,
+      pageSize: 20,
+    });
+
+    render(await SearchPage({ searchParams: Promise.resolve({ q: "oss", page: "250" }) }));
+
+    expect(screen.queryByRole("link", { name: /Next/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/Page 250 of 250/i)).toBeInTheDocument();
+    expect(screen.getByText(/refine query to browse beyond top 5,000 results/i)).toBeInTheDocument();
   });
 });

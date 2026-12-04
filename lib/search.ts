@@ -7,6 +7,7 @@ import {
 } from "@/lib/supabase/public-fallback";
 import {
   createEmptyFacetCounts,
+  maxSearchPage,
   searchEntityTypes,
   searchFacetRowSchema,
   searchPageSize,
@@ -22,6 +23,7 @@ export type PlatformSearchResponse = {
   allTypesTotalCount: number;
   totalCount: number;
   totalPages: number;
+  hasMoreBeyondPageLimit: boolean;
   page: number;
   pageSize: number;
 };
@@ -33,6 +35,7 @@ function createEmptySearchResponse(page: number): PlatformSearchResponse {
     allTypesTotalCount: 0,
     totalCount: 0,
     totalPages: 0,
+    hasMoreBeyondPageLimit: false,
     page,
     pageSize: searchPageSize,
   };
@@ -86,7 +89,10 @@ export async function searchPlatform(
         ? allTypesTotalCount
         : facets[filters.type];
       const totalCount = items[0]?.total_count ?? facetTotalForFilter;
-      const totalPages = totalCount > 0 ? Math.ceil(totalCount / searchPageSize) : 0;
+      const maxReachableResults = maxSearchPage * searchPageSize;
+      const totalPages = totalCount > 0
+        ? Math.min(Math.ceil(totalCount / searchPageSize), maxSearchPage)
+        : 0;
 
       return {
         items,
@@ -94,6 +100,7 @@ export async function searchPlatform(
         allTypesTotalCount,
         totalCount,
         totalPages,
+        hasMoreBeyondPageLimit: totalCount > maxReachableResults,
         page: filters.page,
         pageSize: searchPageSize,
       };

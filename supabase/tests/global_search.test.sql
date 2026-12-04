@@ -1,6 +1,6 @@
 begin;
 
-select plan(31);
+select plan(34);
 
 -- 1. Verify GIN search indexes exist across all searchable tables.
 select ok(
@@ -600,13 +600,21 @@ select results_eq(
   'entity_types filter scopes results strictly to the requested category'
 );
 
--- 9. Verify discussion href points to the canonical channel route.
+-- 9. Verify discussion post and contributor hrefs point directly to the matched content.
 select is(
   (select href
    from public.search_platform('zephyrsearch', array['discussion'], 10, 0)
    where entity_id = 'post:55600000-0000-0000-0000-000000000001'),
-  '/dashboard/projects/33600000-0000-0000-0000-000000000003/discussions/zephyr-architecture',
-  'discussion search results link to the canonical project discussion channel route'
+  '/dashboard/projects/33600000-0000-0000-0000-000000000003/discussions/zephyr-architecture?post=55600000-0000-0000-0000-000000000001#post-55600000-0000-0000-0000-000000000001',
+  'discussion post search results link directly to the matched post in its channel'
+);
+
+select is(
+  (select href
+   from public.search_platform('zephyrsearch', array['contributor'], 10, 0)
+   where entity_id = '89600000-0000-0000-0000-000000000003'),
+  '/contributors/89600000-0000-0000-0000-000000000003',
+  'contributor search results link directly to the matched contributor profile route'
 );
 
 -- 10. Trigger updates github_work_items.search_document on title edit.
@@ -627,14 +635,14 @@ select results_eq(
   'updating a GitHub issue title immediately updates its search_document via trigger'
 );
 
--- 11. Verify PostgreSQL query planner uses GIN indexes for FTS lookups.
+-- 11. Verify PostgreSQL query planner uses GIN indexes under real RLS-enforced caller roles.
 reset role;
 select set_config('request.jwt.claims', '', true);
-set local enable_seqscan = off;
 
 create or replace function pg_temp.plan_uses_index(sql_text text, expected_index text)
 returns boolean
 language plpgsql
+security invoker
 as $$
 declare
   plan_json jsonb;
@@ -644,44 +652,81 @@ begin
 end;
 $$;
 
+do $$
+declare
+  temp_schema text := (select nspname from pg_namespace where oid = pg_my_temp_schema());
+begin
+  execute format('grant usage on schema %I to anon, authenticated', temp_schema);
+end $$;
+
+grant execute on function pg_temp.plan_uses_index(text, text) to anon, authenticated;
+
+set local enable_seqscan = off;
+set local role anon;
+select set_config('request.jwt.claims', '{"role":"anon"}', true);
+
 select ok(
   pg_temp.plan_uses_index(
     $$select id from public.projects where search_document @@ websearch_to_tsquery('simple', 'zephyrsearch')$$,
     'projects_search_document_idx'
   ),
-  'EXPLAIN ANALYZE confirms projects FTS uses projects_search_document_idx GIN index'
+  'EXPLAIN ANALYZE as anon confirms projects FTS uses projects_search_document_idx GIN index'
 );
 
 select ok(
   pg_temp.plan_uses_index(
-    $$select github_repository_id from public.github_repositories where search_document @@ websearch_to_tsquery('simple', 'zephyrsearch')$$,
+    $$select github_repository_id from public.github_repositories where search_document @@ websearch_to_tsquery('simple', 'zephyrsearch') and not is_private and removed_at is null$$,
     'github_repositories_search_document_idx'
   ),
-  'EXPLAIN ANALYZE confirms repositories FTS uses github_repositories_search_document_idx GIN index'
+  'EXPLAIN ANALYZE as anon confirms repositories FTS uses github_repositories_search_document_idx GIN index'
 );
 
 select ok(
   pg_temp.plan_uses_index(
-    $$select github_item_id from public.github_work_items where search_document @@ websearch_to_tsquery('simple', 'quasarindex')$$,
+    $$select github_item_id from public.github_work_items where search_document @@ websearch_to_tsquery('simple', 'quasarindex') and item_type = 'issue' and not is_deleted$$,
     'github_work_items_search_document_idx'
   ),
-  'EXPLAIN ANALYZE confirms GitHub issues FTS uses github_work_items_search_document_idx GIN index'
+  'EXPLAIN ANALYZE as anon confirms GitHub issues FTS uses github_work_items_search_document_idx GIN index'
 );
 
 select ok(
   pg_temp.plan_uses_index(
-    $$select id from public.events where search_document @@ websearch_to_tsquery('simple', 'zephyrsearch')$$,
+    $$select id from public.events where search_document @@ websearch_to_tsquery('simple', 'zephyrsearch') and status = 'published'$$,
     'events_search_document_idx'
   ),
-  'EXPLAIN ANALYZE confirms events FTS uses events_search_document_idx GIN index'
+  'EXPLAIN ANALYZE as anon confirms events FTS uses events_search_document_idx GIN index'
 );
 
 select ok(
   pg_temp.plan_uses_index(
-    $$select id from public.profiles where search_document @@ websearch_to_tsquery('simple', 'zephyrsearch')$$,
+    $$select id from public.profiles where search_document @@ websearch_to_tsquery('simple', 'zephyrsearch') and account_status = 'active' and profile_visibility = 'public'$$,
     'profiles_search_document_idx'
   ),
-  'EXPLAIN ANALYZE confirms contributor profiles FTS uses profiles_search_document_idx GIN index'
+  'EXPLAIN ANALYZE as anon confirms contributor profiles FTS uses profiles_search_document_idx GIN index'
+);
+
+reset role;
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"89600000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
+  true
+);
+
+select ok(
+  pg_temp.plan_uses_index(
+    $$select id from public.project_discussion_channels where search_document @@ websearch_to_tsquery('simple', 'zephyrsearch')$$,
+    'project_discussion_channels_search_document_idx'
+  ),
+  'EXPLAIN ANALYZE as authorized project member confirms discussion channels FTS uses project_discussion_channels_search_document_idx GIN index'
+);
+
+select ok(
+  pg_temp.plan_uses_index(
+    $$select id from public.project_discussion_posts where search_document @@ websearch_to_tsquery('simple', 'zephyrsearch')$$,
+    'project_discussion_posts_search_document_idx'
+  ),
+  'EXPLAIN ANALYZE as authorized project member confirms discussion posts FTS uses project_discussion_posts_search_document_idx GIN index'
 );
 
 select * from finish();

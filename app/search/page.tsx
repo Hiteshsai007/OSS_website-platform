@@ -388,6 +388,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
 
                 <span className="font-mono text-xs text-muted">
                   Page {result.page} of {result.totalPages}
+                  {result.hasMoreBeyondPageLimit ? " (refine query to browse beyond top 5,000 results)" : ""}
                 </span>
 
                 {result.page < result.totalPages ? (

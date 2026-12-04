@@ -297,7 +297,7 @@ begin
         'post:' || post.id::text as entity_id,
         c.title || ' · ' || p.title as title,
         left(regexp_replace(btrim(post.body_markdown), E'\\s+', ' ', 'g'), 220) as summary,
-        '/dashboard/projects/' || p.id::text || '/discussions/' || c.slug as href,
+        '/dashboard/projects/' || p.id::text || '/discussions/' || c.slug || '?post=' || post.id::text || '#post-' || post.id::text as href,
         ts_rank_cd(post.search_document, ts_query, 32)::real as rank,
         post.updated_at as updated_at,
         jsonb_build_object(
@@ -319,7 +319,7 @@ begin
         pr.id::text as entity_id,
         coalesce(nullif(btrim(pr.display_name), ''), nullif(btrim(pr.username), ''), 'Contributor') as title,
         left(regexp_replace(btrim(coalesce(nullif(pr.bio, ''), 'Community contributor profile')), E'\\s+', ' ', 'g'), 220) as summary,
-        '/team'::text as href,
+        '/contributors/' || pr.id::text as href,
         ts_rank_cd(pr.search_document, ts_query, 32)::real as rank,
         pr.updated_at as updated_at,
         jsonb_build_object(
@@ -471,7 +471,7 @@ begin
         pr.id::text as entity_id,
         coalesce(nullif(btrim(pr.display_name), ''), nullif(btrim(pr.username), ''), 'Contributor') as title,
         left(regexp_replace(btrim(coalesce(nullif(pr.bio, ''), 'Community contributor profile')), E'\\s+', ' ', 'g'), 220) as summary,
-        '/team'::text as href,
+        '/contributors/' || pr.id::text as href,
         ts_rank_cd(pr.search_document, ts_query, 32)::real as rank,
         pr.updated_at as updated_at,
         jsonb_build_object(

@@ -118,4 +118,41 @@ describe("searchPlatform", () => {
     expect(result.totalPages).toBe(2);
     expect(result.allTypesTotalCount).toBe(26);
   });
+
+  it("caps totalPages at maxSearchPage when more than 5,000 results match", async () => {
+    const rpc = vi.fn((fn: string) => {
+      if (fn === "search_platform") {
+        return Promise.resolve({
+          data: [
+            {
+              entity_type: "project",
+              entity_id: "p-250",
+              title: "Result 5000",
+              summary: "Last reachable page entry",
+              href: "/projects/result-5000",
+              rank: 0.1,
+              updated_at: "2026-12-04T10:00:00Z",
+              metadata: {},
+              total_count: 6500,
+            },
+          ],
+          error: null,
+        });
+      }
+      return Promise.resolve({
+        data: [{ entity_type: "project", match_count: 6500 }],
+        error: null,
+      });
+    });
+
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({
+      rpc,
+    } as unknown as Awaited<ReturnType<typeof createSupabaseServerClient>>);
+
+    const result = await searchPlatform({ query: "common", type: "all", page: 250 });
+
+    expect(result.totalCount).toBe(6500);
+    expect(result.totalPages).toBe(250);
+    expect(result.hasMoreBeyondPageLimit).toBe(true);
+  });
 });
