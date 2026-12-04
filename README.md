@@ -385,14 +385,11 @@ Want to become a maintainer? Demonstrate active contributions, thoughtful PR rev
 
 This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for complete terms and copyright notices.
 
-*(Pending formal organizational approval by the SVIT OSS Club governing body).*
-
 ---
 
 ## 🙏 Acknowledgments
 
 - **[Sai Vidya Institute of Technology (SVIT), Bengaluru](https://saividya.ac.in/)** — For providing institutional patronage, computing infrastructure, and support for open-source initiatives.
-- **[shadcn/ui](https://ui.shadcn.com/)** by [@shadcn](https://twitter.com/shadcn) — For the exceptional UI component architecture.
 - **[Vercel](https://vercel.com/)** — For powering our continuous deployments and edge hosting.
 - **[Supabase](https://supabase.com/)** — For the open-source backend and database infrastructure.
 - **All Student Contributors** — Whose lines of code, feedback, and passion turn this project into a vibrant reality.
