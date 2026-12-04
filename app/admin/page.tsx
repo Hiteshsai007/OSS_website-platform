@@ -2,6 +2,7 @@ import Link from "next/link";
 
 const availableTools = [
   ["Users", "/admin/users"],
+  ["Privacy & deletion requests", "/admin/privacy"],
   ["Leadership & roles", "/admin/roles"],
   ["Permission overrides", "/admin/permissions"],
   ["Audit logs", "/admin/audit-logs"],

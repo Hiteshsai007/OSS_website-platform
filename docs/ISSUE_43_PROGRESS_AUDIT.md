@@ -58,6 +58,7 @@ render "not available yet" empty states and are recorded as not started.
 | Sponsors | `20261201000013_sponsors.sql`, `/admin/sponsors`, `/sponsors` |
 | Announcements / CMS | `20261201000012_announcements.sql`, `20261130000015_homepage_cms.sql`, `/admin/announcements`, `/announcements` |
 | Global search | weighted `search_document` tsvectors + 7 GIN indexes (`20261204000002_global_search.sql`), visibility-checked `search_platform` & `search_platform_facets` RPCs, `/search`, `/contributors/[id]`, `global_search.test.sql`, `docs/SEARCH_ARCHITECTURE.md` |
+| Privacy & data rights | `20261204000003_privacy_rights_and_requests.sql`, self-only `export_my_personal_data()` (`/api/account/export` JSON/CSV), verified correction requests (`/api/account/correction-requests`), AAL2 admin deletion anonymization (`/admin/privacy`), `privacy_rights_and_requests.test.sql`, `docs/DATA_RETENTION.md` |
 | Security CI | `.github/workflows/{security,codeql,scorecard,workflow-security}.yml`, `SECURITY.md` |
 | Accessibility | `.github/lighthouse/config.json` (performance 0.9, accessibility 0.95), `components/layout/theme-toggle.tsx` |
 | GitHub integration | `lib/github-app.ts` (bounded retries), `lib/github-webhooks.ts` (signature), `20261130000006`–`20261130000010`, `/api/health/sync` |
@@ -66,9 +67,9 @@ render "not available yet" empty states and are recorded as not started.
 
 | State | Issues |
 |---|---|
-| Delivered — closed | #21, #22, #28 |
-| Largely delivered | #17, #23, #30, #37 |
-| Partial | #15, #16, #18, #19, #20, #25, #26, #29, #31, #32, #34, #38, #40, #41, #42 |
+| Delivered — closed | #21, #22, #28, #30 |
+| Largely delivered | #17, #23, #32, #37 |
+| Partial | #15, #16, #18, #19, #20, #25, #26, #29, #31, #34, #38, #40, #41, #42 |
 | Not started | #24, #27, #33, #35, #36, #39 |
 
 ## Blocked-on-club items

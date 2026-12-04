@@ -16,7 +16,12 @@ export type SecurityAuditAction =
   | "mfa.enrolled"
   | "mfa.verified"
   | "mfa.unenrolled"
-  | "account.deletion_requested";
+  | "account.deletion_requested"
+  | "account.deletion_completed"
+  | "account.deletion_cancelled"
+  | "privacy.data_exported"
+  | "privacy.correction_requested"
+  | "privacy.correction_reviewed";
 
 export async function recordSecurityAudit({
   supabase,

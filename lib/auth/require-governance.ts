@@ -31,6 +31,10 @@ export async function requireUsersGovernanceReader() {
   ]);
 }
 
+export async function requireUsersManager() {
+  return requireAnyPermission(["users.manage"]);
+}
+
 export async function requireLeadershipManager() {
   return requireAnyPermission(["leadership.assign"]);
 }

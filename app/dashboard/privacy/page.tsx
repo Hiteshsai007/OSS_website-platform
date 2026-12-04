@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { AccountSecurityControls } from "@/components/profile/account-security-controls";
+import { PrivacyRightsControls } from "@/components/profile/privacy-rights-controls";
 import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
 
 export const instant = false;
@@ -19,10 +20,13 @@ export default async function DashboardPrivacyPage() {
         </Link>
       }
       crumbLabel="Privacy & Security"
-      description="Manage connected authentication providers, session assurance, email updates, and account deletion."
+      description="Export your personal data, submit verified correction requests, and manage authentication providers, sessions, and account deletion."
       title="Privacy & account security"
     >
-      <AccountSecurityControls />
+      <div className="space-y-8">
+        <PrivacyRightsControls />
+        <AccountSecurityControls />
+      </div>
     </DashboardShell>
   );
 }
