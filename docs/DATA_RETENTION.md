@@ -14,9 +14,11 @@ Verified members can download a portable copy of their own personal data from
   identifier argument and always scopes every query to `(select auth.uid())`.
   The API route also rejects any `userId` / `user_id` query parameters with
   `403 FORBIDDEN`.
-- **Verified account guard:** Requires an authenticated session, confirmed email,
-  completed MFA step-up if enrolled, and an active/restricted/deletion-pending
-  account (suspended and deleted accounts are rejected).
+- **Verified account & MFA guard:** Enforced at both the API layer (`getVerifiedAccountContext`)
+  and inside the database RPCs (`export_my_personal_data`, `submit_data_correction_request`):
+  requires an authenticated session, confirmed email, AAL2 MFA whenever a verified MFA factor is
+  enrolled, and an active/restricted/deletion-pending account (suspended and deleted accounts are
+  rejected).
 - **Rate limiting & auditability:** Exports are limited to 5 requests per hour
   per user, served with `Cache-Control: no-store, private` and CSV formula
   injection neutralization, and automatically logged in `public.audit_logs`
@@ -61,10 +63,14 @@ AAL2-authenticated administrator processing on `/admin/privacy`.
 - `public.profiles`: `display_name` replaced with `'Deleted User'`; `username`,
   `bio`, `avatar_url`, `linkedin_url`, `portfolio_url` set to `NULL`; `skills`
   cleared; `profile_visibility = 'private'`; `leaderboard_visible = false`;
-  `account_status = 'deleted'`.
+  `account_status = 'deleted'`. The `profiles_owner_update` RLS policy blocks
+  direct profile updates for `suspended` and `deleted` accounts so anonymization
+  cannot be undone even with an existing token.
 - `public.linked_accounts` & `public.github_accounts`: disconnected and profile
-  metadata (`provider_username`, `provider_email`, `provider_avatar_url`,
-  `avatar_url`) scrubbed.
+  metadata scrubbed (`linked_accounts`: `provider_username`, `provider_email`,
+  `provider_avatar_url` set to `NULL`; `github_accounts`: `username` replaced
+  with `'deleted-<id-prefix>'`, `profile_url` set to
+  `'https://github.com/deleted'`, `avatar_url` set to `NULL`).
 - Active privileges revoked: `leadership_assignments`, `user_permissions`,
   `project_members` (`status = 'left'`), active/pending `memberships` (`status = 'revoked'`).
 - Personal inbox cleared (`public.notifications` deleted) and open correction

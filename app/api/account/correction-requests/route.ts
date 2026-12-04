@@ -1,8 +1,10 @@
 import type { NextRequest } from "next/server";
 import { getVerifiedAccountContext } from "@/lib/auth/account-guard";
-import { enforceProtection, parseJsonBody } from "@/lib/auth/route-helpers";
+import { parseJsonBody } from "@/lib/auth/route-helpers";
 import { apiError, apiSuccess } from "@/lib/http/api-response";
 import { submitCorrectionRequestSchema } from "@/lib/privacy-schema";
+import { consumeSharedRateLimit } from "@/lib/security/rate-limit";
+import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 
 export async function GET() {
   const guard = await getVerifiedAccountContext();
@@ -36,20 +38,20 @@ export async function POST(request: NextRequest) {
     return apiError(guard.code, guard.message, guard.status);
   }
 
-  const blocked = await enforceProtection({
-    request,
-    supabase: guard.supabase,
-    rateLimits: [
-      {
-        scope: "privacy_correction_request",
-        identifier: guard.user.id,
-        maxAttempts: 5,
-        windowSeconds: 3600,
-      },
-    ],
+  const rateLimit = await consumeSharedRateLimit({
+    supabase: createSupabaseSecretClient(),
+    scope: "privacy-correction-request",
+    identifier: guard.user.id,
+    maxAttempts: 5,
+    windowSeconds: 3600,
   });
-  if (blocked) {
-    return blocked;
+  if (!rateLimit.allowed) {
+    return apiError(
+      "RATE_LIMITED",
+      "Too many correction requests. Try again later.",
+      429,
+      { "Retry-After": String(rateLimit.retryAfterSeconds) },
+    );
   }
 
   const parsed = await parseJsonBody(request);

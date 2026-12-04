@@ -1,6 +1,6 @@
 begin;
 
-select plan(37);
+select plan(42);
 
 -- 1. Verify function execute privileges.
 select ok(
@@ -69,7 +69,7 @@ set display_name = 'Suspended User',
     account_status = 'suspended'
 where id = '89700000-0000-0000-0000-000000000005';
 
--- Seed linked account, membership, project, discussion post, event, registration, certificate, and notification.
+-- Seed linked account, GitHub account, membership, project, discussion post, event, registration, certificate, and notification.
 insert into public.linked_accounts (user_id, provider, provider_user_id, provider_username, provider_email)
 values (
   '89700000-0000-0000-0000-000000000002',
@@ -77,6 +77,27 @@ values (
   'gh-privacy-9702',
   'privacy-member-gh',
   'privacy-member@example.com'
+);
+
+insert into public.github_accounts (user_id, github_account_id, username, profile_url, avatar_url)
+values (
+  '89700000-0000-0000-0000-000000000002',
+  9702001,
+  'privacy-member-gh',
+  'https://github.com/privacy-member-gh',
+  'https://avatars.githubusercontent.com/u/9702001'
+);
+
+-- Enroll a verified MFA factor for privacy-other to verify AAL2 enforcement at the DB layer.
+insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at)
+values (
+  '77700000-0000-0000-0000-000000000003',
+  '89700000-0000-0000-0000-000000000003',
+  'Authenticator App',
+  'totp',
+  'verified',
+  now(),
+  now()
 );
 
 insert into public.memberships (user_id, status)
@@ -184,6 +205,45 @@ select throws_ok(
   '42501',
   'Data export is unavailable for suspended or deleted accounts',
   'suspended accounts cannot export personal data'
+);
+
+-- 3b. MFA-enrolled users must satisfy AAL2 even on direct database RPC calls.
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"89700000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
+  true
+);
+
+select throws_ok(
+  $$select public.export_my_personal_data()$$,
+  '42501',
+  'Two-factor authentication is required before exporting personal data',
+  'MFA-enrolled users cannot export personal data with an AAL1 session'
+);
+
+select throws_ok(
+  $$select public.submit_data_correction_request(
+      'profile',
+      'Display Name',
+      'Other Secret User',
+      'Other Updated',
+      'Attempting correction without MFA step-up.'
+    )$$,
+  '42501',
+  'Two-factor authentication is required to submit a correction request',
+  'MFA-enrolled users cannot submit correction requests with an AAL1 session'
+);
+
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"89700000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal2"}',
+  true
+);
+
+select is(
+  (select (public.export_my_personal_data() -> 'account' ->> 'email')),
+  'privacy-other@example.com',
+  'MFA-enrolled users can export personal data after completing AAL2'
 );
 
 -- 4. Verified member exports strictly their own records and logs an audit event.
@@ -465,6 +525,19 @@ select ok(
   'completed deletion disconnects and scrubs linked account PII'
 );
 
+select ok(
+  exists (
+    select 1
+    from public.github_accounts
+    where user_id = '89700000-0000-0000-0000-000000000002'
+      and disconnected_at is not null
+      and username like 'deleted-%'
+      and profile_url = 'https://github.com/deleted'
+      and avatar_url is null
+  ),
+  'completed deletion disconnects and scrubs GitHub account username and profile URL'
+);
+
 select is(
   (select status from public.memberships where user_id = '89700000-0000-0000-0000-000000000002'),
   'revoked',
@@ -521,6 +594,27 @@ select throws_ok(
   '42501',
   'Data export is unavailable for suspended or deleted accounts',
   'deleted accounts are blocked from future personal data exports'
+);
+
+-- Deleted account owner cannot undo anonymization or restore public visibility via direct UPDATE.
+update public.profiles
+set display_name = 'Restored Name',
+    bio = 'Attempted restore',
+    profile_visibility = 'public'
+where id = '89700000-0000-0000-0000-000000000002';
+
+reset role;
+select ok(
+  exists (
+    select 1
+    from public.profiles
+    where id = '89700000-0000-0000-0000-000000000002'
+      and display_name = 'Deleted User'
+      and bio is null
+      and profile_visibility = 'private'
+      and account_status = 'deleted'
+  ),
+  'deleted accounts cannot undo anonymization or restore public visibility via direct profile updates'
 );
 
 select * from finish();

@@ -16,6 +16,14 @@ begin
   end if;
 end $$;
 
+-- Harden owner profile updates so suspended or deleted accounts cannot undo
+-- anonymization or restore public visibility via direct database writes.
+drop policy if exists profiles_owner_update on public.profiles;
+create policy profiles_owner_update
+on public.profiles for update to authenticated
+using (id = (select auth.uid()) and account_status not in ('suspended', 'deleted'))
+with check (id = (select auth.uid()) and account_status not in ('suspended', 'deleted'));
+
 create policy account_deletion_manager_read
 on public.account_deletion_requests for select to authenticated
 using (public.has_permission('users.manage'));
@@ -93,6 +101,16 @@ begin
 
   if auth_row is null or auth_row.email_confirmed_at is null then
     raise exception 'Email verification is required before exporting personal data'
+      using errcode = '42501';
+  end if;
+
+  if exists (
+    select 1
+    from auth.mfa_factors f
+    where f.user_id = actor_id
+      and f.status::text = 'verified'
+  ) and coalesce((select auth.jwt() ->> 'aal'), 'aal1') <> 'aal2' then
+    raise exception 'Two-factor authentication is required before exporting personal data'
       using errcode = '42501';
   end if;
 
@@ -409,9 +427,22 @@ begin
       using errcode = '42501';
   end if;
 
+  if exists (
+    select 1
+    from auth.mfa_factors f
+    where f.user_id = actor_id
+      and f.status::text = 'verified'
+  ) and coalesce((select auth.jwt() ->> 'aal'), 'aal1') <> 'aal2' then
+    raise exception 'Two-factor authentication is required to submit a correction request'
+      using errcode = '42501';
+  end if;
+
+  -- Lock the caller's profile row to serialize concurrent submissions and
+  -- enforce the per-user open-request cap without race conditions.
   select p.account_status into current_account_status
   from public.profiles p
-  where p.id = actor_id;
+  where p.id = actor_id
+  for update;
 
   if current_account_status is null then
     raise exception 'Profile not found' using errcode = '22023';
@@ -699,6 +730,8 @@ begin
 
   update public.github_accounts
   set disconnected_at = coalesce(disconnected_at, now()),
+      username = 'deleted-' || left(id::text, 8),
+      profile_url = 'https://github.com/deleted',
       avatar_url = null
   where user_id = req.user_id;
 

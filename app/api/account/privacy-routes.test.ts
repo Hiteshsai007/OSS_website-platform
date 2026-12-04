@@ -1,22 +1,22 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getVerifiedAccountContextMock, enforceProtectionMock } = vi.hoisted(() => ({
+const { getVerifiedAccountContextMock, consumeSharedRateLimitMock } = vi.hoisted(() => ({
   getVerifiedAccountContextMock: vi.fn(),
-  enforceProtectionMock: vi.fn(),
+  consumeSharedRateLimitMock: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/account-guard", () => ({
   getVerifiedAccountContext: getVerifiedAccountContextMock,
 }));
 
-vi.mock("@/lib/auth/route-helpers", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/auth/route-helpers")>();
-  return {
-    ...actual,
-    enforceProtection: enforceProtectionMock,
-  };
-});
+vi.mock("@/lib/security/rate-limit", () => ({
+  consumeSharedRateLimit: consumeSharedRateLimitMock,
+}));
+
+vi.mock("@/lib/supabase/secret", () => ({
+  createSupabaseSecretClient: vi.fn(() => null),
+}));
 
 import { GET as exportGet } from "./export/route";
 import {
@@ -27,7 +27,7 @@ import {
 describe("privacy account routes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    enforceProtectionMock.mockResolvedValue(null);
+    consumeSharedRateLimitMock.mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
   });
 
   it("blocks cross-user export attempts when userId or user_id query parameters are supplied", async () => {
@@ -102,6 +102,21 @@ describe("privacy account routes", () => {
     expect(res.headers.get("Content-Type")).toContain("text/csv");
     const body = await res.text();
     expect(body).toContain("profile,0,display_name,\"'=HYPERLINK(\"\"http://evil\"\")\"");
+  });
+
+  it("returns 429 with Retry-After when export rate limit is exceeded", async () => {
+    getVerifiedAccountContextMock.mockResolvedValue({
+      ok: true,
+      user: { id: "user-1" },
+      supabase: { rpc: vi.fn() },
+    });
+    consumeSharedRateLimitMock.mockResolvedValue({ allowed: false, retryAfterSeconds: 1800 });
+
+    const req = new NextRequest("https://example.com/api/account/export?format=json");
+    const res = await exportGet(req);
+
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("1800");
   });
 
   it("returns 401 on GET /api/account/correction-requests when unauthenticated", async () => {
