@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { getSafeReturnPath } from "@/lib/auth/redirect";
+import { getPublicSupabaseConfig } from "@/lib/env";
 import { scheduleWelcomeEmailIfNeeded } from "@/lib/auth/route-helpers";
 import { recordSecurityAudit } from "@/lib/security/audit";
 import { createSupabaseSecretClient } from "@/lib/supabase/secret";
@@ -35,9 +36,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL(failurePath, request.url));
   }
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) {
+  const config = getPublicSupabaseConfig();
+  if (!config) {
     return NextResponse.redirect(new URL(resolveFailurePath("error"), request.url));
   }
 
@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
   }
 
   const response = NextResponse.redirect(destination);
-  const supabase = createServerClient(url, key, {
+  const supabase = createServerClient(config.url, config.publishableKey, {
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll(cookiesToSet) {

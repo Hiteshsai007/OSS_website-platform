@@ -116,19 +116,20 @@ Supabase Storage, Realtime, Edge Functions, Resend, Sentry and shadcn/ui are in 
 Before running the project locally, verify that your development environment meets the following requirements:
 
 - **Node.js**: `v22` LTS recommended (`v18.17.0` or higher). Check with `node -v`.
-- **pnpm**: `v10.28.0` (matching `packageManager` in `package.json`). Check with `pnpm -v`. If not installed, run:
+- **pnpm**: `v10.28.0` (matching `packageManager` in [package.json](package.json)). Check with `pnpm -v`. If not installed, enable Corepack:
   ```bash
   corepack enable
   corepack prepare pnpm@10.28.0 --activate
   ```
+  If `corepack enable` fails due to system directory permissions (for example on Windows), run commands with `corepack pnpm <command>` instead of `pnpm <command>`.
 - **Git**: `v2.30.0` or higher. Check with `git --version`.
-- **Docker + Supabase CLI** (Recommended for full local database, auth, storage, and pgTAP tests via `pnpm setup:local`).
+- **Docker** (Recommended for full self-hosted local Supabase): **Docker Desktop** on Windows/macOS or **Docker Engine + Compose** on Linux. Verify Docker is running with `docker info`. The project invokes `supabase@3.4.0` via `pnpm dlx`, so no separate global Supabase CLI install is required.
 
 ---
 
 ## 🚀 Quick Start
 
-Follow these steps to set up the project locally on your machine:
+Follow these steps to set up and run your own self-hosted local environment without needing maintainer credentials:
 
 ### 1. Clone the Repository
 
@@ -143,24 +144,32 @@ cd OSS_website-platform
 > Always use **pnpm** to install dependencies. Avoid using `npm` or `yarn` directly, as this will generate conflicting lockfiles and break CI checks.
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 ```
 
-### 3. Configure Supabase & Environment Variables
+### 3. Configure Self-Hosted Supabase & Environment Variables
 
-#### Option A: Full Local Stack (Recommended, requires Docker)
+#### Option A: Self-Hosted Local Stack via Docker (Recommended)
 
-Run the one-command local bootstrap to start Supabase, apply all migrations in `supabase/migrations/`, and generate `.env.local` if it does not exist:
+Ensure Docker is running (`docker info`), then run:
 
 ```bash
 pnpm setup:local
 ```
 
+This single command automatically:
+1. Verifies Docker availability.
+2. Starts a self-hosted local Supabase stack (`supabase@3.4.0 start`) in Docker containers.
+3. Applies every migration in [supabase/migrations/](supabase/migrations/) (`supabase@3.4.0 db reset`), including baseline public project rows in `public.projects`.
+4. Creates `.env.local` from [.env.example](.env.example) (or fills blank/placeholder Supabase values in an existing `.env.local` without overwriting custom secrets) with your local API URL (`http://127.0.0.1:54321`), publishable key, JWKS URL, and server-side secret key.
+
+Pass `--force` (`pnpm setup:local --force`) if you want to replace previously configured Supabase values in `.env.local` with local stack defaults (other keys such as `RESEND_API_KEY` are preserved).
+
 You can also manage the local database individually with `pnpm db:start`, `pnpm db:reset`, `pnpm db:test`, `pnpm db:status`, and `pnpm db:stop`.
 
-#### Option B: Hosted Supabase Project
+#### Option B: Your Own Hosted Supabase Project (No Docker)
 
-Copy `.env.example` to `.env.local`, configure your hosted project URL and publishable key, and push the migrations:
+If you cannot run Docker locally, create a free Supabase project under your own account, copy [.env.example](.env.example) to `.env.local`, fill in your project's URL and keys, and push the migrations:
 
 ```bash
 cp .env.example .env.local
@@ -169,7 +178,11 @@ pnpm dlx supabase@3.4.0 db push
 ```
 
 > [!NOTE]
-> In local development (`pnpm dev`), if `.env.local` is missing or the database migrations have not been applied yet, public discovery pages (`/`, `/projects`, `/events`, `/contribute`, `/team`) will show a setup banner with empty states instead of crashing with a 500 error. Sign-in, member dashboards, and admin workflows require a migrated Supabase instance.
+> In local development (`pnpm dev`), if `.env.local` is missing, still contains `<placeholder>` values,
+> or Supabase is unreachable/unmigrated, public discovery pages (`/`, `/projects`, `/events`,
+> `/contribute`, `/team`, `/sponsors`) render a setup notice banner with empty states instead of
+> crashing with a 500 error. Sign-in, member dashboards, and admin workflows require a running
+> migrated Supabase instance.
 
 ### 4. Run the Development Server
 
@@ -177,26 +190,53 @@ pnpm dlx supabase@3.4.0 db push
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to view the application. Hot reloading is enabled; edits in `app/` will reflect immediately.
+Open [http://localhost:3000](http://localhost:3000) in your browser. Hot reloading is enabled for edits across `app/`, `components/`, and `lib/`.
+
+### 5. Local Services, Auth Testing & Seed Data
+
+When the local Docker Supabase stack is running, you have full local tooling out of the box:
+
+| Service | Local URL | Purpose |
+|:---|:---|:---|
+| **Next.js App** | `http://localhost:3000` | Public website, `/dashboard`, `/admin`, and `/api/*` routes |
+| **Supabase API** | `http://127.0.0.1:54321` | PostgREST, GoTrue Auth, and Storage endpoints |
+| **Supabase Studio** | `http://127.0.0.1:54323` | Local database table browser, SQL Editor, and Auth user manager |
+| **Mailpit (Local SMTP)** | `http://127.0.0.1:54324` | Captures local Auth signup verification and password-reset emails (no Resend key needed) |
+
+- **Testing signup & login locally:** Register an account at `http://localhost:3000/register`, open `http://127.0.0.1:54324` to view the confirmation email captured by Mailpit, click the confirmation link (which redirects back to `http://localhost:3000/auth/callback`), and sign in at `/login`.
+- **Seed data behavior:** Migration [20261201000014_seed_featured_projects.sql](supabase/migrations/20261201000014_seed_featured_projects.sql) seeds baseline public project entries (`BullBridge`, `AgentForge`, `Dropout Signal`) automatically during `pnpm db:reset`. Other tables (events, announcements, sponsors) intentionally start empty so `pnpm db:test`
+  (pgTAP RLS assertions) remains deterministic and unpublished club data is never fabricated.
+
+### Local Setup Troubleshooting
+
+- **`Docker is required` error:** Start Docker Desktop (or the Docker service on Linux) and confirm `docker info` succeeds before running `pnpm setup:local`.
+- **Port conflict errors (`3000` or `54320`–`54329`):** Stop an existing local stack with `pnpm db:stop` or inspect running containers with `pnpm db:status`.
+- **`pnpm` command not found:** Run `corepack enable` or invoke scripts as `corepack pnpm setup:local` and `corepack pnpm dev`.
+- **Setup banner still visible on `http://localhost:3000`:** Ensure `.env.local` contains real local Supabase keys (not `<your-local-supabase-...>` placeholders), verify `pnpm db:status` shows running services, and restart `pnpm dev` after updating `.env.local`.
 
 ---
 
 ## 🔐 Environment Variables
 
-The following environment variables are required or optional depending on your local development scope. Add them to your `.env.local` file:
+Copy [.env.example](.env.example) to `.env.local` or let `pnpm setup:local` populate `.env.local` for you:
 
 | Variable Name | Description | Required? | Default / Example Value |
 |:---|:---|:---:|:---|
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL | Required for authentication | Set locally in `.env.local` |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser-safe Supabase publishable key | Required for authentication | Set locally in `.env.local` |
-| `NEXT_PUBLIC_SITE_URL` | HTTPS site origin used to construct membership invitation links | Required for membership invitations | For local development, use `http://localhost:3000` |
-| `RESEND_API_KEY` | Server-only API key used to deliver membership invitation and contact emails | Required for membership invitations and contact inquiries | Configure a verified Resend account |
-| `RESEND_FROM_EMAIL` | Verified sender address for membership and contact emails | Required for membership invitations and contact inquiries | Example: `OSS Club <members@example.org>` |
-| `CONTACT_INQUIRY_RECIPIENT` | Club inbox that receives public contact form submissions | Required for contact inquiries | Configure an authorized club mailbox |
-| `SUPABASE_SECRET_KEY` | Server-only Supabase secret, if a later trusted server feature requires it | Not currently used | Never expose with `NEXT_PUBLIC_` |
-| GitHub App credentials | Server-side read-only repository synchronization | Not configured | Do not use a personal access token |
+| `NEXT_PUBLIC_SITE_URL` | Origin used for invitation links, metadata, and certificates | Required for invitations & downloads | `http://localhost:3000` |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase API URL | Required for DB & Auth | `http://127.0.0.1:54321` (local) |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser-safe Supabase publishable/anon key | Required for DB & Auth | Populated by `pnpm setup:local` |
+| `SUPABASE_URL` | Server-side Supabase API URL | Optional / local parity | `http://127.0.0.1:54321` (local) |
+| `SUPABASE_PUBLISHABLE_KEY` | Server-side Supabase publishable key | Optional / local parity | Populated by `pnpm setup:local` |
+| `SUPABASE_JWKS_URL` | Supabase Auth JWKS endpoint | Optional / local parity | `http://127.0.0.1:54321/auth/v1/.well-known/jwks.json` |
+| `SUPABASE_SECRET_KEY` | Server-only Supabase secret key (used by `/api/health/sync`, `/api/webhooks/github`, and cron routes) | Required for sync/webhook routes | Populated in `.env.local` by `pnpm setup:local`; never prefix with `NEXT_PUBLIC_` |
+| `RESEND_API_KEY` | Server-only API key used to deliver invitation and contact emails | Optional (only for invitations & contact form) | Leave blank locally unless testing Resend |
+| `RESEND_FROM_EMAIL` | Verified sender address for Resend emails | Optional (only with `RESEND_API_KEY`) | Example: `OSS Club <members@example.org>` |
+| `CONTACT_INQUIRY_RECIPIENT` | Club inbox that receives contact form submissions | Optional (only for contact form) | Leave blank locally unless testing contact form |
+| `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_WEBHOOK_SECRET` | Server-side read-only GitHub repository synchronization | Optional (only for GitHub sync) | Leave blank locally; never use a PAT |
+| `CRON_SECRET` | Bearer secret protecting scheduled cron endpoints | Optional | Leave blank locally unless invoking `/api/cron/*` |
+| `SENTRY_DSN` | Error monitoring DSN | Optional | Leave blank locally |
 
-Membership invitations require a verified Resend sender and the site's HTTPS origin. Configure the Supabase Auth site URL and allow the site's `/auth/callback` URL so account verification can return invitees to their invitation.
+Membership invitations require a verified Resend sender and the site's origin (`http://localhost:3000` locally, HTTPS in production). Local Auth signup verification and password-reset emails do **not** require Resend—they are captured locally by Mailpit (`http://127.0.0.1:54324`).
 
 The public contact form requires the Resend settings above plus `CONTACT_INQUIRY_RECIPIENT`. Contact submissions are private, rate-limited to three per email address per hour, and visible in the administration inbox only to users with contact-management permission.
 
@@ -215,7 +255,9 @@ OSS_website/
 ├── components/                   # Shared layout and authentication UI
 ├── docs/                         # PRD, roadmap and implementation status
 ├── lib/                          # Supabase clients and shared helpers
+├── scripts/                      # Local setup and repository check scripts
 ├── supabase/migrations/          # Version-controlled database migrations
+├── supabase/tests/               # pgTAP RLS and database workflow tests
 ├── .github/workflows/            # Repository CI and security workflows
 ├── .env.example                  # Template of required environment variables
 ├── package.json                  # Dependencies and scripts
@@ -226,16 +268,23 @@ OSS_website/
 
 ## 📜 Available Scripts
 
-Run these scripts from the repository root using `pnpm <script>`:
+Run these scripts from the repository root using `pnpm <script>` (or `corepack pnpm <script>`):
 
 | Command | Action | Purpose |
 |:---|:---|:---|
+| `pnpm setup:local` | `node scripts/setup-local.mjs` | Starts local Supabase in Docker, runs migrations, and configures `.env.local` |
 | `pnpm dev` | `next dev` | Starts local development server at `http://localhost:3000` |
 | `pnpm build` | `next build` | Creates an optimized production build |
 | `pnpm start` | `next start` | Runs the compiled production build locally |
 | `pnpm lint` | `eslint` | Checks code quality |
 | `pnpm type-check` | `tsc --noEmit` | Validates TypeScript types |
 | `pnpm test` | `vitest run` | Runs unit and integration test suites |
+| `pnpm test:watch` | `vitest` | Runs Vitest in watch mode |
+| `pnpm db:start` | `pnpm dlx supabase@3.4.0 start` | Starts local Supabase Docker containers |
+| `pnpm db:stop` | `pnpm dlx supabase@3.4.0 stop` | Stops local Supabase Docker containers |
+| `pnpm db:status` | `pnpm dlx supabase@3.4.0 status` | Prints local Supabase container status and endpoints |
+| `pnpm db:reset` | `pnpm dlx supabase@3.4.0 db reset` | Replays all migrations cleanly from scratch |
+| `pnpm db:test` | `pnpm dlx supabase@3.4.0 test db` | Runs pgTAP RLS and database tests |
 
 ---
 
