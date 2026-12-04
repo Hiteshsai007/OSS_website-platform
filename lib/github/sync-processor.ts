@@ -283,6 +283,78 @@ export async function enqueueGitHubSyncJob(
   return data?.id ?? null;
 }
 
+export type WorkflowStatusOption = {
+  id: string;
+  key: string;
+  github_state: "open" | "closed";
+  is_initial?: boolean | null;
+  is_terminal?: boolean | null;
+  position?: number | null;
+};
+
+/**
+ * Resolves the target workflow status key and id when an inbound GitHub issue event arrives.
+ * Preserves any configured custom status (e.g. `qa_done` or `in_progress`) whose `github_state`
+ * already matches the inbound GitHub state, and falls back to configured workflow statuses when
+ * the remote state changes so `status_id` is never wiped on customized workflows.
+ */
+export function resolveWorkflowStatusForGitHubState({
+  existingStatusId,
+  existingStatusKey,
+  githubState,
+  stateReason,
+  workflowStatuses,
+}: {
+  existingStatusId: string | null | undefined;
+  existingStatusKey: string | null | undefined;
+  githubState: "open" | "closed";
+  stateReason: string | null | undefined;
+  workflowStatuses: WorkflowStatusOption[];
+}): { statusId: string | null; statusKey: string } {
+  const ordered = [...workflowStatuses].sort(
+    (a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER),
+  );
+
+  // 1. If the issue already has a configured workflow status whose github_state matches, keep it.
+  const matchedExisting =
+    (existingStatusId ? ordered.find((s) => s.id === existingStatusId) : undefined) ??
+    (existingStatusKey ? ordered.find((s) => s.key === existingStatusKey) : undefined);
+
+  if (matchedExisting && matchedExisting.github_state === githubState) {
+    return { statusId: matchedExisting.id, statusKey: matchedExisting.key };
+  }
+
+  // 2. Choose the best configured status matching the target GitHub state.
+  const matchingStateStatuses = ordered.filter((s) => s.github_state === githubState);
+  if (matchingStateStatuses.length > 0) {
+    if (githubState === "closed") {
+      const preferredKey = stateReason === "completed" ? "resolved" : "closed";
+      const alternateKey = preferredKey === "resolved" ? "closed" : "resolved";
+      const chosen =
+        matchingStateStatuses.find((s) => s.key === preferredKey) ??
+        matchingStateStatuses.find((s) => s.key === alternateKey) ??
+        matchingStateStatuses.find((s) => s.is_terminal) ??
+        matchingStateStatuses[0];
+      return { statusId: chosen.id, statusKey: chosen.key };
+    }
+
+    const chosen =
+      matchingStateStatuses.find((s) => s.is_initial) ??
+      matchingStateStatuses.find((s) => s.key === "open") ??
+      matchingStateStatuses[0];
+    return { statusId: chosen.id, statusKey: chosen.key };
+  }
+
+  // 3. Fallback when no workflow statuses exist in DB yet.
+  const fallbackKey =
+    githubState === "closed"
+      ? stateReason === "completed"
+        ? "resolved"
+        : "closed"
+      : "open";
+  return { statusId: null, statusKey: fallbackKey };
+}
+
 export async function upsertRepositoryIssueFromGitHub(
   supabase: SupabaseClient,
   repository: { id: string; project_id: string },
@@ -297,7 +369,9 @@ export async function upsertRepositoryIssueFromGitHub(
   const ghIssue = parsed.data;
   const { data: existingByGitHubId } = await supabase
     .from("issues")
-    .select("id, status_key, github_state, sync_state, updated_at, github_updated_at, environment, reproduction_steps, expected_behavior, actual_behavior")
+    .select(
+      "id, status_id, status_key, github_state, sync_state, updated_at, github_updated_at, environment, reproduction_steps, expected_behavior, actual_behavior",
+    )
     .eq("repository_id", repository.id)
     .eq("github_issue_id", ghIssue.id)
     .maybeSingle();
@@ -392,14 +466,6 @@ export async function upsertRepositoryIssueFromGitHub(
   const firstAssigneeLogin = ghIssue.assignees?.[0]?.login ?? null;
   const assigneeUserId = await findProfileIdByHandle(supabase, firstAssigneeLogin);
 
-  // Preserve granular workflow states like in_progress / in_review while keeping open/closed aligned
-  let nextStatusKey = existing?.status_key ?? (ghIssue.state === "closed" ? "closed" : "open");
-  if (ghIssue.state === "closed" && nextStatusKey !== "resolved" && nextStatusKey !== "closed") {
-    nextStatusKey = ghIssue.state_reason === "completed" ? "resolved" : "closed";
-  } else if (ghIssue.state === "open" && (nextStatusKey === "resolved" || nextStatusKey === "closed")) {
-    nextStatusKey = "open";
-  }
-
   const { data: workflow } = await supabase
     .from("issue_workflows")
     .select("id")
@@ -407,16 +473,25 @@ export async function upsertRepositoryIssueFromGitHub(
     .eq("is_default", true)
     .maybeSingle();
 
-  let statusId: string | null = null;
+  let workflowStatuses: WorkflowStatusOption[] = [];
   if (workflow) {
-    const { data: statusRow } = await supabase
+    const { data: statusRows } = await supabase
       .from("issue_workflow_statuses")
-      .select("id")
+      .select("id, key, github_state, is_initial, is_terminal, position")
       .eq("workflow_id", workflow.id)
-      .eq("key", nextStatusKey)
-      .maybeSingle();
-    statusId = statusRow?.id ?? null;
+      .order("position", { ascending: true });
+    workflowStatuses = (statusRows ?? []) as WorkflowStatusOption[];
   }
+
+  const resolvedStatus = resolveWorkflowStatusForGitHubState({
+    existingStatusId: existing?.status_id ?? null,
+    existingStatusKey: existing?.status_key ?? null,
+    githubState: ghIssue.state,
+    stateReason: ghIssue.state_reason ?? null,
+    workflowStatuses,
+  });
+  const nextStatusKey = resolvedStatus.statusKey;
+  const statusId = resolvedStatus.statusId;
 
   const normalizedReason =
     ghIssue.state_reason === "completed" ||
@@ -657,15 +732,21 @@ async function syncWebhookIssueComment(
 }
 
 const webhookEnvelopeSchema = z.object({
-  action: z.enum(["opened", "edited", "deleted", "closed", "reopened", "created", "labeled", "unlabeled", "assigned", "unassigned", "transferred", "locked", "unlocked", "milestoned", "demilestoned"]).optional(),
-  repository: z.object({ id: z.number().int().positive() }).optional(),
+  action: z.string().trim().min(1).max(64).optional(),
+  repository: z
+    .object({
+      id: z.number().int().positive(),
+      private: z.boolean().optional(),
+      archived: z.boolean().optional(),
+    })
+    .optional(),
   issue: githubIssueResponseSchema.optional(),
   comment: githubCommentResponseSchema.optional(),
   label: githubLabelResponseSchema.optional(),
   milestone: githubMilestoneResponseSchema.optional(),
 }).passthrough();
 
-const allowedWebhookEventSchema = z.enum(["issues", "issue_comment", "label", "milestone"]);
+const allowedWebhookEventSchema = z.enum(["repository", "issues", "issue_comment", "label", "milestone"]);
 
 export async function ingestRepositoryIssueWebhook(
   supabase: SupabaseClient,
@@ -736,12 +817,12 @@ export async function ingestRepositoryIssueWebhook(
 
   const { data: repo } = await supabase
     .from("project_repositories")
-    .select("id, project_id, sync_enabled")
+    .select("id, project_id, sync_enabled, is_private, is_archived")
     .eq("github_repository_id", githubRepoId)
     .eq("is_active", true)
     .maybeSingle();
 
-  if (!repo || !repo.sync_enabled) {
+  if (!repo || (verifiedEvent !== "repository" && !repo.sync_enabled)) {
     await supabase
       .from("github_webhook_deliveries")
       .update({ status: "ignored", processed_at: new Date().toISOString() })
@@ -750,7 +831,42 @@ export async function ingestRepositoryIssueWebhook(
   }
 
   try {
-    if (verifiedEvent === "issues" && verifiedEnvelope.issue) {
+    // Fail-closed privacy guard: verify and persist repository.private BEFORE importing any
+    // webhook issue/comment content so newly privatized repositories can never leak publicly.
+    const inboundPrivate = verifiedEnvelope.repository?.private;
+    const inboundArchived = verifiedEnvelope.repository?.archived;
+
+    if (typeof inboundPrivate !== "boolean") {
+      throw new Error(
+        `Webhook payload for repository ${githubRepoId} is missing required repository.private metadata.`,
+      );
+    }
+
+    const privacyUpdates: Record<string, unknown> = {};
+    if (inboundPrivate !== Boolean(repo.is_private)) {
+      privacyUpdates.is_private = inboundPrivate;
+    }
+    if (typeof inboundArchived === "boolean" && inboundArchived !== Boolean(repo.is_archived)) {
+      privacyUpdates.is_archived = inboundArchived;
+    }
+
+    if (Object.keys(privacyUpdates).length > 0) {
+      privacyUpdates.updated_at = new Date().toISOString();
+      const { error: repoPrivacySaveError } = await supabase
+        .from("project_repositories")
+        .update(privacyUpdates)
+        .eq("id", repo.id);
+
+      if (repoPrivacySaveError) {
+        throw new Error(
+          `Failed to persist webhook repository privacy metadata: ${repoPrivacySaveError.message}`,
+        );
+      }
+    }
+
+    if (verifiedEvent === "repository") {
+      // Privacy/archive metadata has been persisted above.
+    } else if (verifiedEvent === "issues" && verifiedEnvelope.issue) {
       if (verifiedEnvelope.action === "deleted") {
         await supabase
           .from("issues")
@@ -886,7 +1002,7 @@ export async function ingestRepositoryIssueWebhook(
 export async function replayFailedWebhookDeliveries(
   supabase: SupabaseClient,
   limit = 20,
-  options?: { githubRepositoryId?: number | null },
+  options?: { githubRepositoryId?: number | null; deadlineMs?: number },
 ): Promise<{ replayed: number }> {
   const nowIso = new Date().toISOString();
   const staleDeliveryCutoff = new Date(Date.now() - 5 * 60_000).toISOString();
@@ -917,6 +1033,9 @@ export async function replayFailedWebhookDeliveries(
 
   let replayed = 0;
   for (const delivery of failedDeliveries ?? []) {
+    if (options?.deadlineMs && Date.now() >= options.deadlineMs) {
+      break;
+    }
     const nextAttempt = Number(delivery.attempts ?? 1) + 1;
     const { data: claimed } = await supabase
       .from("github_webhook_deliveries")
@@ -944,8 +1063,16 @@ export async function replayFailedWebhookDeliveries(
 export async function processPendingGitHubSyncJobs(
   supabase: SupabaseClient,
   limit = 20,
-  options?: { repositoryId?: string },
+  options?: { repositoryId?: string; budgetMs?: number; deadlineMs?: number },
 ): Promise<{ processed: number; succeeded: number; failed: number }> {
+  // Reserve 25s safety margin before hard deadline so a single 20s GitHub HTTP timeout
+  // never leaves a claimed job stuck in `processing` if the serverless handler terminates.
+  const effectiveDeadlineMs =
+    options?.deadlineMs ??
+    (typeof options?.budgetMs === "number" ? Date.now() + Math.max(0, options.budgetMs) : undefined);
+  const claimCutoffMs =
+    typeof effectiveDeadlineMs === "number" ? effectiveDeadlineMs - 25_000 : undefined;
+
   let scopedGithubRepoId: number | null | undefined;
   if (options?.repositoryId) {
     const { data: scopedRepo } = await supabase
@@ -956,9 +1083,10 @@ export async function processPendingGitHubSyncJobs(
     scopedGithubRepoId = scopedRepo?.github_repository_id ?? null;
   }
 
-  if (!options?.repositoryId || scopedGithubRepoId) {
+  if ((!options?.repositoryId || scopedGithubRepoId) && (!claimCutoffMs || Date.now() < claimCutoffMs)) {
     await replayFailedWebhookDeliveries(supabase, limit, {
       githubRepositoryId: scopedGithubRepoId,
+      deadlineMs: claimCutoffMs,
     });
   }
 
@@ -974,6 +1102,10 @@ export async function processPendingGitHubSyncJobs(
     staleResetQuery = staleResetQuery.eq("repository_id", options.repositoryId);
   }
   await staleResetQuery;
+
+  if (claimCutoffMs && Date.now() >= claimCutoffMs) {
+    return { processed: 0, succeeded: 0, failed: 0 };
+  }
 
   let jobsQuery = supabase
     .from("github_sync_jobs")
@@ -998,6 +1130,9 @@ export async function processPendingGitHubSyncJobs(
   let failed = 0;
 
   for (const job of jobs ?? []) {
+    if (claimCutoffMs && Date.now() >= claimCutoffMs) {
+      break;
+    }
     const { data: claimed } = await supabase
       .from("github_sync_jobs")
       .update({ status: "processing", locked_at: new Date().toISOString() })

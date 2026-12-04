@@ -1631,17 +1631,11 @@ with check (
   )
 );
 
--- Attachments (access checked via signed URL API + maintainer/view permissions; writes are server-only)
+-- Attachments (access checked via signed URL API + issue view permissions; writes are server-only)
 create policy issue_attachments_read on public.issue_attachments for select to anon, authenticated
 using (
   scan_status = 'clean'
-  and exists (
-    select 1 from public.issues i
-    where i.id = issue_attachments.issue_id
-      and not i.is_archived
-      and public.can_view_project_repository(i.repository_id)
-      and (not i.is_confidential or public.is_project_maintainer(i.project_id) or (select auth.uid()) = i.reporter_user_id)
-  )
+  and public.can_view_issue(issue_id)
 );
 
 -- Saved Filters, Custom Fields, Boards, Automations

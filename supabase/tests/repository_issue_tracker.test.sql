@@ -1,6 +1,6 @@
 begin;
 
-select plan(25);
+select plan(26);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -381,6 +381,40 @@ select throws_ok(
   '42501',
   null,
   'non-maintainer reporter cannot directly insert issue_label_links'
+);
+
+-- Confidential issue assignee can read clean attachments via can_view_issue()
+reset role;
+update public.issues
+set assignee_user_id = '90000000-0000-0000-0000-000000000002'
+where id = '93000000-0000-0000-0000-000000000002';
+
+insert into public.issue_attachments (
+  id, issue_id, uploader_user_id, file_name, mime_type, byte_size, checksum_sha256, storage_path, scan_status
+)
+values (
+  '96000000-0000-0000-0000-000000000001',
+  '93000000-0000-0000-0000-000000000002',
+  '90000000-0000-0000-0000-000000000001',
+  'poc.txt',
+  'text/plain',
+  42,
+  repeat('b', 64),
+  'issues/93000000-0000-0000-0000-000000000002/poc.txt',
+  'clean'
+);
+
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"90000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
+  true
+);
+
+select is(
+  (select count(*)::integer from public.issue_attachments where id = '96000000-0000-0000-0000-000000000001'),
+  1,
+  'confidential issue assignee can read clean attachments'
 );
 
 reset role;

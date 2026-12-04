@@ -24,6 +24,7 @@ import {
   projectStatusLabel,
   type ProjectGithubWorkItemType,
 } from "@/lib/projects";
+import { parseGitHubRepositoryUrl } from "@/lib/github/public-issues";
 import { listRepositoriesForProject } from "@/lib/issues/repository-service";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -65,6 +66,17 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
     listRepositoriesForProject(supabase, project.id),
   ]);
   const primaryRepository = linkedRepositories[0] ?? null;
+  // Match GitHub activity work items against the project's actual GitHub repository link
+  // (projects.github_repository_id / projects.repository_url) rather than assuming primaryRepository.
+  const parsedProjectRepo = parseGitHubRepositoryUrl(project.repository_url);
+  const activityRepository =
+    linkedRepositories.find(
+      (repo) =>
+        (typeof project.github_repository_id === "number" &&
+          repo.github_repository_id === project.github_repository_id) ||
+        (parsedProjectRepo !== null &&
+          repo.full_name.toLowerCase() === parsedProjectRepo.fullName.toLowerCase()),
+    ) ?? null;
   const stats = [
     { label: "Stars", value: project.github_stars, icon: Star },
     { label: "Forks", value: project.github_forks, icon: GitFork },
@@ -265,10 +277,10 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
                               {" · "}#{item.item_number}
                               {item.author_login ? ` · @${item.author_login}` : ""}
                             </p>
-                            {item.item_type === "issue" ? (
+                            {item.item_type === "issue" && activityRepository ? (
                               <Link
                                 className="mt-1 inline-block font-semibold text-foreground transition-colors hover:text-accent-fg"
-                                href={`/projects/${project.slug}/issues/${item.item_number}`}
+                                href={`/projects/${project.slug}/repositories/${activityRepository.slug}/issues/${item.item_number}?source=github`}
                               >
                                 {item.title}
                               </Link>

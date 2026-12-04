@@ -54,6 +54,7 @@ export async function getRepositoryWorkspaceWithFallback(
         if (existing.milestones.length === 0 && snapshot.milestones.length > 0) {
           existing.milestones = snapshot.milestones.map((m) => ({
             id: `gh-ms:${m.number}`,
+            github_milestone_number: m.number,
             title: m.title,
             description: m.description ?? "",
             state: m.state,
@@ -155,6 +156,7 @@ export async function getRepositoryWorkspaceWithFallback(
     versions: [],
     milestones: snapshot.milestones.map((m) => ({
       id: `gh-ms:${m.number}`,
+      github_milestone_number: m.number,
       title: m.title,
       description: m.description ?? "",
       state: m.state,
@@ -207,6 +209,7 @@ export async function searchRepositoryIssuesWithCounts(
   closedCount: number;
   authors: string[];
   usingLiveFallback: boolean;
+  livePartialResults: boolean;
 }> {
   const isVirtual = workspace.repository.id.startsWith("live:");
   const isSyncedDbRepo =
@@ -255,6 +258,7 @@ export async function searchRepositoryIssuesWithCounts(
         closedCount: closedCountsRes.count ?? 0,
         authors,
         usingLiveFallback: false,
+        livePartialResults: false,
       };
     }
   }
@@ -301,8 +305,22 @@ export async function searchRepositoryIssuesWithCounts(
   );
 
   const snapshot = workspace.repository.is_private
-    ? { issues: [], rateLimited: false }
+    ? { ok: true, complete: true, issues: [], rateLimited: false }
     : await fetchPublicGitHubRepoSnapshot(workspace.repository.full_name);
+
+  // Build lookups from existing workspace DB labels & milestones so live GitHub issues
+  // resolve to the same UUIDs shown in filter dropdowns instead of mismatched gh-label/gh-ms IDs.
+  const workspaceLabelsByName = new Map(
+    workspace.labels.map((label) => [label.name.toLowerCase(), label]),
+  );
+  const workspaceMilestonesByNumber = new Map<number, (typeof workspace.milestones)[number]>();
+  const workspaceMilestonesByTitle = new Map<string, (typeof workspace.milestones)[number]>();
+  for (const ms of workspace.milestones) {
+    if (typeof ms.github_milestone_number === "number") {
+      workspaceMilestonesByNumber.set(ms.github_milestone_number, ms);
+    }
+    workspaceMilestonesByTitle.set(ms.title.toLowerCase(), ms);
+  }
 
   const liveMapped: IssueSummaryRow[] = snapshot.issues
     .filter(
@@ -324,6 +342,11 @@ export async function searchRepositoryIssuesWithCounts(
               ? "feature_request"
               : "task";
 
+      const matchedMilestone = gh.milestone
+        ? (workspaceMilestonesByNumber.get(gh.milestone.number) ??
+            workspaceMilestonesByTitle.get(gh.milestone.title.toLowerCase()))
+        : undefined;
+
       return {
         id: `gh-issue:${gh.number}`,
         project_id: workspace.project.id,
@@ -343,7 +366,11 @@ export async function searchRepositoryIssuesWithCounts(
         component_id: null,
         affected_version_id: null,
         target_version_id: null,
-        milestone_id: gh.milestone ? `gh-ms:${gh.milestone.number}` : null,
+        milestone_id: matchedMilestone
+          ? matchedMilestone.id
+          : gh.milestone
+            ? `gh-ms:${gh.milestone.number}`
+            : null,
         parent_issue_id: null,
         epic_issue_id: null,
         reporter_user_id: null,
@@ -359,11 +386,14 @@ export async function searchRepositoryIssuesWithCounts(
         created_at: gh.created_at,
         updated_at: gh.updated_at,
         closed_at: gh.closed_at ?? null,
-        labels: (gh.labels ?? []).map((l) => ({
-          id: `gh-label:${l.name}`,
-          name: l.name,
-          color: normalizeHexColor(l.color),
-        })),
+        labels: (gh.labels ?? []).map((l) => {
+          const matchedLabel = workspaceLabelsByName.get(l.name.toLowerCase());
+          return {
+            id: matchedLabel ? matchedLabel.id : `gh-label:${l.name}`,
+            name: matchedLabel ? matchedLabel.name : l.name,
+            color: matchedLabel ? matchedLabel.color : normalizeHexColor(l.color),
+          };
+        }),
         comments_count: gh.comments ?? 0,
         read_only_live: true,
       };
@@ -376,6 +406,25 @@ export async function searchRepositoryIssuesWithCounts(
   const authors = [
     ...new Set(mapped.map((i) => i.reporter_github_login).filter(Boolean) as string[]),
   ].sort();
+
+  const selectedLabelRecord =
+    filters.label_id && filters.label_id !== "all"
+      ? workspace.labels.find((l) => l.id === filters.label_id)
+      : undefined;
+  const targetLabelName =
+    selectedLabelRecord?.name.toLowerCase() ??
+    (filters.label_id && filters.label_id !== "all"
+      ? filters.label_id.replace(/^gh-label:/, "").toLowerCase()
+      : null);
+
+  const selectedMilestoneRecord =
+    filters.milestone_id && filters.milestone_id !== "all"
+      ? workspace.milestones.find((m) => m.id === filters.milestone_id)
+      : undefined;
+  const selectedMilestoneGhKey =
+    typeof selectedMilestoneRecord?.github_milestone_number === "number"
+      ? `gh-ms:${selectedMilestoneRecord.github_milestone_number}`
+      : null;
 
   const filtered = mapped.filter((item) => {
     if (filters.status === "open_state" && item.github_state !== "open") return false;
@@ -400,11 +449,23 @@ export async function searchRepositoryIssuesWithCounts(
       return false;
     }
     if (filters.label_id && filters.label_id !== "all") {
-      const targetName = filters.label_id.replace(/^gh-label:/, "").toLowerCase();
-      if (!item.labels.some((l) => l.id === filters.label_id || l.name.toLowerCase() === targetName)) return false;
+      if (
+        !item.labels.some(
+          (l) =>
+            l.id === filters.label_id ||
+            (targetLabelName !== null && l.name.toLowerCase() === targetLabelName),
+        )
+      ) {
+        return false;
+      }
     }
-    if (filters.milestone_id && filters.milestone_id !== "all" && item.milestone_id !== filters.milestone_id) {
-      return false;
+    if (filters.milestone_id && filters.milestone_id !== "all") {
+      const matchesMilestone =
+        item.milestone_id === filters.milestone_id ||
+        (selectedMilestoneGhKey !== null && item.milestone_id === selectedMilestoneGhKey);
+      if (!matchesMilestone) {
+        return false;
+      }
     }
     if (filters.q?.trim()) {
       const term = filters.q.trim().toLowerCase();
@@ -445,6 +506,7 @@ export async function searchRepositoryIssuesWithCounts(
     closedCount,
     authors,
     usingLiveFallback: liveMapped.length > 0 || isVirtual,
+    livePartialResults: !workspace.repository.is_private && (!snapshot.complete || snapshot.rateLimited),
   };
 }
 

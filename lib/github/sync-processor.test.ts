@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { classifyGitHubHttpFailure, computeExponentialBackoffSeconds } from "./issue-sync-client";
-import { parseReconciliationCursor, resolveInboundConflict } from "./sync-processor";
+import {
+  parseReconciliationCursor,
+  resolveInboundConflict,
+  resolveWorkflowStatusForGitHubState,
+} from "./sync-processor";
 import { buildGitHubAppUserAuthorizeUrl } from "./user-app-auth";
 
 describe("GitHub issue sync reliability & conflict rules", () => {
@@ -80,5 +84,46 @@ describe("GitHub issue sync reliability & conflict rules", () => {
       forceFull: false,
       pendingCommentBackfills: [],
     });
+  });
+
+  it("preserves custom closed/open workflow statuses when GitHub state matches and falls back to configured statuses", () => {
+    const customWorkflow = [
+      { id: "st-backlog", key: "backlog", github_state: "open" as const, is_initial: true, is_terminal: false, position: 0 },
+      { id: "st-qa", key: "qa_done", github_state: "closed" as const, is_initial: false, is_terminal: true, position: 1 },
+      { id: "st-shipped", key: "shipped", github_state: "closed" as const, is_initial: false, is_terminal: true, position: 2 },
+    ];
+
+    // Custom closed status `qa_done` is preserved on returning closed webhook
+    expect(
+      resolveWorkflowStatusForGitHubState({
+        existingStatusId: "st-qa",
+        existingStatusKey: "qa_done",
+        githubState: "closed",
+        stateReason: "completed",
+        workflowStatuses: customWorkflow,
+      }),
+    ).toEqual({ statusId: "st-qa", statusKey: "qa_done" });
+
+    // Closing an open issue when default resolved/closed keys were removed selects configured closed status (non-null statusId)
+    expect(
+      resolveWorkflowStatusForGitHubState({
+        existingStatusId: "st-backlog",
+        existingStatusKey: "backlog",
+        githubState: "closed",
+        stateReason: "completed",
+        workflowStatuses: customWorkflow,
+      }),
+    ).toEqual({ statusId: "st-qa", statusKey: "qa_done" });
+
+    // Reopening a closed issue selects the configured initial open status
+    expect(
+      resolveWorkflowStatusForGitHubState({
+        existingStatusId: "st-qa",
+        existingStatusKey: "qa_done",
+        githubState: "open",
+        stateReason: "reopened",
+        workflowStatuses: customWorkflow,
+      }),
+    ).toEqual({ statusId: "st-backlog", statusKey: "backlog" });
   });
 });

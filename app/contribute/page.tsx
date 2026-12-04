@@ -43,7 +43,7 @@ export default async function ContributePage({ searchParams }: ContributePagePro
     setupIssue ??= issue;
   };
   const filters = parseContributionFilters(await searchParams);
-  const [issueResult, projects, viewerState] = await Promise.all([
+  const [issueResult, projects, viewerState, repoSlugByProjectAndFullName] = await Promise.all([
     listOpenContributionIssues(filters, { onSetupIssue: recordSetupIssue }),
     listActivePublicGithubProjects({ onSetupIssue: recordSetupIssue }),
     runPublicSupabaseQuery({
@@ -73,6 +73,22 @@ export default async function ContributePage({ searchParams }: ContributePagePro
           verifiedGithubUsername = account?.username ?? null;
         }
         return { user, isVerifiedUser, verifiedGithubUsername };
+      },
+    }),
+    runPublicSupabaseQuery({
+      fallback: new Map<string, string>(),
+      operation: "Contribution repository workspace lookup",
+      onSetupIssue: recordSetupIssue,
+      run: async (supabase) => {
+        const { data: repos } = await supabase
+          .from("project_repositories")
+          .select("project_id, full_name, slug")
+          .eq("is_active", true);
+        const map = new Map<string, string>();
+        for (const repo of repos ?? []) {
+          map.set(`${repo.project_id}:${repo.full_name.toLowerCase()}`, repo.slug);
+        }
+        return map;
       },
     }),
   ]);
@@ -287,7 +303,18 @@ export default async function ContributePage({ searchParams }: ContributePagePro
                   </div>
 
                   <ul className="divide-y divide-border">
-                    {issueResult.issues.map((issue) => (
+                    {issueResult.issues.map((issue) => {
+                      const matchedRepoSlug = repoSlugByProjectAndFullName.get(
+                        `${issue.project_id}:${issue.repository_full_name.toLowerCase()}`,
+                      );
+                      const internalRepoIssuesHref = matchedRepoSlug
+                        ? `/projects/${issue.project_slug}/repositories/${matchedRepoSlug}/issues`
+                        : null;
+                      const internalIssueHref = matchedRepoSlug
+                        ? `/projects/${issue.project_slug}/repositories/${matchedRepoSlug}/issues/${issue.item_number}?source=github`
+                        : null;
+
+                      return (
                       <li
                         className="flex flex-wrap items-start justify-between gap-4 px-4 py-3 transition-colors hover:bg-surface-elevated/60"
                         key={`${issue.project_id}:${issue.github_item_id}`}
@@ -297,18 +324,40 @@ export default async function ContributePage({ searchParams }: ContributePagePro
 
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <Link
-                                className="font-mono text-xs text-muted hover:text-accent-fg"
-                                href={`/projects/${issue.project_slug}/issues`}
-                              >
-                                {issue.repository_full_name}
-                              </Link>
-                              <Link
-                                className="text-sm font-semibold text-foreground hover:text-accent-fg"
-                                href={`/projects/${issue.project_slug}/issues/${issue.item_number}`}
-                              >
-                                {issue.title}
-                              </Link>
+                              {internalRepoIssuesHref ? (
+                                <Link
+                                  className="font-mono text-xs text-muted hover:text-accent-fg"
+                                  href={internalRepoIssuesHref}
+                                >
+                                  {issue.repository_full_name}
+                                </Link>
+                              ) : (
+                                <a
+                                  className="font-mono text-xs text-muted hover:text-accent-fg"
+                                  href={`https://github.com/${issue.repository_full_name}/issues`}
+                                  rel="noopener noreferrer"
+                                  target="_blank"
+                                >
+                                  {issue.repository_full_name}
+                                </a>
+                              )}
+                              {internalIssueHref ? (
+                                <Link
+                                  className="text-sm font-semibold text-foreground hover:text-accent-fg"
+                                  href={internalIssueHref}
+                                >
+                                  {issue.title}
+                                </Link>
+                              ) : (
+                                <a
+                                  className="text-sm font-semibold text-foreground hover:text-accent-fg"
+                                  href={issue.html_url}
+                                  rel="noopener noreferrer"
+                                  target="_blank"
+                                >
+                                  {issue.title}
+                                </a>
+                              )}
 
                               {issue.label_details && issue.label_details.length > 0
                                 ? issue.label_details.map((lbl) => (
@@ -345,14 +394,27 @@ export default async function ContributePage({ searchParams }: ContributePagePro
 
                         <div className="flex shrink-0 items-center gap-3 text-xs">
                           {(issue.comments_count ?? 0) > 0 && (
-                            <Link
-                              aria-label={`${issue.comments_count} comments`}
-                              className="inline-flex items-center gap-1 font-mono text-muted hover:text-foreground"
-                              href={`/projects/${issue.project_slug}/issues/${issue.item_number}`}
-                            >
-                              <MessageSquare aria-hidden="true" className="size-3.5" />
-                              {issue.comments_count}
-                            </Link>
+                            internalIssueHref ? (
+                              <Link
+                                aria-label={`${issue.comments_count} comments`}
+                                className="inline-flex items-center gap-1 font-mono text-muted hover:text-foreground"
+                                href={internalIssueHref}
+                              >
+                                <MessageSquare aria-hidden="true" className="size-3.5" />
+                                {issue.comments_count}
+                              </Link>
+                            ) : (
+                              <a
+                                aria-label={`${issue.comments_count} comments`}
+                                className="inline-flex items-center gap-1 font-mono text-muted hover:text-foreground"
+                                href={issue.html_url}
+                                rel="noopener noreferrer"
+                                target="_blank"
+                              >
+                                <MessageSquare aria-hidden="true" className="size-3.5" />
+                                {issue.comments_count}
+                              </a>
+                            )
                           )}
 
                           {issue.can_request_assignment !== false && (
@@ -374,7 +436,8 @@ export default async function ContributePage({ searchParams }: ContributePagePro
                           </a>
                         </div>
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 </div>
 

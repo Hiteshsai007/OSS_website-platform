@@ -8,7 +8,7 @@ import { ingestRepositoryIssueWebhook } from "@/lib/github/sync-processor";
 
 const maxWebhookBodyBytes = 1_000_000;
 const githubActivityEvents = new Set(["issues", "pull_request", "pull_request_review"]);
-const repositoryTrackerEvents = new Set(["issues", "issue_comment", "label", "milestone"]);
+const repositoryTrackerEvents = new Set(["repository", "issues", "issue_comment", "label", "milestone"]);
 
 export async function POST(request: NextRequest) {
   const secret = process.env.GITHUB_APP_WEBHOOK_SECRET;

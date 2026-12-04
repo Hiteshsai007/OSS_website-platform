@@ -35,8 +35,15 @@ export default async function RepositoryOverviewPage({
     isLiveVirtual ? Promise.resolve(null) : getRepositoryReportData(supabase, workspace.repository.id),
   ]);
 
+  const needsLiveMerge =
+    !workspace.repository.is_private &&
+    (isLiveVirtual ||
+      !workspace.repository.github_last_synced_at ||
+      !dbReport ||
+      dbReport.issues.length === 0);
+
   const report =
-    dbReport && dbReport.issues.length > 0
+    dbReport && !needsLiveMerge
       ? dbReport.report
       : buildRepositoryReportSummary(issuesResult.issues, []);
 
@@ -86,7 +93,11 @@ export default async function RepositoryOverviewPage({
                     <div className="min-w-0">
                       <Link
                         className="font-medium text-foreground hover:text-accent-fg hover:underline"
-                        href={`${baseHref}/issues/${issue.issue_number}`}
+                        href={
+                          issue.read_only_live
+                            ? `${baseHref}/issues/${issue.issue_number}?source=github`
+                            : `${baseHref}/issues/${issue.issue_number}`
+                        }
                       >
                         <span className="mr-2 font-mono text-xs text-muted">#{issue.issue_number}</span>
                         {issue.title}

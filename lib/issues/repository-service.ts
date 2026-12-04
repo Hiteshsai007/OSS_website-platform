@@ -111,6 +111,7 @@ export type RepositoryWorkspaceContext = {
   versions: Array<{ id: string; name: string; description: string; version_kind: string; released_at: string | null; is_archived: boolean }>;
   milestones: Array<{
     id: string;
+    github_milestone_number?: number | null;
     title: string;
     description: string;
     state: "open" | "closed";
@@ -260,7 +261,9 @@ export async function getRepositoryWorkspaceContext(
       .order("created_at", { ascending: false }),
     supabase
       .from("repository_milestones")
-      .select("id, title, description, state, due_on, open_issues_count, closed_issues_count, sync_state")
+      .select(
+        "id, github_milestone_number, title, description, state, due_on, open_issues_count, closed_issues_count, sync_state",
+      )
       .eq("repository_id", repository.id)
       .order("state", { ascending: true })
       .order("due_on", { ascending: true }),
@@ -478,27 +481,21 @@ export async function searchRepositoryIssues(
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
 
-  let filteredIssueIdsByLabel: string[] | null = null;
-  if (filters.label_id) {
-    const { data: links } = await supabase
-      .from("issue_label_links")
-      .select("issue_id")
-      .eq("label_id", filters.label_id);
-    filteredIssueIdsByLabel = (links ?? []).map((link) => link.issue_id);
-    if (filteredIssueIdsByLabel.length === 0) {
-      return { issues: [], total: 0 };
-    }
-  }
+  // Use a database inner join when filtering by label_id so repositories with >1,000 labeled
+  // issues never hit PostgREST's 1,000-row lookup limit or drop older matches.
+  const selectColumns: string = filters.label_id
+    ? `${ISSUE_SUMMARY_COLUMNS}, issue_label_links!inner(label_id)`
+    : ISSUE_SUMMARY_COLUMNS;
 
   const buildFilteredQuery = () => {
     let q = supabase
       .from("issues")
-      .select(ISSUE_SUMMARY_COLUMNS, { count: "exact" })
+      .select(selectColumns, { count: "exact" })
       .eq("repository_id", repositoryId)
       .eq("is_archived", false);
 
-    if (filteredIssueIdsByLabel) {
-      q = q.in("id", filteredIssueIdsByLabel);
+    if (filters.label_id) {
+      q = q.eq("issue_label_links.label_id", filters.label_id);
     }
     if (filters.status && filters.status !== "all") {
       if (filters.status === "open_state") {
@@ -561,7 +558,7 @@ export async function searchRepositoryIssues(
       const { data: batch } = await buildFilteredQuery()
         .order("updated_at", { ascending: false })
         .range(offset, offset + batchSize - 1);
-      const batchRows = (batch ?? []) as typeof rows;
+      const batchRows = (batch ?? []) as unknown as typeof rows;
       allRows.push(...batchRows);
       if (batchRows.length < batchSize) break;
     }
@@ -589,7 +586,7 @@ export async function searchRepositoryIssues(
     const { data: issueRows, count } = await buildFilteredQuery()
       .order(sortField, { ascending })
       .range(from, to);
-    rows = (issueRows ?? []) as typeof rows;
+    rows = (issueRows ?? []) as unknown as typeof rows;
     total = count ?? rows.length;
     commentCountsByIssueId = await fetchCommentCountsByIssueIds(
       supabase,
@@ -615,11 +612,20 @@ export async function searchRepositoryIssues(
   }
 
   return {
-    issues: rows.map((row) => ({
-      ...normalizeIssueDates(row),
-      labels: labelsByIssueId.get(row.id) ?? [],
-      comments_count: commentCountsByIssueId.get(row.id) ?? 0,
-    })),
+    issues: rows.map((row) => {
+      const cleaned = { ...(row as Record<string, unknown>) };
+      delete cleaned.issue_label_links;
+      return {
+        ...normalizeIssueDates(
+          cleaned as Omit<IssueSummaryRow, "labels"> & {
+            github_created_at?: string | null;
+            github_updated_at?: string | null;
+          },
+        ),
+        labels: labelsByIssueId.get(row.id) ?? [],
+        comments_count: commentCountsByIssueId.get(row.id) ?? 0,
+      };
+    }),
     total,
   };
 }

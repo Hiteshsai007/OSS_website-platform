@@ -45,6 +45,7 @@ export function IssueListClient({
   page = 1,
   pageSize = 50,
   usingLiveFallback = false,
+  livePartialResults = false,
   currentFilters,
 }: {
   workspace: RepositoryWorkspaceContext;
@@ -56,6 +57,7 @@ export function IssueListClient({
   page?: number;
   pageSize?: number;
   usingLiveFallback?: boolean;
+  livePartialResults?: boolean;
   currentFilters: {
     q: string;
     status: string;
@@ -198,7 +200,11 @@ export function IssueListClient({
       {usingLiveFallback && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2 text-xs text-muted">
           <span>
-            Showing live public GitHub issues for <strong className="text-foreground">{workspace.repository.full_name}</strong>.
+            Showing live public GitHub issues for{" "}
+            <strong className="text-foreground">{workspace.repository.full_name}</strong>.
+            {livePartialResults
+              ? " Showing partial results (GitHub pagination limit or public rate limit reached)."
+              : ""}
           </span>
           {workspace.repository.html_url && (
             <a

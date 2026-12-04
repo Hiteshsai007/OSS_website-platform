@@ -86,11 +86,17 @@ export async function GET(request: NextRequest) {
       githubClient,
       forceValue === "1" ? null : state.last_success_at,
     );
+    // Share a hard remaining deadline across both queued writes and repository reconciliation
+    // so neither phase can exceed Vercel's maxDuration (120s) and leave claimed jobs stranded.
+    const handlerDeadlineMs = startedAt + (maxDuration - 10) * 1000;
+    const remainingBudgetMs = Math.max(0, handlerDeadlineMs - Date.now());
     const [jobQueueSummary, trackerSyncSummary] = await Promise.all([
-      processPendingGitHubSyncJobs(supabase, 30),
+      processPendingGitHubSyncJobs(supabase, 30, {
+        deadlineMs: handlerDeadlineMs,
+      }),
       reconcileProjectRepositoryIssues(supabase, githubClient, {
         sinceOverride: forceValue === "1" ? null : undefined,
-        budgetMs: 60_000,
+        budgetMs: Math.min(60_000, Math.max(0, remainingBudgetMs - 15_000)),
       }),
     ]);
     if (trackerSyncSummary.repositoriesAttempted > 0 && trackerSyncSummary.repositoriesSynced === 0) {

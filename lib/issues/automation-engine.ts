@@ -97,6 +97,8 @@ export async function runRepositoryAutomations(
       github_state: "open" | "closed";
       stateReason: "completed" | "not_planned" | "reopened";
     } | null = null;
+    let assignedUserId: string | null = null;
+    const addedLabelIds: string[] = [];
 
     for (const action of actions) {
       if (action.type === "set_priority" && action.priority) {
@@ -160,10 +162,12 @@ export async function runRepositoryAutomations(
         }
       } else if (action.type === "assign_user" && action.user_id) {
         issuePatch.assignee_user_id = action.user_id;
+        assignedUserId = action.user_id;
       } else if (action.type === "add_label" && action.label_id) {
         await supabase
           .from("issue_label_links")
           .upsert({ issue_id: issueId, label_id: action.label_id }, { onConflict: "issue_id,label_id" });
+        addedLabelIds.push(action.label_id);
       } else if (action.type === "add_internal_note" && action.body) {
         await supabase.from("issue_comments").insert({
           issue_id: issueId,
@@ -174,12 +178,17 @@ export async function runRepositoryAutomations(
       }
     }
 
-    if (Object.keys(issuePatch).length > 0) {
-      issuePatch.updated_at = new Date().toISOString();
+    const hasGitHubSyncedMutation = Boolean(
+      statusTransitionTarget || assignedUserId || addedLabelIds.length > 0,
+    );
+
+    if (Object.keys(issuePatch).length > 0 || hasGitHubSyncedMutation) {
       const [{ data: currentIssue }, { data: repoSyncRow }] = await Promise.all([
         supabase
           .from("issues")
-          .select("issue_number, github_issue_id, is_confidential, status_key, assignee_user_id, reporter_user_id")
+          .select(
+            "project_id, issue_number, github_issue_id, is_confidential, status_key, assignee_user_id, reporter_user_id",
+          )
           .eq("id", issueId)
           .maybeSingle(),
         supabase
@@ -189,49 +198,124 @@ export async function runRepositoryAutomations(
           .maybeSingle(),
       ]);
 
-      const shouldEnqueueTransition = Boolean(
-        statusTransitionTarget &&
-          currentIssue &&
-          currentIssue.status_key !== statusTransitionTarget.key &&
-          repoSyncRow?.sync_enabled &&
-          !currentIssue.is_confidential &&
-          currentIssue.github_issue_id &&
-          (currentIssue.assignee_user_id ?? currentIssue.reporter_user_id),
+      const statusActuallyChanged = Boolean(
+        statusTransitionTarget && currentIssue && currentIssue.status_key !== statusTransitionTarget.key,
       );
 
-      if (shouldEnqueueTransition) {
-        issuePatch.sync_state = "pending_update";
+      let assigneeLoginsPatch: string[] | undefined;
+      if (assignedUserId) {
+        const { data: ghAcct } = await supabase
+          .from("github_accounts")
+          .select("username")
+          .eq("user_id", assignedUserId)
+          .is("disconnected_at", null)
+          .maybeSingle();
+        assigneeLoginsPatch = ghAcct?.username ? [ghAcct.username] : [];
+        issuePatch.assignee_github_logins = assigneeLoginsPatch;
       }
 
-      await supabase.from("issues").update(issuePatch).eq("id", issueId);
+      const isSyncedGitHubIssue = Boolean(
+        currentIssue &&
+          repoSyncRow?.sync_enabled &&
+          !currentIssue.is_confidential &&
+          currentIssue.github_issue_id,
+      );
 
-      if (statusTransitionTarget && currentIssue && currentIssue.status_key !== statusTransitionTarget.key) {
+      const outboundPayload: Record<string, unknown> = {};
+      if (isSyncedGitHubIssue && currentIssue) {
+        if (statusActuallyChanged && statusTransitionTarget) {
+          outboundPayload.state = statusTransitionTarget.github_state;
+          outboundPayload.state_reason = statusTransitionTarget.stateReason;
+        }
+        if (assignedUserId && assigneeLoginsPatch !== undefined) {
+          outboundPayload.assignees = assigneeLoginsPatch;
+        }
+        if (addedLabelIds.length > 0) {
+          const { data: labelLinks } = await supabase
+            .from("issue_label_links")
+            .select("label:issue_labels(name)")
+            .eq("issue_id", issueId);
+          outboundPayload.labels = (labelLinks ?? [])
+            .map((link) => {
+              const lbl = Array.isArray(link.label) ? link.label[0] : link.label;
+              return typeof (lbl as { name?: unknown } | null)?.name === "string"
+                ? ((lbl as { name: string }).name)
+                : null;
+            })
+            .filter((name): name is string => Boolean(name));
+        }
+      }
+
+      const needsOutboundSync = isSyncedGitHubIssue && Object.keys(outboundPayload).length > 0;
+      let syncActorId: string | null =
+        assignedUserId ?? currentIssue?.assignee_user_id ?? currentIssue?.reporter_user_id ?? null;
+
+      if (needsOutboundSync && !syncActorId && currentIssue?.project_id) {
+        // Fallback to an active project maintainer who has authorized GitHub App writes.
+        const { data: maintainers } = await supabase
+          .from("project_members")
+          .select("user_id")
+          .eq("project_id", currentIssue.project_id)
+          .eq("status", "active")
+          .in("role", ["lead", "maintainer"]);
+        const maintainerIds = (maintainers ?? []).map((m) => m.user_id);
+        if (maintainerIds.length > 0) {
+          const { data: authorizedToken } = await supabase
+            .from("github_app_user_tokens")
+            .select("user_id")
+            .in("user_id", maintainerIds)
+            .is("revoked_at", null)
+            .limit(1)
+            .maybeSingle();
+          syncActorId = authorizedToken?.user_id ?? null;
+        }
+      }
+
+      if (needsOutboundSync) {
+        if (syncActorId) {
+          issuePatch.sync_state = "pending_update";
+          issuePatch.sync_error = null;
+        } else {
+          issuePatch.sync_state = "sync_failed";
+          issuePatch.sync_error =
+            "Automation updated synced GitHub fields, but no authorized GitHub user was available to push changes.";
+        }
+      }
+
+      if (Object.keys(issuePatch).length > 0) {
+        issuePatch.updated_at = new Date().toISOString();
+        await supabase.from("issues").update(issuePatch).eq("id", issueId);
+      }
+
+      if (statusActuallyChanged && statusTransitionTarget && currentIssue) {
         await supabase.from("issue_status_history").insert({
           issue_id: issueId,
           from_status_key: currentIssue.status_key,
           to_status_key: statusTransitionTarget.key,
           source: "automation",
         });
+      }
 
-        const actorId = currentIssue.assignee_user_id ?? currentIssue.reporter_user_id;
-        if (shouldEnqueueTransition && actorId) {
-          await supabase.from("github_sync_jobs").insert({
-            repository_id: repositoryId,
-            issue_id: issueId,
-            actor_user_id: actorId,
-            direction: "outbound",
-            operation_type: "issue.transition",
-            payload: {
-              issueNumber: currentIssue.issue_number,
-              state: statusTransitionTarget.github_state,
-              state_reason: statusTransitionTarget.stateReason,
-            },
-            correlation_id: correlationId,
-            status: "pending",
-            attempts: 0,
-            next_retry_at: new Date().toISOString(),
-          });
-        }
+      if (needsOutboundSync && syncActorId && currentIssue) {
+        const onlyTransition =
+          outboundPayload.state !== undefined &&
+          outboundPayload.assignees === undefined &&
+          outboundPayload.labels === undefined;
+        await supabase.from("github_sync_jobs").insert({
+          repository_id: repositoryId,
+          issue_id: issueId,
+          actor_user_id: syncActorId,
+          direction: "outbound",
+          operation_type: onlyTransition ? "issue.transition" : "issue.update",
+          payload: {
+            issueNumber: currentIssue.issue_number,
+            ...outboundPayload,
+          },
+          correlation_id: correlationId,
+          status: "pending",
+          attempts: 0,
+          next_retry_at: new Date().toISOString(),
+        });
       }
     }
 

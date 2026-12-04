@@ -217,7 +217,9 @@ export const savedFilterInputSchema = z.object({
   visibility: z.enum(["private", "maintainer", "public"]).default("private"),
   filter_spec: z.record(z.string(), z.unknown()),
   sort_spec: z.object({
-    field: z.enum(["updated_at", "created_at", "priority", "severity", "issue_number", "due_date"]).default("updated_at"),
+    field: z
+      .enum(["updated_at", "created_at", "priority", "severity", "issue_number", "due_date", "comments"])
+      .default("updated_at"),
     direction: z.enum(["asc", "desc"]).default("desc"),
   }).default({ field: "updated_at", direction: "desc" }),
 });

@@ -65,6 +65,7 @@ export default async function RepositoryIssuesPage({
         closedCount={result.closedCount}
         currentFilters={currentFilters}
         initialIssues={result.issues}
+        livePartialResults={result.livePartialResults}
         openCount={result.openCount}
         page={page}
         pageSize={pageSize}

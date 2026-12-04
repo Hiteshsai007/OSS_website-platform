@@ -3,7 +3,11 @@ import { getPatchOperationType, isIssueSyncJobSuperseded, stripSupersededPatchFi
 import { matchesAutomationConditions } from "./automation-engine";
 import { extractMentionUsernames } from "./notifications";
 import { buildRepositoryReportSummary, sanitizeCsvCell, serializeIssuesToCsv } from "./reports";
-import { composeStructuredGitHubIssueBody, parseStructuredGitHubIssueBody } from "./schemas";
+import {
+  composeStructuredGitHubIssueBody,
+  parseStructuredGitHubIssueBody,
+  savedFilterInputSchema,
+} from "./schemas";
 import {
   validateCustomFieldValue,
   validateWorkflowTransition,
@@ -289,5 +293,15 @@ describe("issue tracker workflow & validation domain", () => {
     });
     expect(validateCustomFieldValue(def, "web").ok).toBe(false);
     expect(validateCustomFieldValue(def, ["web", "desktop"]).ok).toBe(false);
+  });
+
+  it("accepts comments as a saved query sort field", () => {
+    const parsed = savedFilterInputSchema.safeParse({
+      name: "Most discussed",
+      visibility: "private",
+      filter_spec: { status: "open_state" },
+      sort_spec: { field: "comments", direction: "desc" },
+    });
+    expect(parsed.success).toBe(true);
   });
 });
