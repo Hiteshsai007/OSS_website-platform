@@ -18,15 +18,14 @@ name: Database
 
 on:
   pull_request:
-    branches: [main, master, develop, staging]
+    branches: [main]
     paths:
       - 'supabase/**'
       - '.github/workflows/db-check.yml'
   push:
-    branches: ['**']
+    branches: [main]
     paths:
       - 'supabase/**'
-      - '.github/workflows/db-check.yml'
   workflow_dispatch:
 
 concurrency:

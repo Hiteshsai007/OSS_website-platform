@@ -348,14 +348,9 @@ function ProjectCard({
           <Link className="font-semibold text-foreground transition-colors hover:text-accent-fg" href={`/projects/${project.slug}`}>
             Project details
           </Link>
-          {project.repository_url && (
-            <Link className="font-semibold text-accent-fg hover:underline" href={`/projects/${project.slug}/issues`}>
-              Issues
-            </Link>
-          )}
           {canContribute && (
-            <Link className="font-semibold text-muted hover:text-foreground hover:underline" href={`/contribute?project=${project.slug}`}>
-              Contribute
+            <Link className="font-semibold text-accent-fg hover:underline" href={`/contribute?project=${project.slug}`}>
+              Find issues
             </Link>
           )}
           {project.repository_url && (

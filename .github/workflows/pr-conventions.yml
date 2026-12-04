@@ -22,7 +22,7 @@ name: PR Conventions
 
 on:
   pull_request:
-    branches: [main, master, develop, staging]
+    branches: [main]
     types: [opened, edited, synchronize, reopened, labeled, unlabeled]
 
 # Editing a title twice in a row should not leave two runs racing to report.

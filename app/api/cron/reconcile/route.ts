@@ -6,10 +6,6 @@ import {
   GitHubReconciliationError,
   reconcileGitHubData,
 } from "@/lib/github-reconciliation";
-import {
-  processPendingGitHubSyncJobs,
-  reconcileProjectRepositoryIssues,
-} from "@/lib/github/sync-processor";
 
 export const maxDuration = 120;
 
@@ -86,19 +82,6 @@ export async function GET(request: NextRequest) {
       githubClient,
       forceValue === "1" ? null : state.last_success_at,
     );
-    const [jobQueueSummary, trackerSyncSummary] = await Promise.all([
-      processPendingGitHubSyncJobs(supabase, 30),
-      reconcileProjectRepositoryIssues(supabase, githubClient, {
-        sinceOverride: forceValue === "1" ? null : undefined,
-        budgetMs: 60_000,
-      }),
-    ]);
-    if (trackerSyncSummary.repositoriesAttempted > 0 && trackerSyncSummary.repositoriesSynced === 0) {
-      throw new GitHubReconciliationError(
-        "All repository tracker reconciliations failed during cron run.",
-        "tracker_sync_failed",
-      );
-    }
     const finishedAt = Date.now();
     const { error: finishError } = await supabase
       .from("github_sync_state")
@@ -118,16 +101,9 @@ export async function GET(request: NextRequest) {
     }
 
     return NextResponse.json({
-      completed: trackerSyncSummary.repositoriesFailed === 0,
+      completed: true,
       repositoryCount: result.repositoryCount,
       workItemCount: result.workItemCount,
-      trackerRepositoriesAttempted: trackerSyncSummary.repositoriesAttempted,
-      trackerRepositoriesSynced: trackerSyncSummary.repositoriesSynced,
-      trackerRepositoriesFailed: trackerSyncSummary.repositoriesFailed,
-      trackerIssuesUpserted: trackerSyncSummary.issuesUpserted,
-      syncJobsProcessed: jobQueueSummary.processed,
-      syncJobsSucceeded: jobQueueSummary.succeeded,
-      syncJobsFailed: jobQueueSummary.failed,
       durationMs: finishedAt - startedAt,
       rateLimitRemaining: result.rateLimitRemaining,
       rateLimitResetAt: result.rateLimitResetAt,

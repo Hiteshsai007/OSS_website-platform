@@ -32,9 +32,9 @@ name: Workflow Security
 
 on:
   pull_request:
-    branches: [main, master, develop, staging]
+    branches: [main]
   push:
-    branches: ['**']
+    branches: [main]
   schedule:
     # Weekly: the audit rules improve over time and a workflow that was clean
     # against last month's zizmor may not be clean against this month's.

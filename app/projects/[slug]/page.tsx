@@ -24,8 +24,6 @@ import {
   projectStatusLabel,
   type ProjectGithubWorkItemType,
 } from "@/lib/projects";
-import { listRepositoriesForProject } from "@/lib/issues/repository-service";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const instant = false;
 
@@ -58,13 +56,10 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
 
-  const supabase = await createSupabaseServerClient();
-  const [workItems, maintainers, linkedRepositories] = await Promise.all([
+  const [workItems, maintainers] = await Promise.all([
     listProjectGithubWorkItems(project, activityType),
     listPublicProjectMaintainers(project.id),
-    listRepositoriesForProject(supabase, project.id),
   ]);
-  const primaryRepository = linkedRepositories[0] ?? null;
   const stats = [
     { label: "Stars", value: project.github_stars, icon: Star },
     { label: "Forks", value: project.github_forks, icon: GitFork },
@@ -150,77 +145,6 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
               </section>
             </Reveal>
 
-            {linkedRepositories.length > 0 && (
-              <Reveal delayMs={90}>
-                <section aria-labelledby="project-repositories-heading">
-                  <h2 className="text-lg font-semibold" id="project-repositories-heading">
-                    Linked repositories & issue workspaces
-                  </h2>
-                  <div className="mt-3 overflow-x-auto rounded-md border border-border bg-surface">
-                    <table className="w-full text-left text-sm">
-                      <thead className="border-b border-border bg-surface-elevated font-mono text-[11px] uppercase tracking-wider text-muted">
-                        <tr>
-                          <th className="px-3 py-2">Repository</th>
-                          <th className="px-3 py-2">Sync</th>
-                          <th className="px-3 py-2 text-right">Workspaces</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border">
-                        {linkedRepositories.map((repoItem) => (
-                          <tr key={repoItem.id}>
-                            <td className="px-3 py-2.5">
-                              <Link
-                                className="font-mono text-xs font-semibold text-foreground hover:text-accent-fg"
-                                href={`/projects/${project.slug}/repositories/${repoItem.slug}/issues`}
-                              >
-                                {repoItem.full_name}
-                              </Link>
-                              {repoItem.is_primary && (
-                                <Badge className="ml-2" tone="accent">
-                                  Primary
-                                </Badge>
-                              )}
-                            </td>
-                            <td className="px-3 py-2.5 font-mono text-xs text-muted">
-                              {repoItem.last_sync_status}
-                            </td>
-                            <td className="px-3 py-2.5 text-right font-mono text-xs">
-                              <div className="inline-flex flex-wrap justify-end gap-2">
-                                <Link
-                                  className="text-accent-fg hover:underline"
-                                  href={`/projects/${project.slug}/repositories/${repoItem.slug}/issues`}
-                                >
-                                  Issues
-                                </Link>
-                                <Link
-                                  className="text-muted hover:text-foreground hover:underline"
-                                  href={`/projects/${project.slug}/repositories/${repoItem.slug}/board`}
-                                >
-                                  Board
-                                </Link>
-                                <Link
-                                  className="text-muted hover:text-foreground hover:underline"
-                                  href={`/projects/${project.slug}/repositories/${repoItem.slug}/roadmap`}
-                                >
-                                  Roadmap
-                                </Link>
-                                <Link
-                                  className="text-muted hover:text-foreground hover:underline"
-                                  href={`/projects/${project.slug}/repositories/${repoItem.slug}/reports`}
-                                >
-                                  Reports
-                                </Link>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-              </Reveal>
-            )}
-
             <Reveal delayMs={100}>
               <section aria-labelledby="project-activity-heading">
                 <div className="flex flex-wrap items-end justify-between gap-4">
@@ -242,7 +166,7 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
                     Open pull requests
                   </ProjectActivityLink>
                 </nav>
-                {!project.repository_url && project.github_repository_id === null ? (
+                {project.source !== "github_org" || project.github_repository_id === null ? (
                   <EmptyState
                     className="mt-4 py-8"
                     icon={GitPullRequest}
@@ -252,7 +176,7 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
                   <EmptyState
                     className="mt-4 py-8"
                     icon={GitPullRequest}
-                    title={`No open ${activityType === "issue" ? "issues" : "pull requests"} found for this repository.`}
+                    title={`No open ${activityType === "issue" ? "issues" : "pull requests"} are currently synced for this repository.`}
                   />
                 ) : (
                   <ul className="divide-y divide-border rounded-b-xl border-x border-b border-border bg-surface px-4">
@@ -265,23 +189,14 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
                               {" · "}#{item.item_number}
                               {item.author_login ? ` · @${item.author_login}` : ""}
                             </p>
-                            {item.item_type === "issue" ? (
-                              <Link
-                                className="mt-1 inline-block font-semibold text-foreground transition-colors hover:text-accent-fg"
-                                href={`/projects/${project.slug}/issues/${item.item_number}`}
-                              >
-                                {item.title}
-                              </Link>
-                            ) : (
-                              <a
-                                className="mt-1 inline-block font-semibold text-foreground transition-colors hover:text-accent-fg"
-                                href={item.html_url}
-                                rel="noopener noreferrer"
-                                target="_blank"
-                              >
-                                {item.title}
-                              </a>
-                            )}
+                            <a
+                              className="mt-1 inline-block font-semibold text-foreground transition-colors hover:text-accent-fg"
+                              href={item.html_url}
+                              rel="noopener noreferrer"
+                              target="_blank"
+                            >
+                              {item.title}
+                            </a>
                             {item.labels.length > 0 && (
                               <ul aria-label={`${item.title} labels`} className="mt-2 flex flex-wrap gap-1.5">
                                 {item.labels.map((label) => (
@@ -308,31 +223,9 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
             <Card>
               <h2 className="font-semibold">Project links</h2>
               <div className="mt-4 space-y-3">
-                {(primaryRepository || project.repository_url) && (
-                  <>
-                    <Link
-                      className={buttonClasses({ variant: "primary", size: "md", className: "w-full justify-between" })}
-                      href={
-                        primaryRepository
-                          ? `/projects/${project.slug}/repositories/${primaryRepository.slug}/issues`
-                          : `/projects/${project.slug}/issues`
-                      }
-                    >
-                      Repository issue tracker <ArrowRight aria-hidden="true" className="size-4" />
-                    </Link>
-                    {primaryRepository && (
-                      <Link
-                        className={buttonClasses({ variant: "secondary", size: "md", className: "w-full justify-between" })}
-                        href={`/projects/${project.slug}/repositories/${primaryRepository.slug}/board`}
-                      >
-                        Kanban board & roadmap <ArrowRight aria-hidden="true" className="size-4" />
-                      </Link>
-                    )}
-                  </>
-                )}
                 {canContribute && (
                   <Link
-                    className={buttonClasses({ variant: (primaryRepository || project.repository_url) ? "outline" : "primary", size: "md", className: "w-full justify-between" })}
+                    className={buttonClasses({ variant: "primary", size: "md", className: "w-full justify-between" })}
                     href={`/contribute?project=${project.slug}`}
                   >
                     Explore open issues <ArrowRight aria-hidden="true" className="size-4" />
