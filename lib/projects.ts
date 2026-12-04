@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { fetchPublicGitHubRepoSnapshot, parseGitHubRepositoryUrl } from "@/lib/github/public-issues";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   runPublicSupabaseQuery,
@@ -259,32 +258,8 @@ export async function listActiveOfficialProjects(options?: {
   });
 }
 
-export async function listActivePublicGithubProjects(options?: {
-  onSetupIssue?: (issue: PublicSetupIssue) => void;
-}) {
-  return runPublicSupabaseQuery({
-    fallback: [],
-    operation: "Project discovery",
-    onSetupIssue: options?.onSetupIssue,
-    run: async (supabase) => {
-      const { data, error } = await supabase
-        .from("projects")
-        .select(projectColumns)
-        .eq("visibility", "public")
-        .eq("status", "active")
-        .not("repository_url", "is", null)
-        .order("featured", { ascending: false })
-        .order("display_order", { ascending: true })
-        .order("title", { ascending: true });
-
-      throwQueryError("load active public repositories", error);
-      return z.array(projectRowSchema).parse(data ?? []);
-    },
-  });
-}
-
 export async function listFeaturedProjects(
-  limit = 6,
+  limit = 3,
   options?: { onSetupIssue?: (issue: PublicSetupIssue) => void },
 ) {
   return runPublicSupabaseQuery({
@@ -296,8 +271,8 @@ export async function listFeaturedProjects(
         .from("projects")
         .select(projectColumns)
         .eq("visibility", "public")
+        .eq("featured", true)
         .neq("status", "archived")
-        .order("featured", { ascending: false })
         .order("display_order", { ascending: true })
         .order("title", { ascending: true })
         .limit(limit);
@@ -334,45 +309,23 @@ export async function listProjectGithubWorkItems(
   project: Project,
   itemType: ProjectGithubWorkItemType,
 ): Promise<ProjectGithubWorkItem[]> {
-  if (project.github_repository_id !== null) {
-    const supabase = await getSupabaseClient();
-    const { data, error } = await supabase
-      .from("github_work_items")
-      .select("github_item_id,item_number,item_type,title,html_url,author_login,labels,is_draft,updated_at")
-      .eq("github_repository_id", project.github_repository_id)
-      .eq("item_type", itemType)
-      .eq("state", "open")
-      .eq("is_deleted", false)
-      .order("updated_at", { ascending: false })
-      .limit(12);
-
-    if (!error && data && data.length > 0) {
-      return z.array(projectGithubWorkItemSchema).parse(data);
-    }
+  if (project.source !== "github_org" || project.github_repository_id === null) {
+    return [];
   }
 
-  if (itemType === "issue" && project.repository_url) {
-    const parsedRepo = parseGitHubRepositoryUrl(project.repository_url);
-    if (parsedRepo) {
-      const snapshot = await fetchPublicGitHubRepoSnapshot(parsedRepo.fullName);
-      return snapshot.issues
-        .filter((issue) => issue.state === "open")
-        .slice(0, 12)
-        .map((issue) => ({
-          github_item_id: issue.id,
-          item_number: issue.number,
-          item_type: "issue" as const,
-          title: issue.title,
-          html_url: issue.html_url,
-          author_login: issue.user?.login ?? null,
-          labels: (issue.labels ?? []).map((lbl) => lbl.name),
-          is_draft: false,
-          updated_at: issue.updated_at,
-        }));
-    }
-  }
+  const supabase = await getSupabaseClient();
+  const { data, error } = await supabase
+    .from("github_work_items")
+    .select("github_item_id,item_number,item_type,title,html_url,author_login,labels,is_draft,updated_at")
+    .eq("github_repository_id", project.github_repository_id)
+    .eq("item_type", itemType)
+    .eq("state", "open")
+    .eq("is_deleted", false)
+    .order("updated_at", { ascending: false })
+    .limit(12);
 
-  return [];
+  throwQueryError(`load open project ${itemType === "issue" ? "issues" : "pull requests"}`, error);
+  return z.array(projectGithubWorkItemSchema).parse(data ?? []);
 }
 
 export async function getProjectById(id: string): Promise<Project | null> {

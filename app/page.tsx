@@ -27,7 +27,7 @@ export default async function HomePage() {
   };
 
   const [featuredProjects, githubActivity, upcomingEvents, content] = await Promise.all([
-    listFeaturedProjects(6, { onSetupIssue: recordSetupIssue }),
+    listFeaturedProjects(3, { onSetupIssue: recordSetupIssue }),
     listPublicGithubActivity(5, { onSetupIssue: recordSetupIssue }),
     listPublishedEvents({ onSetupIssue: recordSetupIssue }),
     runPublicSupabaseQuery({

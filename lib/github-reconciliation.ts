@@ -266,6 +266,7 @@ export async function reconcileGitHubData(
   const { data: projects, error } = await supabase
     .from("projects")
     .select("github_repository_id")
+    .eq("source", "github_org")
     .not("github_repository_id", "is", null);
 
   if (error) {
