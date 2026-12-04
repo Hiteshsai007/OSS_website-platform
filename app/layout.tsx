@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Bricolage_Grotesque, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
+import { PrivacyAnalytics } from "@/components/analytics/privacy-analytics";
+import { getPrivacyAnalyticsConfig } from "@/lib/privacy-analytics";
 import "./globals.css";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -55,6 +57,8 @@ export const metadata: Metadata = {
 const themeInitScript = `(function(){try{var t=localStorage.getItem("oss-club-theme");if(t==="light"){document.documentElement.classList.add("light");document.documentElement.style.colorScheme="light";}else{document.documentElement.style.colorScheme="dark";}}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
+  const privacyAnalyticsConfig = getPrivacyAnalyticsConfig();
+
   return (
     <html
       className={`${plusJakartaSans.variable} ${bricolageGrotesque.variable} ${jetbrainsMono.variable} h-full antialiased`}
@@ -69,6 +73,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           Skip to main content
         </a>
         {children}
+        {privacyAnalyticsConfig ? (
+          <Suspense fallback={null}>
+            <PrivacyAnalytics config={privacyAnalyticsConfig} />
+          </Suspense>
+        ) : null}
       </body>
     </html>
   );

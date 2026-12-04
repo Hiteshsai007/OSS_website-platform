@@ -101,3 +101,49 @@ members' histories, the following records are intentionally preserved:
 4. **`public.project_discussion_posts`:** Shared project discussions remain
    intact for other contributors, attributing the anonymized account as
    `Deleted User`.
+
+## 4. Configurable Category-Based Retention Policies & Scheduled Jobs
+
+Migration `20261204000004_data_retention_policies_and_jobs.sql` defines
+configurable retention windows (`public.data_retention_policies`) and an
+immutable job execution log (`public.data_retention_job_runs`), managed by
+active AAL2 administrators on `/admin/privacy` and executed daily by
+`.github/workflows/data-retention.yml` (`GET /api/cron/data-retention`).
+To enable scheduled daily execution, set repository variable
+`DATA_RETENTION_ENABLED=true`, configure `SITE_URL` (or
+`NEXT_PUBLIC_SITE_URL`), and configure the `CRON_SECRET` secret.
+
+| Category | Default Window | Action | Scope |
+|---|---|---|---|
+| `read_notifications` | 90 days | `delete` | Read notifications older than cutoff (unread preserved) |
+| `contact_inquiries` | 365 days | `anonymize` | Closed public inquiries older than cutoff (open preserved) |
+| `auth_rate_limits` | 30 days | `delete` | Stale unlocked rate-limit buckets |
+| `closed_privacy_requests` | 365 days | `anonymize` | Redacts free-text fields on closed deletion/correction requests while retaining status and audit timestamps |
+| `disconnected_identities` | 180 days | `delete` | Already-disconnected `linked_accounts` & `github_accounts` rows |
+| `rejected_recruitment_applications` | 365 days | `anonymize` | Anonymizes applicant PII on rejected applications and removes linked files from the private `recruitment-resumes` bucket |
+
+### Execution & Audit Guarantees
+- **Concurrency-safe:** `public.execute_data_retention_job()` acquires
+  `pg_advisory_xact_lock(hashtext('privacy:data_retention_job')::bigint)` to
+  serialize overlapping scheduled and manual runs.
+- **Dry-run support:** Both `/admin/privacy` and
+  `GET /api/cron/data-retention?dry_run=true` support dry-run previews that
+  report exact eligible counts without mutating data.
+- **Immutable auditing:** Every policy change writes
+  `privacy.retention_policy_updated`, and every dry-run or live run writes both
+  a `public.data_retention_job_runs` row and a `privacy.retention_job_executed`
+  entry in `public.audit_logs`.
+- **Explicit redaction tracking (`redacted_at`):** Anonymized categories
+  (`contact_inquiries`, `account_deletion_requests`, `data_correction_requests`,
+  `recruitment_applications`) use a job-written `redacted_at` timestamp rather
+  than matching user-supplied strings, and closed privacy requests also clear
+  `resolution_notes`.
+- **Retry-safe storage cleanup (`data_retention_storage_deletions`):**
+  Recruitment resume paths are queued durably before `resume_path` is cleared
+  and are only marked deleted via `mark_retention_storage_deleted()` after
+  Storage confirms removal; if storage fails, `/api/cron/data-retention`
+  returns HTTP `503` so the workflow retries cleanly.
+- **Institutional records exempt:** Certificates, audit logs, membership/event/
+  contribution histories, and project discussions are never targeted by
+  retention jobs.
+

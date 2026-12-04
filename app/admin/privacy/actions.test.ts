@@ -22,6 +22,8 @@ vi.mock("@/lib/supabase/secret", () => ({
 import {
   processAccountDeletionRequestAction,
   reviewDataCorrectionRequestAction,
+  runDataRetentionJobAction,
+  updateRetentionPolicyAction,
 } from "./actions";
 
 describe("admin privacy actions", () => {
@@ -150,6 +152,91 @@ describe("admin privacy actions", () => {
       p_request_id: "11111111-1111-4111-8111-111111111111",
       p_status: "resolved",
       p_resolution_notes: "Updated certificate spelling.",
+    });
+  });
+
+  it("validates and updates category retention policies", async () => {
+    const rpcMock = vi.fn().mockResolvedValue({ error: null });
+    requireUsersManagerMock.mockResolvedValue({ rpc: rpcMock });
+
+    const invalidForm = new FormData();
+    invalidForm.set("category", "read_notifications");
+    invalidForm.set("retentionDays", "3");
+    invalidForm.set("enabled", "true");
+    const invalidResult = await updateRetentionPolicyAction({}, invalidForm);
+    expect(invalidResult.error).toContain("at least 7 days");
+    expect(rpcMock).not.toHaveBeenCalled();
+
+    const missingEnabledForm = new FormData();
+    missingEnabledForm.set("category", "read_notifications");
+    missingEnabledForm.set("retentionDays", "60");
+    const missingEnabledResult = await updateRetentionPolicyAction({}, missingEnabledForm);
+    expect(missingEnabledResult.error).toContain("enabled or disabled");
+    expect(rpcMock).not.toHaveBeenCalled();
+
+    const validForm = new FormData();
+    validForm.set("category", "read_notifications");
+    validForm.set("retentionDays", "60");
+    validForm.set("enabled", "false");
+    const validResult = await updateRetentionPolicyAction({}, validForm);
+    expect(validResult.error).toBeUndefined();
+    expect(rpcMock).toHaveBeenCalledWith("update_data_retention_policy", {
+      p_category: "read_notifications",
+      p_retention_days: 60,
+      p_enabled: false,
+    });
+  });
+
+  it("rejects missing or invalid dryRun values without executing a live retention job", async () => {
+    const rpcMock = vi.fn();
+    requireUsersManagerMock.mockResolvedValue({ rpc: rpcMock });
+
+    const missingDryRun = new FormData();
+    const res1 = await runDataRetentionJobAction({}, missingDryRun);
+    expect(res1.error).toContain("explicit dry-run or live");
+
+    const invalidDryRun = new FormData();
+    invalidDryRun.set("dryRun", "yes");
+    const res2 = await runDataRetentionJobAction({}, invalidDryRun);
+    expect(res2.error).toContain("explicit dry-run or live");
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+
+  it("executes manual retention job, removes pending resumes, and acknowledges storage deletion", async () => {
+    const rpcMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: {
+          total_affected: 2,
+          pending_resume_paths: ["u1/c1/11111111-1111-4111-8111-111111111111.pdf"],
+        },
+        error: null,
+      })
+      .mockResolvedValueOnce({ data: 1, error: null });
+    const removeMock = vi.fn().mockResolvedValue({ error: null });
+
+    requireUsersManagerMock.mockResolvedValue({ rpc: rpcMock });
+    createSupabaseSecretClientMock.mockReturnValue({
+      storage: { from: vi.fn(() => ({ remove: removeMock })) },
+    });
+
+    const formData = new FormData();
+    formData.set("dryRun", "false");
+
+    const result = await runDataRetentionJobAction({}, formData);
+
+    expect(result.error).toBeUndefined();
+    expect(result.success).toContain("2 record(s) processed");
+    expect(rpcMock).toHaveBeenNthCalledWith(1, "execute_data_retention_job", {
+      p_dry_run: false,
+      p_trigger_source: "manual_admin",
+    });
+    expect(removeMock).toHaveBeenCalledWith([
+      "u1/c1/11111111-1111-4111-8111-111111111111.pdf",
+    ]);
+    expect(rpcMock).toHaveBeenNthCalledWith(2, "mark_retention_storage_deleted", {
+      p_bucket_id: "recruitment-resumes",
+      p_object_paths: ["u1/c1/11111111-1111-4111-8111-111111111111.pdf"],
     });
   });
 });

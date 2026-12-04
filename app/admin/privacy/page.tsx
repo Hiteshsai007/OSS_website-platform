@@ -1,19 +1,25 @@
 import Link from "next/link";
 import { requireUsersManager } from "@/lib/auth/require-governance";
+import type {
+  DataRetentionJobRunItem,
+  DataRetentionPolicyItem,
+} from "@/lib/privacy-schema";
 import {
   PrivacyQueue,
   type AdminCorrectionRequestRow,
   type AdminDeletionRequestRow,
 } from "./privacy-queue";
+import { RetentionPanel } from "./retention-panel";
 
 export const instant = false;
 
 export default async function AdminPrivacyPage() {
   const supabase = await requireUsersManager();
 
-  const [deletionsResult, correctionsResult] = await Promise.all([
+  const [deletionsResult, correctionsResult, retentionResult] = await Promise.all([
     supabase.rpc("list_admin_account_deletion_requests"),
     supabase.rpc("list_admin_data_correction_requests"),
+    supabase.rpc("list_data_retention_overview"),
   ]);
 
   if (deletionsResult.error) {
@@ -25,6 +31,29 @@ export default async function AdminPrivacyPage() {
 
   const deletionRequests = (deletionsResult.data ?? []) as AdminDeletionRequestRow[];
   const correctionRequests = (correctionsResult.data ?? []) as AdminCorrectionRequestRow[];
+
+  let retentionLoadError: string | null = null;
+  let retentionPolicies: DataRetentionPolicyItem[] = [];
+  let retentionRuns: DataRetentionJobRunItem[] = [];
+  let pendingStorageDeletions = 0;
+
+  if (retentionResult.error) {
+    console.error("Failed to load data retention overview:", retentionResult.error);
+    retentionLoadError =
+      "Unable to load data retention policies and run history right now. Deletion and correction queues above remain available.";
+  } else {
+    const retentionData = (retentionResult.data ?? {}) as {
+      policies?: DataRetentionPolicyItem[];
+      recent_runs?: DataRetentionJobRunItem[];
+      pending_storage_deletions?: number;
+    };
+    retentionPolicies = retentionData.policies ?? [];
+    retentionRuns = retentionData.recent_runs ?? [];
+    pendingStorageDeletions =
+      typeof retentionData.pending_storage_deletions === "number"
+        ? retentionData.pending_storage_deletions
+        : 0;
+  }
 
   const pendingDeletions = deletionRequests.filter((row) => row.status === "pending").length;
   const openCorrections = correctionRequests.filter(
@@ -79,6 +108,13 @@ export default async function AdminPrivacyPage() {
       <PrivacyQueue
         correctionRequests={correctionRequests}
         deletionRequests={deletionRequests}
+      />
+
+      <RetentionPanel
+        loadError={retentionLoadError}
+        pendingStorageDeletions={pendingStorageDeletions}
+        policies={retentionPolicies}
+        recentRuns={retentionRuns}
       />
     </main>
   );

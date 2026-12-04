@@ -5,6 +5,8 @@ import { requireUsersManager } from "@/lib/auth/require-governance";
 import {
   processDeletionRequestSchema,
   reviewCorrectionRequestSchema,
+  runRetentionJobSchema,
+  updateRetentionPolicySchema,
 } from "@/lib/privacy-schema";
 import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 
@@ -133,5 +135,135 @@ export async function reviewDataCorrectionRequestAction(
   revalidatePrivacyPaths();
   return {
     success: `Correction request marked as ${parsed.data.status.replace("_", " ")}.`,
+  };
+}
+
+function parseStrictFormBoolean(formData: FormData, key: string): boolean | null {
+  const raw = formString(formData, key).trim();
+  if (raw === "true") {
+    return true;
+  }
+  if (raw === "false") {
+    return false;
+  }
+  return null;
+}
+
+export async function updateRetentionPolicyAction(
+  _previousState: PrivacyAdminActionState,
+  formData: FormData,
+): Promise<PrivacyAdminActionState> {
+  const enabled = parseStrictFormBoolean(formData, "enabled");
+  if (enabled === null) {
+    return { error: "Select whether this retention policy is enabled or disabled." };
+  }
+
+  const parsed = updateRetentionPolicySchema.safeParse({
+    category: formString(formData, "category"),
+    retentionDays: formString(formData, "retentionDays"),
+    enabled,
+  });
+
+  if (!parsed.success) {
+    return {
+      error: parsed.error.issues[0]?.message ?? "Check the retention policy settings.",
+    };
+  }
+
+  const supabase = await requireUsersManager();
+  const { error } = await supabase.rpc("update_data_retention_policy", {
+    p_category: parsed.data.category,
+    p_retention_days: parsed.data.retentionDays,
+    p_enabled: parsed.data.enabled,
+  });
+
+  if (error) {
+    const message = expectedRpcError(error);
+    if (message) {
+      return { error: message };
+    }
+    throw error;
+  }
+
+  revalidatePrivacyPaths();
+  return {
+    success: `Updated retention policy (${parsed.data.retentionDays} days, ${parsed.data.enabled ? "enabled" : "disabled"}).`,
+  };
+}
+
+export async function runDataRetentionJobAction(
+  _previousState: PrivacyAdminActionState,
+  formData: FormData,
+): Promise<PrivacyAdminActionState> {
+  const dryRun = parseStrictFormBoolean(formData, "dryRun");
+  if (dryRun === null) {
+    return { error: "Select an explicit dry-run or live retention execution mode." };
+  }
+
+  const parsed = runRetentionJobSchema.safeParse({
+    dryRun,
+  });
+
+  if (!parsed.success) {
+    return { error: "Invalid retention execution mode." };
+  }
+
+  const supabase = await requireUsersManager();
+  const { data, error } = await supabase.rpc("execute_data_retention_job", {
+    p_dry_run: parsed.data.dryRun,
+    p_trigger_source: "manual_admin",
+  });
+
+  if (error) {
+    const message = expectedRpcError(error);
+    if (message) {
+      return { error: message };
+    }
+    throw error;
+  }
+
+  const result = (data ?? {}) as {
+    total_affected?: number;
+    pending_resume_paths?: unknown;
+  };
+  const totalAffected = typeof result.total_affected === "number" ? result.total_affected : 0;
+
+  let storageWarning = "";
+  const resumePaths = Array.isArray(result.pending_resume_paths)
+    ? result.pending_resume_paths.filter(
+        (item): item is string => typeof item === "string" && item.length > 0,
+      )
+    : [];
+
+  if (!parsed.data.dryRun && resumePaths.length > 0) {
+    const secretClient = createSupabaseSecretClient();
+    if (secretClient?.storage) {
+      const { error: storageError } = await secretClient.storage
+        .from("recruitment-resumes")
+        .remove(resumePaths);
+      if (storageError) {
+        console.error("Failed to remove redacted recruitment resumes from storage:", storageError);
+        storageWarning =
+          " Database rows were anonymized, and pending resume deletions remain queued for retry.";
+      } else {
+        const { error: ackError } = await supabase.rpc("mark_retention_storage_deleted", {
+          p_bucket_id: "recruitment-resumes",
+          p_object_paths: resumePaths,
+        });
+        if (ackError) {
+          console.error("Failed to acknowledge deleted retention resumes:", ackError);
+        }
+      }
+    } else {
+      storageWarning =
+        " Database rows were anonymized; resume file cleanup remains queued for the scheduled retention job.";
+    }
+  }
+
+  revalidatePrivacyPaths();
+  return {
+    success: parsed.data.dryRun
+      ? `Dry-run completed: ${totalAffected} record(s) currently qualify for deletion or anonymization.`
+      : `Retention job completed: ${totalAffected} record(s) processed and logged.${storageWarning}`,
   };
 }
