@@ -44,7 +44,7 @@ name: PR Automation
 # title re-applies the matching "type:" label.
 on:
   pull_request_target:
-    branches: [main]
+    branches: [main, master, develop, staging]
     types: [opened, edited, synchronize, reopened]
 
 concurrency:

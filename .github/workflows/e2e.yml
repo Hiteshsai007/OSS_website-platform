@@ -18,12 +18,12 @@ name: E2E
 # application itself — the thing E2E exists to protect — never ran it.
 on:
   pull_request:
-    branches: [main]
+    branches: [main, master, develop, staging]
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
   push:
-    branches: [main]
+    branches: ['**']
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
