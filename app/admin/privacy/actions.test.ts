@@ -1,0 +1,155 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { requireUsersManagerMock, revalidatePathMock, createSupabaseSecretClientMock } =
+  vi.hoisted(() => ({
+    requireUsersManagerMock: vi.fn(),
+    revalidatePathMock: vi.fn(),
+    createSupabaseSecretClientMock: vi.fn(),
+  }));
+
+vi.mock("@/lib/auth/require-governance", () => ({
+  requireUsersManager: requireUsersManagerMock,
+}));
+
+vi.mock("next/cache", () => ({
+  revalidatePath: revalidatePathMock,
+}));
+
+vi.mock("@/lib/supabase/secret", () => ({
+  createSupabaseSecretClient: createSupabaseSecretClientMock,
+}));
+
+import {
+  processAccountDeletionRequestAction,
+  reviewDataCorrectionRequestAction,
+} from "./actions";
+
+describe("admin privacy actions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("completes account deletion anonymization and bans auth user via updateUserById using DB-resolved user_id", async () => {
+    const rpcMock = vi.fn().mockResolvedValue({ error: null });
+    const maybeSingleMock = vi.fn().mockResolvedValue({
+      data: { user_id: "target-user-123" },
+      error: null,
+    });
+    const eqMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const selectMock = vi.fn().mockReturnValue({ eq: eqMock });
+    const fromMock = vi.fn().mockReturnValue({ select: selectMock });
+    const updateUserByIdMock = vi.fn().mockResolvedValue({ data: { user: {} }, error: null });
+
+    requireUsersManagerMock.mockResolvedValue({
+      rpc: rpcMock,
+      from: fromMock,
+    });
+    createSupabaseSecretClientMock.mockReturnValue({
+      auth: { admin: { updateUserById: updateUserByIdMock } },
+    });
+
+    const formData = new FormData();
+    formData.set("requestId", "11111111-1111-4111-8111-111111111111");
+    formData.set("action", "complete");
+    formData.set("resolutionNotes", "Verified identity and completed anonymization.");
+
+    const result = await processAccountDeletionRequestAction({}, formData);
+
+    expect(result.error).toBeUndefined();
+    expect(result.success).toContain("anonymized");
+    expect(rpcMock).toHaveBeenCalledWith("process_account_deletion_request", {
+      p_request_id: "11111111-1111-4111-8111-111111111111",
+      p_action: "complete",
+      p_resolution_notes: "Verified identity and completed anonymization.",
+    });
+    expect(updateUserByIdMock).toHaveBeenCalledWith("target-user-123", {
+      ban_duration: "876000h",
+    });
+    expect(revalidatePathMock).toHaveBeenCalledWith("/admin/privacy");
+  });
+
+  it("surfaces a warning when Auth API ban sync returns an error", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const rpcMock = vi.fn().mockResolvedValue({ error: null });
+    const maybeSingleMock = vi.fn().mockResolvedValue({
+      data: { user_id: "target-user-123" },
+      error: null,
+    });
+    const eqMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const selectMock = vi.fn().mockReturnValue({ eq: eqMock });
+    const fromMock = vi.fn().mockReturnValue({ select: selectMock });
+    const updateUserByIdMock = vi.fn().mockResolvedValue({
+      data: { user: null },
+      error: { message: "Auth admin unavailable" },
+    });
+
+    requireUsersManagerMock.mockResolvedValue({
+      rpc: rpcMock,
+      from: fromMock,
+    });
+    createSupabaseSecretClientMock.mockReturnValue({
+      auth: { admin: { updateUserById: updateUserByIdMock } },
+    });
+
+    const formData = new FormData();
+    formData.set("requestId", "11111111-1111-4111-8111-111111111111");
+    formData.set("action", "complete");
+
+    const result = await processAccountDeletionRequestAction({}, formData);
+
+    expect(result.success).toContain("Auth API ban sync reported an error");
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it("surfaces separation-of-duties RPC errors cleanly", async () => {
+    const rpcMock = vi.fn().mockResolvedValue({
+      error: {
+        code: "42501",
+        message: "Administrators cannot process their own account deletion request",
+      },
+    });
+
+    requireUsersManagerMock.mockResolvedValue({
+      rpc: rpcMock,
+      from: vi.fn(),
+    });
+
+    const formData = new FormData();
+    formData.set("requestId", "11111111-1111-4111-8111-111111111111");
+    formData.set("action", "cancel");
+
+    const result = await processAccountDeletionRequestAction({}, formData);
+    expect(result.error).toBe("Administrators cannot process their own account deletion request");
+  });
+
+  it("validates resolution notes before reviewing a data correction request", async () => {
+    const formData = new FormData();
+    formData.set("requestId", "11111111-1111-4111-8111-111111111111");
+    formData.set("status", "resolved");
+    formData.set("resolutionNotes", "");
+
+    const result = await reviewDataCorrectionRequestAction({}, formData);
+    expect(result.error).toContain("Resolution notes are required");
+    expect(requireUsersManagerMock).not.toHaveBeenCalled();
+  });
+
+  it("reviews a correction request via AAL2-protected RPC", async () => {
+    const rpcMock = vi.fn().mockResolvedValue({ error: null });
+    requireUsersManagerMock.mockResolvedValue({ rpc: rpcMock });
+
+    const formData = new FormData();
+    formData.set("requestId", "11111111-1111-4111-8111-111111111111");
+    formData.set("status", "resolved");
+    formData.set("resolutionNotes", "Updated certificate spelling.");
+
+    const result = await reviewDataCorrectionRequestAction({}, formData);
+    expect(result.error).toBeUndefined();
+    expect(result.success).toContain("resolved");
+    expect(rpcMock).toHaveBeenCalledWith("review_data_correction_request", {
+      p_request_id: "11111111-1111-4111-8111-111111111111",
+      p_status: "resolved",
+      p_resolution_notes: "Updated certificate spelling.",
+    });
+  });
+});
