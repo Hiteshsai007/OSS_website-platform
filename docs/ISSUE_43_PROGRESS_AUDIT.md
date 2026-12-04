@@ -57,7 +57,7 @@ render "not available yet" empty states and are recorded as not started.
 | Recruitment | `20261201000010_recruitment_management.sql` (private `recruitment-resumes` bucket) |
 | Sponsors | `20261201000013_sponsors.sql`, `/admin/sponsors`, `/sponsors` |
 | Announcements / CMS | `20261201000012_announcements.sql`, `20261130000015_homepage_cms.sql`, `/admin/announcements`, `/announcements` |
-| Project search | weighted `search_document` tsvector + `projects_search_document_idx`, used by `lib/projects.ts` |
+| Global search | weighted `search_document` tsvectors + 7 GIN indexes across projects, repositories, GitHub issues, events, project discussions, and contributor profiles (`20261204000002_global_search.sql`), `SECURITY INVOKER` RPCs (`search_platform`, `search_platform_facets`), `/search`, `supabase/tests/global_search.test.sql`, `docs/SEARCH_ARCHITECTURE.md` |
 | Security CI | `.github/workflows/{security,codeql,scorecard,workflow-security}.yml`, `SECURITY.md` |
 | Accessibility | `.github/lighthouse/config.json` (performance 0.9, accessibility 0.95), `components/layout/theme-toggle.tsx` |
 | GitHub integration | `lib/github-app.ts` (bounded retries), `lib/github-webhooks.ts` (signature), `20261130000006`–`20261130000010`, `/api/health/sync` |
@@ -66,9 +66,9 @@ render "not available yet" empty states and are recorded as not started.
 
 | State | Issues |
 |---|---|
-| Delivered — closed | #21, #28 |
-| Largely delivered | #17, #22, #23, #37 |
-| Partial | #15, #16, #18, #19, #20, #25, #26, #29, #30, #31, #32, #34, #38, #40, #41, #42 |
+| Delivered — closed | #21, #22, #28 |
+| Largely delivered | #17, #23, #30, #37 |
+| Partial | #15, #16, #18, #19, #20, #25, #26, #29, #31, #32, #34, #38, #40, #41, #42 |
 | Not started | #24, #27, #33, #35, #36, #39 |
 
 ## Blocked-on-club items
