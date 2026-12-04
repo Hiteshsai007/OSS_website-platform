@@ -64,7 +64,11 @@ export function IssueDetailClient({
   repositoryIssues,
 }: {
   workspace: RepositoryWorkspaceContext;
-  detail: IssueDetailPayload & { readOnlyLive?: boolean };
+  detail: IssueDetailPayload & {
+    readOnlyLive?: boolean;
+    liveCommentsPartial?: boolean;
+    liveCommentsTotalCount?: number;
+  };
   repositoryIssues: Array<{ id: string; issue_number: number; title: string }>;
 }) {
   const router = useRouter();
@@ -629,8 +633,32 @@ export function IssueDetailClient({
           {/* Comments & Chronological Activity */}
           <section className="space-y-4 rounded-md border border-border bg-surface p-4">
             <h3 className="border-b border-border pb-2 font-mono text-xs font-semibold uppercase tracking-wider text-muted">
-              Discussion & Audit Timeline ({detail.comments.length} comments)
+              Discussion & Audit Timeline (
+              {detail.liveCommentsPartial
+                ? `${detail.comments.length} of ${detail.liveCommentsTotalCount ?? detail.comments.length} comments loaded`
+                : `${detail.comments.length} comments`}
+              )
             </h3>
+
+            {detail.liveCommentsPartial && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning-bg/30 px-3 py-2 text-xs text-foreground">
+                <span>
+                  Showing the first {detail.comments.length} of{" "}
+                  {detail.liveCommentsTotalCount ?? detail.comments.length} GitHub comments (pagination or public API
+                  rate limit reached).
+                </span>
+                {issue.github_html_url && (
+                  <a
+                    className="font-medium text-accent-fg hover:underline"
+                    href={issue.github_html_url}
+                    rel="noopener noreferrer"
+                    target="_blank"
+                  >
+                    Read full thread on GitHub
+                  </a>
+                )}
+              </div>
+            )}
 
             <div className="space-y-3">
               {detail.comments.map((comment) => (

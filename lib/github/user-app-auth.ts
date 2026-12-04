@@ -190,6 +190,7 @@ export async function getValidUserGitHubAccessToken(
   secretSupabase: SupabaseClient,
   userId: string,
   fetcher: typeof fetch = fetch,
+  timeoutMs = 15_000,
 ): Promise<{
   ok: true;
   accessToken: string;
@@ -271,6 +272,7 @@ export async function getValidUserGitHubAccessToken(
 
   const { clientId: appId, clientSecret: appCred } = config;
   const refreshToken = decryptCredentialValue(authRow.refresh_token_encrypted);
+  const clampedTimeoutMs = Math.max(1_000, Math.min(15_000, Math.floor(timeoutMs)));
   const refreshResponse = await fetcher("https://github.com/login/oauth/access_token", {
     method: "POST",
     headers: {
@@ -283,7 +285,7 @@ export async function getValidUserGitHubAccessToken(
       grant_type: "refresh_token",
       refresh_token: refreshToken,
     }),
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(clampedTimeoutMs),
   });
 
   if (!refreshResponse.ok) {

@@ -103,9 +103,12 @@ export function IssueListClient({
     currentFilters.q ||
       currentFilters.issue_type !== "all" ||
       currentFilters.priority !== "all" ||
+      currentFilters.severity !== "all" ||
       currentFilters.label_id !== "all" ||
       currentFilters.author !== "all" ||
-      currentFilters.milestone_id !== "all",
+      currentFilters.milestone_id !== "all" ||
+      currentFilters.sync_state !== "all" ||
+      currentFilters.sort !== "updated_at",
   );
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -165,9 +168,11 @@ export function IssueListClient({
             status,
             issue_type: issueType,
             priority,
+            severity: currentFilters.severity,
             label_id: labelId,
             author,
             milestone_id: milestoneId,
+            sync_state: currentFilters.sync_state,
           },
           sort_spec: {
             field: ["created_at", "updated_at", "comments", "priority"].includes(sort)

@@ -6,6 +6,7 @@ import {
   confirmGitHubRepositoryCurrentlyPublic,
   ingestRepositoryIssueWebhook,
   parseReconciliationCursor,
+  processPendingGitHubSyncJobs,
   resolveInboundConflict,
   resolveWorkflowStatusForGitHubState,
 } from "./sync-processor";
@@ -392,5 +393,44 @@ describe("GitHub issue sync reliability & conflict rules", () => {
     // Outbound sync job falls back to authorized maintainer when assignee/reporter have no active GitHub authorization
     expect(insertedSyncJobs).toHaveLength(1);
     expect(insertedSyncJobs[0]?.actor_user_id).toBe("maintainer-authorized");
+  });
+
+  it("stops claiming queued sync jobs when remaining cron deadline is within the safety margin", async () => {
+    const selectJobsCalled = vi.fn();
+    const mockSupabase = {
+      from(table: string) {
+        if (table === "github_sync_jobs") {
+          return {
+            update: () => ({
+              eq: () => ({
+                lt: async () => ({ error: null }),
+              }),
+            }),
+            select: () => {
+              selectJobsCalled();
+              return {
+                in: () => ({
+                  lte: () => ({
+                    order: () => ({
+                      limit: async () => ({ data: [{ id: "job-1" }], error: null }),
+                    }),
+                  }),
+                }),
+              };
+            },
+          };
+        }
+        return {
+          select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+        };
+      },
+    } as unknown as SupabaseClient;
+
+    // Only 10s left before deadline (< 30s claim cutoff): must skip claiming work completely
+    const summary = await processPendingGitHubSyncJobs(mockSupabase, 30, {
+      deadlineMs: Date.now() + 10_000,
+    });
+    expect(summary).toEqual({ processed: 0, succeeded: 0, failed: 0 });
+    expect(selectJobsCalled).not.toHaveBeenCalled();
   });
 });

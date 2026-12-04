@@ -19,7 +19,7 @@ export default async function RepositoryBoardPage({
   const workspace = await getRepositoryWorkspaceWithFallback(supabase, slug, repo);
   if (!workspace) notFound();
 
-  const { issues } = await listAllRepositoryIssuesWithCounts(supabase, workspace, {
+  const { issues, livePartialResults } = await listAllRepositoryIssuesWithCounts(supabase, workspace, {
     status: "all",
     sort: "updated_at",
     dir: "desc",
@@ -27,6 +27,25 @@ export default async function RepositoryBoardPage({
 
   return (
     <RepositoryWorkspaceShell activeTab="board" workspace={workspace}>
+      {livePartialResults && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2 text-xs text-muted">
+          <span>
+            Showing partial live GitHub issues for{" "}
+            <strong className="text-foreground">{workspace.repository.full_name}</strong> (GitHub pagination limit or
+            public rate limit reached).
+          </span>
+          {workspace.repository.html_url && (
+            <a
+              className="font-medium text-accent-fg hover:underline"
+              href={`${workspace.repository.html_url}/issues`}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              View all on GitHub
+            </a>
+          )}
+        </div>
+      )}
       <RepositoryBoardClient initialIssues={issues} workspace={workspace} />
     </RepositoryWorkspaceShell>
   );

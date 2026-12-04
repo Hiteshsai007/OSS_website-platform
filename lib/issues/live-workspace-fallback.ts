@@ -534,6 +534,7 @@ export async function listAllRepositoryIssuesWithCounts(
   openCount: number;
   closedCount: number;
   usingLiveFallback: boolean;
+  livePartialResults: boolean;
 }> {
   const pageSize = 100;
   const first = await searchRepositoryIssuesWithCounts(supabase, workspace, {
@@ -542,6 +543,7 @@ export async function listAllRepositoryIssuesWithCounts(
     pageSize,
   });
   const issues = [...first.issues];
+  let livePartialResults = first.livePartialResults;
   const totalPages = Math.ceil(first.total / pageSize);
   for (let page = 2; page <= totalPages; page += 1) {
     const next = await searchRepositoryIssuesWithCounts(supabase, workspace, {
@@ -549,6 +551,7 @@ export async function listAllRepositoryIssuesWithCounts(
       page,
       pageSize,
     });
+    if (next.livePartialResults) livePartialResults = true;
     issues.push(...next.issues);
   }
   return {
@@ -557,6 +560,7 @@ export async function listAllRepositoryIssuesWithCounts(
     openCount: first.openCount,
     closedCount: first.closedCount,
     usingLiveFallback: first.usingLiveFallback,
+    livePartialResults,
   };
 }
 
@@ -566,7 +570,13 @@ export async function getIssueDetailWithFallback(
   issueNumber: number,
   viewerUserId: string | null,
   options?: { preferGitHub?: boolean },
-): Promise<(IssueDetailPayload & { readOnlyLive?: boolean }) | null> {
+): Promise<
+  (IssueDetailPayload & {
+    readOnlyLive?: boolean;
+    liveCommentsPartial?: boolean;
+    liveCommentsTotalCount?: number;
+  }) | null
+> {
   const preferGitHub = Boolean(options?.preferGitHub);
 
   if (supabase && !workspace.repository.id.startsWith("live:")) {
@@ -614,6 +624,8 @@ export async function getIssueDetailWithFallback(
   const gh = live.issue;
   return {
     readOnlyLive: true,
+    liveCommentsPartial: !live.commentsComplete,
+    liveCommentsTotalCount: Math.max(live.comments.length, gh.comments ?? 0),
     issue: {
       id: `gh-issue:${gh.number}`,
       project_id: workspace.project.id,

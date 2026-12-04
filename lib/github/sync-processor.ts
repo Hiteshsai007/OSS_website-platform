@@ -1240,14 +1240,36 @@ export async function processPendingGitHubSyncJobs(
       const isConfidentialCommentCleanup =
         job.operation_type === "comment.delete" && payload.confidentialCleanup === true;
 
+      const tokenRefreshTimeoutMs =
+        typeof effectiveDeadlineMs === "number"
+          ? Math.min(10_000, Math.max(2_000, effectiveDeadlineMs - Date.now() - 18_000))
+          : 15_000;
+
       const [{ data: repo }, tokenResult] = await Promise.all([
         supabase
           .from("project_repositories")
           .select("id, full_name, sync_enabled, is_active")
           .eq("id", job.repository_id)
           .maybeSingle(),
-        getValidUserGitHubAccessToken(supabase, job.actor_user_id),
+        getValidUserGitHubAccessToken(supabase, job.actor_user_id, fetch, tokenRefreshTimeoutMs),
       ]);
+
+      // If token refresh or DB reads consumed too much of the remaining deadline, release
+      // the claim cleanly before starting an external write so the job is never stranded.
+      if (typeof effectiveDeadlineMs === "number" && effectiveDeadlineMs - Date.now() < 8_000) {
+        await supabase
+          .from("github_sync_jobs")
+          .update({
+            status: "pending",
+            locked_at: null,
+            next_retry_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", job.id)
+          .eq("status", "processing");
+        processed -= 1;
+        break;
+      }
 
       if (!repo) {
         throw new GitHubSyncWriteError("Repository link no longer exists.", "not_found", 404, false);
@@ -1283,7 +1305,7 @@ export async function processPendingGitHubSyncJobs(
 
       const requestTimeoutMs =
         typeof effectiveDeadlineMs === "number"
-          ? Math.min(20_000, Math.max(2_000, effectiveDeadlineMs - Date.now() - 5_000))
+          ? Math.min(15_000, Math.max(2_000, Math.floor((effectiveDeadlineMs - Date.now() - 6_000) / 2)))
           : 20_000;
       const writer = createUserGitHubWriter(tokenResult.accessToken, fetch, requestTimeoutMs);
 

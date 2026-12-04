@@ -295,10 +295,12 @@ export async function fetchPublicGitHubIssueDetail(
     commentsComplete,
   };
 
-  detailCache.set(cacheKey, {
-    value: result,
-    expiresAt: Date.now() + cacheTtlMs,
-  });
+  if (commentsComplete) {
+    detailCache.set(cacheKey, {
+      value: result,
+      expiresAt: Date.now() + cacheTtlMs,
+    });
+  }
 
   return result;
 }
