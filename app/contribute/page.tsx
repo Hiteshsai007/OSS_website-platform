@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Search } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, CircleDot, MessageSquare, Search, Tag } from "lucide-react";
 import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { PageShell } from "@/components/layout/page-shell";
-import { Badge, Chip, StatusBadge } from "@/components/ui/badge";
+import { Badge, Chip } from "@/components/ui/badge";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -17,7 +17,7 @@ import {
   parseContributionFilters,
 } from "@/lib/contribution-schema";
 import { listOpenContributionIssues } from "@/lib/contributions";
-import { listActiveOfficialProjects, projectCategoryLabel, type Project } from "@/lib/projects";
+import { listActivePublicGithubProjects, projectCategoryLabel, type Project } from "@/lib/projects";
 import {
   runPublicSupabaseQuery,
   throwSupabaseQueryError,
@@ -45,7 +45,7 @@ export default async function ContributePage({ searchParams }: ContributePagePro
   const filters = parseContributionFilters(await searchParams);
   const [issueResult, projects, viewerState] = await Promise.all([
     listOpenContributionIssues(filters, { onSetupIssue: recordSetupIssue }),
-    listActiveOfficialProjects({ onSetupIssue: recordSetupIssue }),
+    listActivePublicGithubProjects({ onSetupIssue: recordSetupIssue }),
     runPublicSupabaseQuery({
       fallback: {
         user: null as { id: string; email_confirmed_at?: string | null } | null,
@@ -252,78 +252,131 @@ export default async function ContributePage({ searchParams }: ContributePagePro
                 description={
                   hasFilters
                     ? "Try another project or technology, or clear the filters to see all available issues."
-                    : "Open issues will appear after an active public repository completes its GitHub sync."
+                    : "Open issues will appear as soon as repositories publish public issues."
                 }
                 icon={Search}
-                title={hasFilters ? "No issues match these filters" : "No open issues are synced yet"}
+                title={hasFilters ? "No issues match these filters" : "No open issues found"}
               />
             ) : (
               <>
-                <ul className="mt-3 grid gap-4 md:grid-cols-2">
-                  {issueResult.issues.map((issue) => (
-                    <li key={issue.github_item_id}>
-                      <Card className="flex h-full flex-col">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="font-mono text-xs text-muted">
-                              <Link className="font-sans font-semibold text-accent-fg hover:underline" href={`/projects/${issue.project_slug}`}>
-                                {issue.project_title}
+                <div className="mt-3 overflow-hidden rounded-md border border-border bg-surface">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-elevated px-4 py-2.5 text-xs">
+                    <div className="flex items-center gap-3 font-semibold text-foreground">
+                      <span className="inline-flex items-center gap-1.5">
+                        <CircleDot aria-hidden="true" className="size-4 text-success-fg" />
+                        {issueResult.totalCount} Open
+                      </span>
+                      <span className="font-normal text-muted">
+                        across {projects.length} public repositor{projects.length === 1 ? "y" : "ies"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3 text-muted">
+                      <Link
+                        className={filters.difficulty === "beginner" ? "font-semibold text-foreground" : "hover:text-foreground"}
+                        href={contributionPageHref({ ...filters, difficulty: "beginner" }, 1)}
+                      >
+                        Beginner friendly
+                      </Link>
+                      <Link
+                        className={filters.difficulty === "all" ? "font-semibold text-foreground" : "hover:text-foreground"}
+                        href={contributionPageHref({ ...filters, difficulty: "all" }, 1)}
+                      >
+                        All labels
+                      </Link>
+                    </div>
+                  </div>
+
+                  <ul className="divide-y divide-border">
+                    {issueResult.issues.map((issue) => (
+                      <li
+                        className="flex flex-wrap items-start justify-between gap-4 px-4 py-3 transition-colors hover:bg-surface-elevated/60"
+                        key={`${issue.project_id}:${issue.github_item_id}`}
+                      >
+                        <div className="flex min-w-0 flex-1 items-start gap-3">
+                          <CircleDot aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success-fg" />
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Link
+                                className="font-mono text-xs text-muted hover:text-accent-fg"
+                                href={`/projects/${issue.project_slug}/issues`}
+                              >
+                                {issue.repository_full_name}
                               </Link>
-                              {" · "}
-                              {issue.repository_full_name} · #{issue.item_number}
-                            </p>
-                            <h3 className="mt-2 text-lg font-semibold">
-                              <a
-                                className="transition-colors hover:text-accent-fg"
-                                href={issue.html_url}
-                                rel="noopener noreferrer"
-                                target="_blank"
+                              <Link
+                                className="text-sm font-semibold text-foreground hover:text-accent-fg"
+                                href={`/projects/${issue.project_slug}/issues/${issue.item_number}`}
                               >
                                 {issue.title}
-                              </a>
-                            </h3>
-                            <p className="mt-2 text-sm text-muted">
-                              {projectCategoryLabel(issue.project_category)}
-                              {issue.author_login ? ` · opened by @${issue.author_login}` : ""}
-                              {" · "}updated <time dateTime={issue.updated_at}>{formatDate(issue.updated_at)}</time>
-                            </p>
+                              </Link>
+
+                              {issue.label_details && issue.label_details.length > 0
+                                ? issue.label_details.map((lbl) => (
+                                    <span
+                                      className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium text-foreground"
+                                      key={lbl.name}
+                                      style={{
+                                        borderColor: `${lbl.color}66`,
+                                        backgroundColor: `${lbl.color}1a`,
+                                      }}
+                                    >
+                                      <Tag aria-hidden="true" className="size-2.5" style={{ color: lbl.color }} />
+                                      {lbl.name}
+                                    </span>
+                                  ))
+                                : issue.labels.map((label) => (
+                                    <Badge key={label}>{label}</Badge>
+                                  ))}
+                            </div>
+
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                              <span className="font-mono">#{issue.item_number}</span>
+                              <span>
+                                opened <time dateTime={issue.created_at}>{formatDate(issue.created_at)}</time>
+                                {issue.author_login ? ` by @${issue.author_login}` : ""}
+                              </span>
+                              <span>·</span>
+                              <Link className="hover:text-foreground hover:underline" href={`/projects/${issue.project_slug}`}>
+                                {issue.project_title}
+                              </Link>
+                            </div>
                           </div>
-                          <IssueDifficulty labels={issue.labels} />
                         </div>
 
-                        {issue.labels.length > 0 && (
-                          <ul aria-label="Issue labels" className="mt-4 flex flex-wrap gap-1.5">
-                            {issue.labels.map((label) => (
-                              <li key={label}>
-                                <Badge>{label}</Badge>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        {issue.project_technologies.length > 0 && (
-                          <p className="mt-3 text-xs text-muted">
-                            Skills and technologies: {issue.project_technologies.join(", ")}
-                          </p>
-                        )}
-                        <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+                        <div className="flex shrink-0 items-center gap-3 text-xs">
+                          {(issue.comments_count ?? 0) > 0 && (
+                            <Link
+                              aria-label={`${issue.comments_count} comments`}
+                              className="inline-flex items-center gap-1 font-mono text-muted hover:text-foreground"
+                              href={`/projects/${issue.project_slug}/issues/${issue.item_number}`}
+                            >
+                              <MessageSquare aria-hidden="true" className="size-3.5" />
+                              {issue.comments_count}
+                            </Link>
+                          )}
+
+                          {issue.can_request_assignment !== false && (
+                            isVerifiedUser ? (
+                              <ContributionRequestForm issue={issue} verifiedGithubUsername={verifiedGithubUsername} />
+                            ) : (
+                              <RequestAccessLink hasAccount={Boolean(user)} />
+                            )
+                          )}
+
                           <a
-                            className={buttonClasses({ variant: "primary", size: "sm" })}
+                            aria-label={`Open #${issue.item_number} on GitHub`}
+                            className="inline-flex items-center gap-1 font-medium text-muted hover:text-accent-fg"
                             href={issue.html_url}
                             rel="noopener noreferrer"
                             target="_blank"
                           >
-                            Open issue on GitHub <ArrowUpRight aria-hidden="true" className="size-4" />
+                            GitHub <ArrowUpRight aria-hidden="true" className="size-3.5" />
                           </a>
-                          {isVerifiedUser ? (
-                            <ContributionRequestForm issue={issue} verifiedGithubUsername={verifiedGithubUsername} />
-                          ) : (
-                            <RequestAccessLink hasAccount={Boolean(user)} />
-                          )}
                         </div>
-                      </Card>
-                    </li>
-                  ))}
-                </ul>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
 
                 {issueResult.totalPages > 1 && (
                   <nav aria-label="Issue result pages" className="mt-6 flex items-center justify-between border-t border-border pt-5">
@@ -452,8 +505,8 @@ function OfficialProjectCard({ project }: { project: Project }) {
         </p>
       )}
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-        <Link className="text-sm font-semibold text-muted transition-colors hover:text-accent-fg" href={`/projects/${project.slug}`}>
-          Project details
+        <Link className="text-sm font-semibold text-foreground transition-colors hover:text-accent-fg" href={`/projects/${project.slug}/issues`}>
+          View issues
         </Link>
         {project.repository_url && (
           <a
@@ -462,7 +515,7 @@ function OfficialProjectCard({ project }: { project: Project }) {
             rel="noopener noreferrer"
             target="_blank"
           >
-            Repository <ArrowUpRight aria-hidden="true" className="size-4" />
+            GitHub <ArrowUpRight aria-hidden="true" className="size-4" />
           </a>
         )}
       </div>
@@ -493,17 +546,6 @@ function FilterSelect({
 
 function includeCurrentOption(current: string, values: string[]): string[] {
   return current && !values.includes(current) ? [current, ...values] : values;
-}
-
-function IssueDifficulty({ labels }: { labels: string[] }) {
-  const beginnerFriendly = labels.some((label) =>
-    ["good first issue", "beginner"].includes(label.trim().toLowerCase()),
-  );
-  return (
-    <StatusBadge tone={beginnerFriendly ? "success" : "neutral"}>
-      {beginnerFriendly ? "Beginner-friendly" : "Difficulty not tagged"}
-    </StatusBadge>
-  );
 }
 
 function RequestAccessLink({ hasAccount }: { hasAccount: boolean }) {
