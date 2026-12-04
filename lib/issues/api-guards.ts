@@ -1,10 +1,19 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getVerifiedAccountContext } from "@/lib/auth/account-guard";
 import { createUserGitHubWriter, GitHubSyncWriteError } from "@/lib/github/issue-sync-client";
-import { enqueueGitHubSyncJob, recordSyncOperation } from "@/lib/github/sync-processor";
+import {
+  enqueueGitHubSyncJob,
+  getPatchOperationType,
+  recordSyncOperation,
+  stripSupersededPatchFields,
+  TRACKED_ISSUE_PATCH_FIELDS,
+  trimSupersededQueuedIssueJobs,
+} from "@/lib/github/sync-processor";
 import { getValidUserGitHubAccessToken } from "@/lib/github/user-app-auth";
 import { apiError } from "@/lib/http/api-response";
 import { createSupabaseSecretClient } from "@/lib/supabase/secret";
+
+export { getPatchOperationType, stripSupersededPatchFields, trimSupersededQueuedIssueJobs };
 
 export async function requireVerifiedIssueActor() {
   const guard = await getVerifiedAccountContext();
@@ -64,45 +73,6 @@ export async function resolveIssueActorPermissions(
   return { isAdmin, isMaintainer, isContributor, actorRoles };
 }
 
-const TRACKED_ISSUE_PATCH_FIELDS = [
-  "title",
-  "body",
-  "state",
-  "state_reason",
-  "labels",
-  "assignees",
-  "milestone",
-] as const;
-
-export function stripSupersededPatchFields(
-  queuedPayload: Record<string, unknown> | null | undefined,
-  sentFields: ReadonlySet<string>,
-): {
-  changed: boolean;
-  remainingFieldCount: number;
-  remainingPayload: Record<string, unknown>;
-} {
-  if (!queuedPayload) {
-    return { changed: false, remainingFieldCount: 0, remainingPayload: {} };
-  }
-
-  const remainingPayload: Record<string, unknown> = { ...queuedPayload };
-  let changed = false;
-
-  for (const field of TRACKED_ISSUE_PATCH_FIELDS) {
-    if (remainingPayload[field] !== undefined && sentFields.has(field)) {
-      delete remainingPayload[field];
-      changed = true;
-    }
-  }
-
-  const remainingFieldCount = TRACKED_ISSUE_PATCH_FIELDS.filter(
-    (field) => remainingPayload[field] !== undefined,
-  ).length;
-
-  return { changed, remainingFieldCount, remainingPayload };
-}
-
 export function isIssueSyncJobSuperseded(
   queuedPayload: Record<string, unknown> | null | undefined,
   sentFields: ReadonlySet<string>,
@@ -119,20 +89,6 @@ export function isIssueSyncJobSuperseded(
   }
 
   return queuedFields.every((field) => sentFields.has(field));
-}
-
-export function getPatchOperationType(patch: Record<string, unknown>): "issue.transition" | "issue.update" {
-  if (
-    patch.state !== undefined &&
-    patch.title === undefined &&
-    patch.body === undefined &&
-    patch.labels === undefined &&
-    patch.assignees === undefined &&
-    patch.milestone === undefined
-  ) {
-    return "issue.transition";
-  }
-  return "issue.update";
 }
 
 export async function pushIssueUpdateToGitHub(
@@ -158,9 +114,14 @@ export async function pushIssueUpdateToGitHub(
       milestone?: number | null;
     };
   },
-): Promise<{ synced: boolean; syncState: string; syncError: string | null }> {
+): Promise<{ synced: boolean; syncState: string; syncError: string | null; githubUpdatedAt: string | null }> {
   if (!repository.sync_enabled || issue.is_confidential || issue.sync_state === "local_only") {
-    return { synced: false, syncState: issue.is_confidential ? "local_only" : issue.sync_state, syncError: null };
+    return {
+      synced: false,
+      syncState: issue.is_confidential ? "local_only" : issue.sync_state,
+      syncError: null,
+      githubUpdatedAt: null,
+    };
   }
 
   const operationType = getPatchOperationType(patch);
@@ -180,7 +141,12 @@ export async function pushIssueUpdateToGitHub(
       lastError: tokenResult.message,
       delaySeconds: 120,
     });
-    return { synced: false, syncState: "pending_update", syncError: tokenResult.message };
+    return {
+      synced: false,
+      syncState: "pending_update",
+      syncError: tokenResult.message,
+      githubUpdatedAt: null,
+    };
   }
 
   const syncStartedIso = new Date().toISOString();
@@ -189,63 +155,11 @@ export async function pushIssueUpdateToGitHub(
     const res = await writer.updateIssue(repository.full_name, issue.issue_number, patch);
 
     // Strip superseded fields from older queued jobs so retries never overwrite newer edits.
-    if (sentFields.size > 0) {
-      const { data: queuedJobs } = await secretSupabase
-        .from("github_sync_jobs")
-        .select("id, payload")
-        .eq("issue_id", issue.id)
-        .in("operation_type", ["issue.update", "issue.transition"])
-        .in("status", ["pending", "failed"])
-        .lte("created_at", syncStartedIso);
-
-      const supersededIds: string[] = [];
-      const trimmedUpdates: Array<{
-        id: string;
-        payload: Record<string, unknown>;
-        operationType: "issue.transition" | "issue.update";
-      }> = [];
-
-      for (const job of queuedJobs ?? []) {
-        const stripped = stripSupersededPatchFields(
-          job.payload as Record<string, unknown> | null,
-          sentFields,
-        );
-        if (!stripped.changed) continue;
-        if (stripped.remainingFieldCount === 0) {
-          supersededIds.push(job.id);
-        } else {
-          trimmedUpdates.push({
-            id: job.id,
-            payload: stripped.remainingPayload,
-            operationType: getPatchOperationType(stripped.remainingPayload),
-          });
-        }
-      }
-
-      const nowIso = new Date().toISOString();
-      if (supersededIds.length > 0) {
-        await secretSupabase
-          .from("github_sync_jobs")
-          .update({
-            status: "completed",
-            completed_at: nowIso,
-            last_error: "Superseded by newer successful sync",
-            updated_at: nowIso,
-          })
-          .in("id", supersededIds);
-      }
-
-      for (const trimmed of trimmedUpdates) {
-        await secretSupabase
-          .from("github_sync_jobs")
-          .update({
-            payload: trimmed.payload,
-            operation_type: trimmed.operationType,
-            updated_at: nowIso,
-          })
-          .eq("id", trimmed.id);
-      }
-    }
+    await trimSupersededQueuedIssueJobs(secretSupabase, {
+      issueId: issue.id,
+      sentFields,
+      beforeIso: syncStartedIso,
+    });
 
     await recordSyncOperation(secretSupabase, {
       repositoryId: repository.id,
@@ -258,7 +172,12 @@ export async function pushIssueUpdateToGitHub(
       httpStatus: res.status,
     });
 
-    return { synced: true, syncState: "synced", syncError: null };
+    return {
+      synced: true,
+      syncState: "synced",
+      syncError: null,
+      githubUpdatedAt: res.data?.updated_at ?? null,
+    };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to sync issue update to GitHub.";
     const retryable = error instanceof GitHubSyncWriteError ? error.retryable : true;
@@ -286,7 +205,7 @@ export async function pushIssueUpdateToGitHub(
       message,
     });
 
-    return { synced: false, syncState: "sync_failed", syncError: message };
+    return { synced: false, syncState: "sync_failed", syncError: message, githubUpdatedAt: null };
   }
 }
 

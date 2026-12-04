@@ -102,6 +102,11 @@ export async function POST(
       .from("issues")
       .update({ parent_issue_id: sourceIssue.id })
       .eq("id", targetIssueId);
+  } else if (relType === "child_of") {
+    await actor.secretSupabase
+      .from("issues")
+      .update({ parent_issue_id: targetIssueId })
+      .eq("id", sourceIssue.id);
   }
 
   await actor.secretSupabase.from("issue_activity").insert({
@@ -191,6 +196,12 @@ export async function DELETE(
       .update({ parent_issue_id: null, updated_at: new Date().toISOString() })
       .eq("id", relationship.target_issue_id)
       .eq("parent_issue_id", relationship.source_issue_id);
+  } else if (relationship.relationship_type === "child_of") {
+    await actor.secretSupabase
+      .from("issues")
+      .update({ parent_issue_id: null, updated_at: new Date().toISOString() })
+      .eq("id", relationship.source_issue_id)
+      .eq("parent_issue_id", relationship.target_issue_id);
   }
 
   return apiSuccess({ removed: true });

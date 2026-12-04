@@ -27,6 +27,19 @@ export async function POST(
   const actor = await requireVerifiedIssueActor();
   if (!actor.ok) return actor.response;
 
+  // Verify current visibility via caller's RLS client before privileged writes so removed
+  // project members cannot transition private-project issues where they remain reporter/assignee.
+  const { data: visibleIssue } = await actor.supabase
+    .from("issues")
+    .select("id")
+    .eq("id", issueId)
+    .eq("is_archived", false)
+    .maybeSingle();
+
+  if (!visibleIssue) {
+    return apiError("ISSUE_NOT_FOUND", "Issue not found.", 404);
+  }
+
   const { data: issue } = await actor.secretSupabase
     .from("issues")
     .select("*")
@@ -130,6 +143,8 @@ export async function POST(
       sync_state: syncRes.syncState,
       sync_error: syncRes.syncError,
       last_synced_at: syncRes.synced ? nowIso : issue.last_synced_at,
+      github_updated_at:
+        syncRes.synced && syncRes.githubUpdatedAt ? syncRes.githubUpdatedAt : issue.github_updated_at,
       correlation_id: correlationId,
       updated_at: nowIso,
     })

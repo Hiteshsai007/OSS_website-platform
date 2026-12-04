@@ -56,15 +56,17 @@ describe("GitHub issue sync reliability & conflict rules", () => {
     expect(url).toContain("%2Fapi%2Fgithub%2Fapp%2Fcallback");
   });
 
-  it("preserves pullStartedAt, forceFull, and pending comment backfills in reconciliation cursors", () => {
+  it("preserves nextItemIndex, pullStartedAt, forceFull, and pending comment backfills in reconciliation cursors", () => {
     const serialized = JSON.stringify({
       nextPage: 4,
+      nextItemIndex: 37,
       pullStartedAt: "2026-12-01T00:00:00Z",
       forceFull: true,
       pendingCommentBackfills: [{ issueId: "iss-1", issueNumber: 42 }],
     });
     expect(parseReconciliationCursor(serialized, "2026-12-04T00:00:00Z", false)).toEqual({
       nextPage: 4,
+      nextItemIndex: 37,
       pullStartedAt: "2026-12-01T00:00:00Z",
       forceFull: true,
       pendingCommentBackfills: [{ issueId: "iss-1", issueNumber: 42 }],
@@ -73,6 +75,7 @@ describe("GitHub issue sync reliability & conflict rules", () => {
     // Legacy numeric cursor string still parses cleanly
     expect(parseReconciliationCursor("3", "2026-12-04T00:00:00Z", false)).toEqual({
       nextPage: 3,
+      nextItemIndex: 0,
       pullStartedAt: "2026-12-04T00:00:00Z",
       forceFull: false,
       pendingCommentBackfills: [],

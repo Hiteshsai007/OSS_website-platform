@@ -234,7 +234,11 @@ export function RepositoryBoardClient({
                   </header>
 
                   <div className="flex-1 space-y-2 p-2">
-                    {colIssues.map((issue) => (
+                    {colIssues.map((issue) => {
+                      const issueHref = issue.read_only_live
+                        ? `${baseHref}/issues/${issue.issue_number}?source=github`
+                        : `${baseHref}/issues/${issue.issue_number}`;
+                      return (
                       <article
                         className="space-y-2 rounded border border-border bg-background p-2.5 transition-colors hover:border-control-border"
                         draggable={canMutateIssue(issue)}
@@ -244,14 +248,14 @@ export function RepositoryBoardClient({
                         }}
                       >
                         <div className="flex items-center justify-between gap-1 font-mono text-[11px] text-muted">
-                          <Link className="hover:text-accent-fg" href={`${baseHref}/issues/${issue.issue_number}`}>
+                          <Link className="hover:text-accent-fg" href={issueHref}>
                             #{issue.issue_number}
                           </Link>
                           <IssuePriorityBadge priority={issue.priority} />
                         </div>
                         <Link
                           className="block text-xs leading-5 font-medium text-foreground hover:text-accent-fg hover:underline"
-                          href={`${baseHref}/issues/${issue.issue_number}`}
+                          href={issueHref}
                         >
                           {issue.title}
                         </Link>
@@ -284,7 +288,8 @@ export function RepositoryBoardClient({
                           </div>
                         )}
                       </article>
-                    ))}
+                      );
+                    })}
                   </div>
                 </section>
               );

@@ -162,10 +162,132 @@ describe("public GitHub issue reader & URL parser", () => {
     });
 
     const snapshot = await fetchPublicGitHubRepoSnapshot("SecretOrg/PrivateRepo", fetcher);
+    expect(snapshot.ok).toBe(false);
+    expect(snapshot.complete).toBe(false);
     expect(snapshot.repo).toBeNull();
     expect(snapshot.issues).toEqual([]);
 
     const detail = await fetchPublicGitHubIssueDetail("SecretOrg/PrivateRepo", 1, fetcher);
     expect(detail).toBeNull();
+  });
+
+  it("paginates public issues past 2 pages and reports incomplete snapshots on mid-fetch failure", async () => {
+    const makePage = (start: number, count: number) =>
+      Array.from({ length: count }, (_, idx) => ({
+        id: 2000 + start + idx,
+        number: start + idx,
+        title: `Issue #${start + idx}`,
+        body: "body",
+        html_url: `https://github.com/TestOrg/PaginatedRepo/issues/${start + idx}`,
+        state: "open",
+        comments: 0,
+        user: { login: "alice" },
+        created_at: "2026-12-01T10:00:00Z",
+        updated_at: "2026-12-02T10:00:00Z",
+      }));
+
+    const completeFetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/repos/TestOrg/PaginatedRepo")) {
+        return new Response(
+          JSON.stringify({
+            id: 90,
+            name: "PaginatedRepo",
+            full_name: "TestOrg/PaginatedRepo",
+            html_url: "https://github.com/TestOrg/PaginatedRepo",
+            private: false,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/labels") || url.includes("/milestones")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url.includes("&page=1&")) return new Response(JSON.stringify(makePage(1, 100)), { status: 200 });
+      if (url.includes("&page=2&")) return new Response(JSON.stringify(makePage(101, 100)), { status: 200 });
+      if (url.includes("&page=3&")) return new Response(JSON.stringify(makePage(201, 15)), { status: 200 });
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+
+    const fullSnapshot = await fetchPublicGitHubRepoSnapshot("TestOrg/PaginatedRepo", completeFetcher);
+    expect(fullSnapshot.ok).toBe(true);
+    expect(fullSnapshot.complete).toBe(true);
+    expect(fullSnapshot.issues).toHaveLength(215);
+
+    const failingFetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/repos/TestOrg/FailingRepo")) {
+        return new Response(
+          JSON.stringify({
+            id: 91,
+            name: "FailingRepo",
+            full_name: "TestOrg/FailingRepo",
+            html_url: "https://github.com/TestOrg/FailingRepo",
+            private: false,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/labels") || url.includes("/milestones")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url.includes("&page=1&")) return new Response(JSON.stringify(makePage(1, 100)), { status: 200 });
+      return new Response(JSON.stringify({ message: "server error" }), { status: 500 });
+    });
+
+    const failedSnapshot = await fetchPublicGitHubRepoSnapshot("TestOrg/FailingRepo", failingFetcher);
+    expect(failedSnapshot.ok).toBe(false);
+    expect(failedSnapshot.complete).toBe(false);
+  });
+
+  it("paginates public issue comments past 100 entries", async () => {
+    const makeComments = (start: number, count: number) =>
+      Array.from({ length: count }, (_, idx) => ({
+        id: 7000 + start + idx,
+        body: `Comment ${start + idx}`,
+        user: { login: "bob" },
+        created_at: "2026-12-02T12:00:00Z",
+        updated_at: "2026-12-02T12:00:00Z",
+      }));
+
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/repos/TestOrg/LongThreadRepo")) {
+        return new Response(
+          JSON.stringify({
+            id: 92,
+            name: "LongThreadRepo",
+            full_name: "TestOrg/LongThreadRepo",
+            html_url: "https://github.com/TestOrg/LongThreadRepo",
+            private: false,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/issues/5/comments?per_page=100")) {
+        return new Response(JSON.stringify(makeComments(1, 100)), { status: 200 });
+      }
+      if (url.endsWith("/issues/5/comments?per_page=100&page=2")) {
+        return new Response(JSON.stringify(makeComments(101, 25)), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          id: 555,
+          number: 5,
+          title: "Long discussion",
+          body: "Body",
+          html_url: "https://github.com/TestOrg/LongThreadRepo/issues/5",
+          state: "open",
+          comments: 125,
+          user: { login: "carol" },
+          created_at: "2026-12-01T10:00:00Z",
+          updated_at: "2026-12-02T12:00:00Z",
+        }),
+        { status: 200 },
+      );
+    });
+
+    const detail = await fetchPublicGitHubIssueDetail("TestOrg/LongThreadRepo", 5, fetcher);
+    expect(detail?.comments).toHaveLength(125);
   });
 });

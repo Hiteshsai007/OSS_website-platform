@@ -73,13 +73,21 @@ export function IssueListClient({
   const baseHref = `/projects/${workspace.project.slug}/repositories/${workspace.repository.slug}`;
 
   const [q, setQ] = useState(currentFilters.q);
-  const [status, setStatus] = useState(currentFilters.status);
-  const [issueType, setIssueType] = useState(currentFilters.issue_type);
-  const [priority, setPriority] = useState(currentFilters.priority);
-  const [labelId, setLabelId] = useState(currentFilters.label_id);
-  const [author, setAuthor] = useState(currentFilters.author);
-  const [milestoneId, setMilestoneId] = useState(currentFilters.milestone_id);
-  const [sort, setSort] = useState(currentFilters.sort);
+  const [syncedQ, setSyncedQ] = useState(currentFilters.q);
+  if (syncedQ !== currentFilters.q) {
+    setSyncedQ(currentFilters.q);
+    setQ(currentFilters.q);
+  }
+
+  // Derive dropdown/tab selections directly from URL-backed currentFilters so saved queries
+  // and browser Back/Forward navigation never drift out of sync with the rendered results.
+  const status = currentFilters.status;
+  const issueType = currentFilters.issue_type;
+  const priority = currentFilters.priority;
+  const labelId = currentFilters.label_id;
+  const author = currentFilters.author;
+  const milestoneId = currentFilters.milestone_id;
+  const sort = currentFilters.sort;
 
   const [saveOpen, setSaveOpen] = useState(false);
   const [filterName, setFilterName] = useState("");
@@ -134,13 +142,6 @@ export function IssueListClient({
 
   function clearAllFilters() {
     setQ("");
-    setStatus("open_state");
-    setIssueType("all");
-    setPriority("all");
-    setLabelId("all");
-    setAuthor("all");
-    setMilestoneId("all");
-    setSort("updated_at");
     router.push(`${baseHref}/issues`);
   }
 
@@ -166,7 +167,12 @@ export function IssueListClient({
             author,
             milestone_id: milestoneId,
           },
-          sort_spec: { field: sort === "priority" ? "priority" : "updated_at", direction: "desc" },
+          sort_spec: {
+            field: ["created_at", "updated_at", "comments", "priority"].includes(sort)
+              ? sort
+              : "updated_at",
+            direction: "desc",
+          },
         }),
       });
       const json = await response.json();
@@ -215,16 +221,12 @@ export function IssueListClient({
           onChange={(e) => {
             const val = e.target.value;
             if (val === "open") {
-              setStatus("open_state");
               navigateWithFilters({ status: "open_state" });
             } else if (val === "closed") {
-              setStatus("closed_state");
               navigateWithFilters({ status: "closed_state" });
             } else if (val === "all") {
-              setStatus("all");
               navigateWithFilters({ status: "all" });
             } else if (val === "bugs") {
-              setIssueType("bug");
               navigateWithFilters({ issue_type: "bug" });
             }
           }}
@@ -290,7 +292,27 @@ export function IssueListClient({
             <button
               className="rounded border border-border bg-surface px-2 py-0.5 text-xs text-foreground hover:border-accent-fg/60"
               key={saved.id}
-              onClick={() => navigateWithFilters(saved.filter_spec as Partial<typeof currentFilters>)}
+              onClick={() => {
+                const spec = (saved.filter_spec ?? {}) as Partial<typeof currentFilters>;
+                const sortSpec = saved.sort_spec as { field?: string } | null | undefined;
+                const nextFilters: typeof currentFilters = {
+                  q: typeof spec.q === "string" ? spec.q : "",
+                  status: typeof spec.status === "string" ? spec.status : "open_state",
+                  issue_type: typeof spec.issue_type === "string" ? spec.issue_type : "all",
+                  priority: typeof spec.priority === "string" ? spec.priority : "all",
+                  severity: typeof spec.severity === "string" ? spec.severity : "all",
+                  label_id: typeof spec.label_id === "string" ? spec.label_id : "all",
+                  author: typeof spec.author === "string" ? spec.author : "all",
+                  milestone_id: typeof spec.milestone_id === "string" ? spec.milestone_id : "all",
+                  sync_state: typeof spec.sync_state === "string" ? spec.sync_state : "all",
+                  sort:
+                    typeof sortSpec?.field === "string" && sortSpec.field
+                      ? sortSpec.field
+                      : "updated_at",
+                };
+                setQ(nextFilters.q);
+                navigateWithFilters(nextFilters);
+              }}
               type="button"
             >
               {saved.name}
@@ -363,7 +385,6 @@ export function IssueListClient({
                 isOpenTab ? "font-semibold text-foreground" : "text-muted hover:text-foreground"
               }`}
               onClick={() => {
-                setStatus("open_state");
                 navigateWithFilters({ status: "open_state" });
               }}
               type="button"
@@ -377,7 +398,6 @@ export function IssueListClient({
                 isClosedTab ? "font-semibold text-foreground" : "text-muted hover:text-foreground"
               }`}
               onClick={() => {
-                setStatus("closed_state");
                 navigateWithFilters({ status: "closed_state" });
               }}
               type="button"
@@ -392,7 +412,6 @@ export function IssueListClient({
               aria-label="Filter by Author"
               className="h-7 w-28 border-transparent bg-transparent px-1.5 text-xs text-muted hover:text-foreground"
               onChange={(e) => {
-                setAuthor(e.target.value);
                 navigateWithFilters({ author: e.target.value });
               }}
               value={author}
@@ -409,7 +428,6 @@ export function IssueListClient({
               aria-label="Filter by Label"
               className="h-7 w-28 border-transparent bg-transparent px-1.5 text-xs text-muted hover:text-foreground"
               onChange={(e) => {
-                setLabelId(e.target.value);
                 navigateWithFilters({ label_id: e.target.value });
               }}
               value={labelId}
@@ -426,7 +444,6 @@ export function IssueListClient({
               aria-label="Filter by Type"
               className="h-7 w-28 border-transparent bg-transparent px-1.5 text-xs text-muted hover:text-foreground"
               onChange={(e) => {
-                setIssueType(e.target.value);
                 navigateWithFilters({ issue_type: e.target.value });
               }}
               value={issueType}
@@ -444,7 +461,6 @@ export function IssueListClient({
                 aria-label="Filter by Priority"
                 className="h-7 w-24 border-transparent bg-transparent px-1.5 text-xs text-muted hover:text-foreground"
                 onChange={(e) => {
-                  setPriority(e.target.value);
                   navigateWithFilters({ priority: e.target.value });
                 }}
                 value={priority}
@@ -462,7 +478,6 @@ export function IssueListClient({
               aria-label="Filter by Milestone"
               className="h-7 w-28 border-transparent bg-transparent px-1.5 text-xs text-muted hover:text-foreground"
               onChange={(e) => {
-                setMilestoneId(e.target.value);
                 navigateWithFilters({ milestone_id: e.target.value });
               }}
               value={milestoneId}
@@ -479,7 +494,6 @@ export function IssueListClient({
               aria-label="Sort issues"
               className="h-7 w-36 border-transparent bg-transparent px-1.5 text-xs text-muted hover:text-foreground"
               onChange={(e) => {
-                setSort(e.target.value);
                 navigateWithFilters({ sort: e.target.value });
               }}
               value={sort}
@@ -522,6 +536,9 @@ export function IssueListClient({
                 : null;
               const commentCount = issue.comments_count ?? 0;
               const isOpen = issue.github_state === "open";
+              const issueHref = issue.read_only_live
+                ? `${baseHref}/issues/${issue.issue_number}?source=github`
+                : `${baseHref}/issues/${issue.issue_number}`;
 
               return (
                 <li
@@ -541,7 +558,7 @@ export function IssueListClient({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Link
                           className="text-sm font-semibold text-foreground hover:text-accent-fg"
-                          href={`${baseHref}/issues/${issue.issue_number}`}
+                          href={issueHref}
                         >
                           {issue.title}
                         </Link>
@@ -551,7 +568,6 @@ export function IssueListClient({
                             className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-85"
                             key={lbl.id}
                             onClick={() => {
-                              setLabelId(lbl.id);
                               navigateWithFilters({ label_id: lbl.id });
                             }}
                             style={{
@@ -609,7 +625,7 @@ export function IssueListClient({
                     <Link
                       aria-label={`${commentCount} comments on issue #${issue.issue_number}`}
                       className="inline-flex min-w-8 items-center justify-end gap-1 font-mono hover:text-foreground"
-                      href={`${baseHref}/issues/${issue.issue_number}`}
+                      href={issueHref}
                     >
                       {commentCount > 0 && (
                         <>

@@ -99,6 +99,19 @@ export async function POST(
   const actor = await requireVerifiedIssueActor();
   if (!actor.ok) return actor.response;
 
+  // Verify current visibility via caller's RLS client before allowing uploads so removed
+  // project members cannot attach files to private-project issues.
+  const { data: visibleIssue } = await actor.supabase
+    .from("issues")
+    .select("id")
+    .eq("id", issueId)
+    .eq("is_archived", false)
+    .maybeSingle();
+
+  if (!visibleIssue) {
+    return apiError("ISSUE_NOT_FOUND", "Issue not found.", 404);
+  }
+
   const { data: issue } = await actor.secretSupabase
     .from("issues")
     .select("id, project_id, repository_id, reporter_user_id, assignee_user_id")

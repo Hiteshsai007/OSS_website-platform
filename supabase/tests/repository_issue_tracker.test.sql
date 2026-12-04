@@ -1,6 +1,6 @@
 begin;
 
-select plan(22);
+select plan(25);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -344,6 +344,43 @@ select throws_ok(
   '42501',
   'GitHub repository privacy and sync metadata are server-managed',
   'maintainer cannot mutate is_private directly via Supabase update'
+);
+
+select throws_ok(
+  $$insert into public.project_repositories (project_id, owner_login, name, full_name, slug)
+    values ('91000000-0000-0000-0000-000000000001', 'other', 'private-repo', 'other/private-repo', 'private-repo')$$,
+  '42501',
+  'Linking project repositories requires server-side GitHub verification',
+  'maintainer cannot insert project_repositories directly bypassing server verification'
+);
+
+-- Authenticated clients cannot forge attachment rows directly
+select throws_ok(
+  $$insert into public.issue_attachments (issue_id, uploader_user_id, file_name, mime_type, byte_size, checksum_sha256, storage_path, scan_status)
+    values ('93000000-0000-0000-0000-000000000002', '90000000-0000-0000-0000-000000000001', 'fake.txt', 'text/plain', 10, repeat('a', 64), 'issues/fake.txt', 'clean')$$,
+  '42501',
+  null,
+  'authenticated clients cannot directly insert issue_attachments rows'
+);
+
+-- Reporter cannot directly attach labels via issue_label_links
+reset role;
+insert into public.issue_labels (id, repository_id, name, color)
+values ('95000000-0000-0000-0000-000000000001', '92000000-0000-0000-0000-000000000001', 'triage', '#2563eb');
+
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"90000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
+  true
+);
+
+select throws_ok(
+  $$insert into public.issue_label_links (issue_id, label_id)
+    values ('93000000-0000-0000-0000-000000000001', '95000000-0000-0000-0000-000000000001')$$,
+  '42501',
+  null,
+  'non-maintainer reporter cannot directly insert issue_label_links'
 );
 
 reset role;

@@ -112,17 +112,23 @@ export function NewIssueForm({
             reproduction_steps: issueType === "bug" && reproductionSteps.trim() ? reproductionSteps.trim() : null,
             expected_behavior: issueType === "bug" && expectedBehavior.trim() ? expectedBehavior.trim() : null,
             actual_behavior: issueType === "bug" && actualBehavior.trim() ? actualBehavior.trim() : null,
-            component_id: componentId || null,
-            affected_version_id: affectedVersionId || null,
-            target_version_id: targetVersionId || null,
-            milestone_id: milestoneId || null,
-            epic_issue_id: epicIssueId || null,
-            assignee_user_id: assigneeUserId || null,
-            story_points: storyPoints ? Number(storyPoints) : null,
-            due_date: dueDate || null,
-            label_ids: selectedLabelIds,
-            is_confidential: isConfidential,
-            sync_to_github: isConfidential ? false : syncToGitHub,
+            ...(workspace.viewer.isMaintainer
+              ? {
+                  component_id: componentId || null,
+                  affected_version_id: affectedVersionId || null,
+                  target_version_id: targetVersionId || null,
+                  milestone_id: milestoneId || null,
+                  epic_issue_id: epicIssueId || null,
+                  assignee_user_id: assigneeUserId || null,
+                  story_points: storyPoints ? Number(storyPoints) : null,
+                  due_date: dueDate || null,
+                  label_ids: selectedLabelIds,
+                  is_confidential: isConfidential,
+                }
+              : {
+                  is_confidential: false,
+                }),
+            sync_to_github: workspace.viewer.isMaintainer && isConfidential ? false : syncToGitHub,
             custom_fields: normalizedCustomFields,
           }),
         },
@@ -348,72 +354,68 @@ export function NewIssueForm({
 
       {/* Django-style Triage & GitHub Sync Sidebar */}
       <aside className="space-y-4">
-        <div className="space-y-4 rounded-md border border-border bg-surface p-4">
-          <h2 className="border-b border-border pb-2 font-mono text-xs font-semibold uppercase tracking-wider text-muted">
-            Triage & Classification
-          </h2>
+        {workspace.viewer.isMaintainer && (
+          <div className="space-y-4 rounded-md border border-border bg-surface p-4">
+            <h2 className="border-b border-border pb-2 font-mono text-xs font-semibold uppercase tracking-wider text-muted">
+              Triage & Classification
+            </h2>
 
-          {workspace.viewer.isMaintainer && (
-            <>
-              <Field htmlFor="issue-assignee" label="Assignee">
-                <Select
-                  id="issue-assignee"
-                  onChange={(e) => setAssigneeUserId(e.target.value)}
-                  value={assigneeUserId}
-                >
-                  <option value="">Unassigned</option>
-                  {workspace.members.map((member) => (
-                    <option key={member.user_id} value={member.user_id}>
-                      {member.display_name} ({member.role})
-                    </option>
-                  ))}
-                </Select>
-              </Field>
+            <Field htmlFor="issue-assignee" label="Assignee">
+              <Select
+                id="issue-assignee"
+                onChange={(e) => setAssigneeUserId(e.target.value)}
+                value={assigneeUserId}
+              >
+                <option value="">Unassigned</option>
+                {workspace.members.map((member) => (
+                  <option key={member.user_id} value={member.user_id}>
+                    {member.display_name} ({member.role})
+                  </option>
+                ))}
+              </Select>
+            </Field>
 
-              <Field htmlFor="issue-milestone" label="Milestone">
-                <Select
-                  id="issue-milestone"
-                  onChange={(e) => setMilestoneId(e.target.value)}
-                  value={milestoneId}
-                >
-                  <option value="">No milestone</option>
-                  {workspace.milestones.map((ms) => (
-                    <option key={ms.id} value={ms.id}>
-                      {ms.title} ({ms.state})
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            </>
-          )}
+            <Field htmlFor="issue-milestone" label="Milestone">
+              <Select
+                id="issue-milestone"
+                onChange={(e) => setMilestoneId(e.target.value)}
+                value={milestoneId}
+              >
+                <option value="">No milestone</option>
+                {workspace.milestones.map((ms) => (
+                  <option key={ms.id} value={ms.id}>
+                    {ms.title} ({ms.state})
+                  </option>
+                ))}
+              </Select>
+            </Field>
 
-          <Field htmlFor="issue-component" label="Component / Subsystem">
-            <Select id="issue-component" onChange={(e) => setComponentId(e.target.value)} value={componentId}>
-              <option value="">None</option>
-              {workspace.components.map((comp) => (
-                <option key={comp.id} value={comp.id}>
-                  {comp.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
+            <Field htmlFor="issue-component" label="Component / Subsystem">
+              <Select id="issue-component" onChange={(e) => setComponentId(e.target.value)} value={componentId}>
+                <option value="">None</option>
+                {workspace.components.map((comp) => (
+                  <option key={comp.id} value={comp.id}>
+                    {comp.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
 
-          <Field htmlFor="issue-affected-version" label="Affected Version">
-            <Select
-              id="issue-affected-version"
-              onChange={(e) => setAffectedVersionId(e.target.value)}
-              value={affectedVersionId}
-            >
-              <option value="">Unspecified</option>
-              {workspace.versions.map((ver) => (
-                <option key={ver.id} value={ver.id}>
-                  {ver.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
+            <Field htmlFor="issue-affected-version" label="Affected Version">
+              <Select
+                id="issue-affected-version"
+                onChange={(e) => setAffectedVersionId(e.target.value)}
+                value={affectedVersionId}
+              >
+                <option value="">Unspecified</option>
+                {workspace.versions.map((ver) => (
+                  <option key={ver.id} value={ver.id}>
+                    {ver.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
 
-          {workspace.viewer.isMaintainer && (
             <Field htmlFor="issue-target-version" label="Target Version">
               <Select
                 id="issue-target-version"
@@ -428,22 +430,20 @@ export function NewIssueForm({
                 ))}
               </Select>
             </Field>
-          )}
 
-          {existingEpics.length > 0 && (
-            <Field htmlFor="issue-epic" label="Parent Epic">
-              <Select id="issue-epic" onChange={(e) => setEpicIssueId(e.target.value)} value={epicIssueId}>
-                <option value="">No parent epic</option>
-                {existingEpics.map((ep) => (
-                  <option key={ep.id} value={ep.id}>
-                    #{ep.issue_number} {ep.title}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          )}
+            {existingEpics.length > 0 && (
+              <Field htmlFor="issue-epic" label="Parent Epic">
+                <Select id="issue-epic" onChange={(e) => setEpicIssueId(e.target.value)} value={epicIssueId}>
+                  <option value="">No parent epic</option>
+                  {existingEpics.map((ep) => (
+                    <option key={ep.id} value={ep.id}>
+                      #{ep.issue_number} {ep.title}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            )}
 
-          {workspace.viewer.isMaintainer && (
             <div className="grid grid-cols-2 gap-3">
               <Field htmlFor="issue-points" label="Points">
                 <Input
@@ -460,33 +460,33 @@ export function NewIssueForm({
                 <Input id="issue-due" onChange={(e) => setDueDate(e.target.value)} type="date" value={dueDate} />
               </Field>
             </div>
-          )}
 
-          {workspace.labels.length > 0 && (
-            <div>
-              <p className="mb-2 text-xs font-medium text-foreground">Labels</p>
-              <div className="flex flex-wrap gap-1.5">
-                {workspace.labels.map((lbl) => {
-                  const selected = selectedLabelIds.includes(lbl.id);
-                  return (
-                    <button
-                      className={`rounded border px-2 py-0.5 font-mono text-[11px] transition-colors ${
-                        selected
-                          ? "border-accent-fg bg-accent/15 text-foreground"
-                          : "border-border bg-background text-muted hover:text-foreground"
-                      }`}
-                      key={lbl.id}
-                      onClick={() => toggleLabel(lbl.id)}
-                      type="button"
-                    >
-                      {lbl.name}
-                    </button>
-                  );
-                })}
+            {workspace.labels.length > 0 && (
+              <div>
+                <p className="mb-2 text-xs font-medium text-foreground">Labels</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {workspace.labels.map((lbl) => {
+                    const selected = selectedLabelIds.includes(lbl.id);
+                    return (
+                      <button
+                        className={`rounded border px-2 py-0.5 font-mono text-[11px] transition-colors ${
+                          selected
+                            ? "border-accent-fg bg-accent/15 text-foreground"
+                            : "border-border bg-background text-muted hover:text-foreground"
+                        }`}
+                        key={lbl.id}
+                        onClick={() => toggleLabel(lbl.id)}
+                        type="button"
+                      >
+                        {lbl.name}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
 
         <div className="space-y-3 rounded-md border border-border bg-surface p-4">
           <h2 className="border-b border-border pb-2 font-mono text-xs font-semibold uppercase tracking-wider text-muted">

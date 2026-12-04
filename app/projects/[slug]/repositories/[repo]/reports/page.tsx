@@ -26,7 +26,11 @@ export default async function RepositoryReportsPage({
     : await getRepositoryReportData(supabase, workspace.repository.id);
 
   let report = dbData?.report;
-  if (!report || (dbData && dbData.issues.length === 0 && !workspace.repository.is_private)) {
+  const needsLiveMerge =
+    !workspace.repository.is_private &&
+    (!workspace.repository.github_last_synced_at || (dbData && dbData.issues.length === 0));
+
+  if (!report || needsLiveMerge) {
     const liveList = await listAllRepositoryIssuesWithCounts(supabase, workspace, {
       status: "all",
     });

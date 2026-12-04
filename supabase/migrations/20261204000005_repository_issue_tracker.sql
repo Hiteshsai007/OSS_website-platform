@@ -1029,20 +1029,15 @@ begin
   end if;
 
   if tg_op = 'INSERT' then
-    if new.is_private = false
-       or new.github_repository_id is not null
-       or new.installation_id is not null
-       or new.github_last_synced_at is not null
-       or new.github_last_webhook_at is not null
-       or new.github_sync_cursor is not null
-       or new.last_sync_status is distinct from 'pending' then
-      raise exception 'GitHub repository privacy and sync metadata are server-managed'
-        using errcode = '42501';
-    end if;
-    return new;
+    raise exception 'Linking project repositories requires server-side GitHub verification'
+      using errcode = '42501';
   end if;
 
   if new.is_private is distinct from old.is_private
+     or new.full_name is distinct from old.full_name
+     or new.owner_login is distinct from old.owner_login
+     or new.name is distinct from old.name
+     or new.html_url is distinct from old.html_url
      or new.github_repository_id is distinct from old.github_repository_id
      or new.installation_id is distinct from old.installation_id
      or new.github_last_synced_at is distinct from old.github_last_synced_at
@@ -1358,12 +1353,15 @@ create policy issue_label_links_write on public.issue_label_links for all to aut
 using (exists (
   select 1 from public.issues i
   where i.id = issue_label_links.issue_id
-    and (public.is_project_maintainer(i.project_id) or i.reporter_user_id = (select auth.uid()))
+    and public.is_project_maintainer(i.project_id)
 ))
 with check (exists (
-  select 1 from public.issues i
+  select 1
+  from public.issues i
+  join public.issue_labels l on l.id = issue_label_links.label_id
   where i.id = issue_label_links.issue_id
-    and (public.is_project_maintainer(i.project_id) or i.reporter_user_id = (select auth.uid()))
+    and l.repository_id = i.repository_id
+    and public.is_project_maintainer(i.project_id)
 ));
 
 -- Comments (internal notes isolated from public & non-maintainers)
@@ -1633,7 +1631,7 @@ with check (
   )
 );
 
--- Attachments (access checked via signed URL API + maintainer/view permissions)
+-- Attachments (access checked via signed URL API + maintainer/view permissions; writes are server-only)
 create policy issue_attachments_read on public.issue_attachments for select to anon, authenticated
 using (
   scan_status = 'clean'
@@ -1644,12 +1642,6 @@ using (
       and public.can_view_project_repository(i.repository_id)
       and (not i.is_confidential or public.is_project_maintainer(i.project_id) or (select auth.uid()) = i.reporter_user_id)
   )
-);
-
-create policy issue_attachments_insert on public.issue_attachments for insert to authenticated
-with check (
-  public.is_verified_active_user()
-  and uploader_user_id = (select auth.uid())
 );
 
 -- Saved Filters, Custom Fields, Boards, Automations
@@ -1832,7 +1824,6 @@ grant insert, update, delete on
   public.issue_relationships,
   public.issue_watchers,
   public.issue_reactions,
-  public.issue_attachments,
   public.issue_saved_filters,
   public.issue_custom_field_definitions,
   public.issue_custom_field_values,

@@ -12,10 +12,13 @@ export const instant = false;
 
 export default async function RepositoryIssueDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string; repo: string; number: string }>;
+  searchParams: Promise<{ source?: string }>;
 }) {
   const { slug, repo, number } = await params;
+  const sp = await searchParams;
   const issueNumber = Number(number);
   if (!Number.isInteger(issueNumber) || issueNumber <= 0) {
     notFound();
@@ -26,7 +29,9 @@ export default async function RepositoryIssueDetailPage({
   if (!workspace) notFound();
 
   const [detail, issuesResult] = await Promise.all([
-    getIssueDetailWithFallback(supabase, workspace, issueNumber, workspace.viewer.userId),
+    getIssueDetailWithFallback(supabase, workspace, issueNumber, workspace.viewer.userId, {
+      preferGitHub: sp.source === "github",
+    }),
     searchRepositoryIssuesWithCounts(supabase, workspace, { status: "all", pageSize: 100 }),
   ]);
 

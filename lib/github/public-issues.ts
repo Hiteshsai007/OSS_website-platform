@@ -38,6 +38,8 @@ export type PublicGitHubMilestone = z.infer<typeof githubMilestoneResponseSchema
 export type PublicGitHubComment = z.infer<typeof githubCommentResponseSchema>;
 
 export type PublicGitHubRepoSnapshot = {
+  ok: boolean;
+  complete: boolean;
   repo: z.infer<typeof publicRepoSchema> | null;
   issues: PublicGitHubIssueItem[];
   labels: PublicGitHubLabel[];
@@ -130,6 +132,8 @@ export async function fetchPublicGitHubRepoSnapshot(
   // Fail closed: never expose issue/label/milestone data unless GitHub explicitly confirms private === false.
   if (!repoParsed?.success || repoParsed.data.private !== false) {
     return {
+      ok: false,
+      complete: false,
       repo: null,
       issues: [],
       labels: [],
@@ -139,22 +143,40 @@ export async function fetchPublicGitHubRepoSnapshot(
     };
   }
 
-  const [labelsRes, milestonesRes, page1Res, page2Res] = await Promise.all([
+  const [labelsRes, milestonesRes] = await Promise.all([
     fetchPublicJson(`/repos/${fullName}/labels?per_page=100`, fetcher),
     fetchPublicJson(`/repos/${fullName}/milestones?state=all&per_page=50`, fetcher),
-    fetchPublicJson(`/repos/${fullName}/issues?state=all&per_page=100&page=1&sort=updated&direction=desc`, fetcher),
-    fetchPublicJson(`/repos/${fullName}/issues?state=all&per_page=100&page=2&sort=updated&direction=desc`, fetcher),
   ]);
 
-  const rateLimited =
-    repoRateLimited ||
-    page1Res.status === 403 ||
-    page1Res.status === 429;
+  // Follow GitHub issue pagination so older open work is not omitted by a fixed 2-page cap.
+  const maxIssuePages = 20;
+  const rawIssues: unknown[] = [];
+  let rateLimited = repoRateLimited;
+  let issuesFetchOk = true;
+  let issuesComplete = false;
 
-  const rawIssues = [
-    ...(Array.isArray(page1Res.data) ? page1Res.data : []),
-    ...(Array.isArray(page2Res.data) ? page2Res.data : []),
-  ];
+  for (let page = 1; page <= maxIssuePages; page += 1) {
+    const pageRes = await fetchPublicJson(
+      `/repos/${fullName}/issues?state=all&per_page=100&page=${page}&sort=updated&direction=desc`,
+      fetcher,
+    );
+    if (pageRes.status === 403 || pageRes.status === 429) {
+      rateLimited = true;
+      issuesFetchOk = false;
+      issuesComplete = false;
+      break;
+    }
+    if (!pageRes.ok || !Array.isArray(pageRes.data)) {
+      issuesFetchOk = false;
+      issuesComplete = false;
+      break;
+    }
+    rawIssues.push(...pageRes.data);
+    if (pageRes.data.length < 100) {
+      issuesComplete = true;
+      break;
+    }
+  }
 
   const seenNumbers = new Set<number>();
   const issues: PublicGitHubIssueItem[] = [];
@@ -184,6 +206,8 @@ export async function fetchPublicGitHubRepoSnapshot(
     .map((r) => r.data);
 
   const snapshot: PublicGitHubRepoSnapshot = {
+    ok: issuesFetchOk,
+    complete: issuesFetchOk && issuesComplete,
     repo: repoParsed.data,
     issues,
     labels,
@@ -192,7 +216,7 @@ export async function fetchPublicGitHubRepoSnapshot(
     rateLimited,
   };
 
-  if (!rateLimited && page1Res.ok) {
+  if (!rateLimited && issuesFetchOk) {
     listCache.set(cacheKey, {
       value: snapshot,
       expiresAt: Date.now() + cacheTtlMs,
@@ -220,11 +244,7 @@ export async function fetchPublicGitHubIssueDetail(
     return null;
   }
 
-  const [issueRes, commentsRes] = await Promise.all([
-    fetchPublicJson(`/repos/${fullName}/issues/${issueNumber}`, fetcher),
-    fetchPublicJson(`/repos/${fullName}/issues/${issueNumber}/comments?per_page=100`, fetcher),
-  ]);
-
+  const issueRes = await fetchPublicJson(`/repos/${fullName}/issues/${issueNumber}`, fetcher);
   if (!issueRes.ok || !issueRes.data) return null;
   if (typeof issueRes.data === "object" && "pull_request" in issueRes.data) return null;
 
@@ -238,10 +258,26 @@ export async function fetchPublicGitHubIssueDetail(
       ? ((issueRes.data as { comments: number }).comments)
       : 0;
 
-  const comments = (Array.isArray(commentsRes.data) ? commentsRes.data : [])
-    .map((c) => githubCommentResponseSchema.safeParse(c))
-    .filter((r) => r.success)
-    .map((r) => r.data);
+  // Follow GitHub comment pagination so threads with >100 comments are not truncated.
+  const comments: PublicGitHubComment[] = [];
+  const maxCommentPages = 20;
+  for (let page = 1; page <= maxCommentPages; page += 1) {
+    const pagePath =
+      page === 1
+        ? `/repos/${fullName}/issues/${issueNumber}/comments?per_page=100`
+        : `/repos/${fullName}/issues/${issueNumber}/comments?per_page=100&page=${page}`;
+    const commentsRes = await fetchPublicJson(pagePath, fetcher);
+    if (!commentsRes.ok || !Array.isArray(commentsRes.data) || commentsRes.data.length === 0) {
+      break;
+    }
+    for (const rawComment of commentsRes.data) {
+      const parsed = githubCommentResponseSchema.safeParse(rawComment);
+      if (parsed.success) comments.push(parsed.data);
+    }
+    if (commentsRes.data.length < 100) {
+      break;
+    }
+  }
 
   const result: PublicGitHubIssueWithComments = {
     issue: { ...parsedIssue.data, comments: commentCount },

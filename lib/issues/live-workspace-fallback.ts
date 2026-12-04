@@ -263,23 +263,26 @@ export async function searchRepositoryIssuesWithCounts(
   // local-only report in an unsynced public workspace never hides the GitHub backlog.
   const savedIssues: IssueSummaryRow[] = [];
   const hiddenGitHubIds = new Set<number>();
-  const hiddenIssueNumbers = new Set<number>();
+  const hiddenSyncedNumbers = new Set<number>();
 
   if (supabase && !isVirtual) {
     const dbAll = await listAllRepositoryIssues(supabase, workspace.repository.id);
     savedIssues.push(...dbAll);
 
-    // Exclude archived or confidential DB issues from being re-exposed via public GitHub fallback.
+    // Exclude archived or confidential GitHub-backed DB issues from being re-exposed via public GitHub fallback.
+    // Only filter by issue_number when the hidden DB row is actually GitHub-backed (github_issue_id IS NOT NULL)
+    // so local-only sequential numbers (#1, #2, ...) never suppress unrelated live GitHub issues.
     const secretSupabase = createSupabaseSecretClient();
     if (secretSupabase) {
       const { data: hiddenRows } = await secretSupabase
         .from("issues")
         .select("github_issue_id, issue_number")
         .eq("repository_id", workspace.repository.id)
+        .not("github_issue_id", "is", null)
         .or("is_archived.eq.true,is_confidential.eq.true");
       for (const row of hiddenRows ?? []) {
         if (typeof row.github_issue_id === "number") hiddenGitHubIds.add(row.github_issue_id);
-        if (typeof row.issue_number === "number") hiddenIssueNumbers.add(row.issue_number);
+        if (typeof row.issue_number === "number") hiddenSyncedNumbers.add(row.issue_number);
       }
     }
   }
@@ -289,7 +292,13 @@ export async function searchRepositoryIssuesWithCounts(
       .map((i) => i.github_issue_id)
       .filter((id): id is number => typeof id === "number"),
   );
-  const savedIssueNumbers = new Set(savedIssues.map((i) => i.issue_number));
+  // Only match issue_number against DB rows that are already linked to GitHub (github_issue_id !== null)
+  // so local-only issues sharing sequential #1/#2 never drop live GitHub issues.
+  const savedSyncedNumbers = new Set(
+    savedIssues
+      .filter((i) => typeof i.github_issue_id === "number")
+      .map((i) => i.issue_number),
+  );
 
   const snapshot = workspace.repository.is_private
     ? { issues: [], rateLimited: false }
@@ -299,9 +308,9 @@ export async function searchRepositoryIssuesWithCounts(
     .filter(
       (gh) =>
         !savedGitHubIds.has(gh.id) &&
-        !savedIssueNumbers.has(gh.number) &&
+        !savedSyncedNumbers.has(gh.number) &&
         !hiddenGitHubIds.has(gh.id) &&
-        !hiddenIssueNumbers.has(gh.number),
+        !hiddenSyncedNumbers.has(gh.number),
     )
     .map((gh) => {
       const labelNames = (gh.labels ?? []).map((l) => l.name.toLowerCase());
@@ -480,23 +489,35 @@ export async function getIssueDetailWithFallback(
   workspace: RepositoryWorkspaceContext,
   issueNumber: number,
   viewerUserId: string | null,
+  options?: { preferGitHub?: boolean },
 ): Promise<(IssueDetailPayload & { readOnlyLive?: boolean }) | null> {
+  const preferGitHub = Boolean(options?.preferGitHub);
+
   if (supabase && !workspace.repository.id.startsWith("live:")) {
     const dbDetail = await getIssueDetailByNumber(supabase, workspace.repository.id, issueNumber, viewerUserId);
     if (dbDetail) {
-      return dbDetail;
+      // When the user explicitly opened a live GitHub issue that collides in number with a
+      // local-only DB issue (github_issue_id === null), fall through to GitHub instead of
+      // returning the unrelated local-only issue.
+      if (!preferGitHub || dbDetail.issue.github_issue_id !== null) {
+        return dbDetail;
+      }
     }
 
     // Do not leak archived or confidential DB issues via public GitHub fallback.
+    // When preferGitHub is set, only suppress if the hidden row is actually GitHub-backed.
     const secretSupabase = createSupabaseSecretClient();
     if (secretSupabase) {
-      const { data: hiddenRow } = await secretSupabase
+      let hiddenQuery = secretSupabase
         .from("issues")
         .select("id")
         .eq("repository_id", workspace.repository.id)
         .eq("issue_number", issueNumber)
-        .or("is_archived.eq.true,is_confidential.eq.true")
-        .maybeSingle();
+        .or("is_archived.eq.true,is_confidential.eq.true");
+      if (preferGitHub) {
+        hiddenQuery = hiddenQuery.not("github_issue_id", "is", null);
+      }
+      const { data: hiddenRow } = await hiddenQuery.maybeSingle();
       if (hiddenRow) {
         return null;
       }

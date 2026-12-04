@@ -43,6 +43,19 @@ export async function PATCH(
   const actor = await requireVerifiedIssueActor();
   if (!actor.ok) return actor.response;
 
+  // Check current visibility through the caller's RLS-enforced client first so removed
+  // members of private projects cannot access or edit issues where they remain reporter/assignee.
+  const { data: visibleIssue } = await actor.supabase
+    .from("issues")
+    .select("id")
+    .eq("id", issueId)
+    .eq("is_archived", false)
+    .maybeSingle();
+
+  if (!visibleIssue) {
+    return apiError("ISSUE_NOT_FOUND", "Issue not found.", 404);
+  }
+
   const { data: issue } = await actor.secretSupabase
     .from("issues")
     .select("*")
@@ -263,6 +276,9 @@ export async function PATCH(
   updates.sync_error = syncRes.syncError;
   if (syncRes.synced) {
     updates.last_synced_at = new Date().toISOString();
+    if (syncRes.githubUpdatedAt) {
+      updates.github_updated_at = syncRes.githubUpdatedAt;
+    }
   }
 
   const { data: updated, error: updateError } = await actor.secretSupabase
