@@ -114,11 +114,13 @@ async function githubUserRequest<T>(
   body?: Record<string, unknown>,
   schema?: z.ZodType<T>,
   fetcher: typeof fetch = fetch,
+  timeoutMs = 20_000,
 ): Promise<{ data: T | null; status: number }> {
   if (!path.startsWith("/") || path.startsWith("//")) {
     throw new GitHubSyncWriteError("Invalid GitHub API path.", "invalid_path");
   }
 
+  const effectiveTimeoutMs = Math.max(1_000, Math.min(20_000, Math.floor(timeoutMs)));
   let response: Response;
   try {
     response = await fetcher(`${apiBaseUrl}${path}`, {
@@ -130,7 +132,7 @@ async function githubUserRequest<T>(
         ...(body ? { "Content-Type": "application/json" } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(effectiveTimeoutMs),
     });
   } catch {
     throw new GitHubSyncWriteError("GitHub network request timed out or failed.", "network_error", null, true, 15);
@@ -171,7 +173,11 @@ async function githubUserRequest<T>(
   return { data: validated.data, status: response.status };
 }
 
-export function createUserGitHubWriter(accessToken: string, fetcher: typeof fetch = fetch) {
+export function createUserGitHubWriter(
+  accessToken: string,
+  fetcher: typeof fetch = fetch,
+  requestTimeoutMs = 20_000,
+) {
   return {
     async createIssue(
       repoFullName: string,
@@ -198,6 +204,7 @@ export function createUserGitHubWriter(accessToken: string, fetcher: typeof fetc
         payload,
         githubIssueResponseSchema,
         fetcher,
+        requestTimeoutMs,
       );
     },
 
@@ -230,6 +237,7 @@ export function createUserGitHubWriter(accessToken: string, fetcher: typeof fetc
         payload,
         githubIssueResponseSchema,
         fetcher,
+        requestTimeoutMs,
       );
     },
 
@@ -241,6 +249,7 @@ export function createUserGitHubWriter(accessToken: string, fetcher: typeof fetc
         { body },
         githubCommentResponseSchema,
         fetcher,
+        requestTimeoutMs,
       );
     },
 
@@ -252,6 +261,7 @@ export function createUserGitHubWriter(accessToken: string, fetcher: typeof fetc
         { body },
         githubCommentResponseSchema,
         fetcher,
+        requestTimeoutMs,
       );
     },
 
@@ -263,6 +273,7 @@ export function createUserGitHubWriter(accessToken: string, fetcher: typeof fetc
         undefined,
         undefined,
         fetcher,
+        requestTimeoutMs,
       );
     },
 
@@ -278,6 +289,7 @@ export function createUserGitHubWriter(accessToken: string, fetcher: typeof fetc
         },
         githubLabelResponseSchema,
         fetcher,
+        requestTimeoutMs,
       );
     },
 
@@ -297,6 +309,7 @@ export function createUserGitHubWriter(accessToken: string, fetcher: typeof fetc
         },
         githubMilestoneResponseSchema,
         fetcher,
+        requestTimeoutMs,
       );
     },
 
@@ -312,6 +325,7 @@ export function createUserGitHubWriter(accessToken: string, fetcher: typeof fetc
         input,
         githubMilestoneResponseSchema,
         fetcher,
+        requestTimeoutMs,
       );
     },
   };

@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { describe, expect, it, vi } from "vitest";
+import { runRepositoryAutomations } from "@/lib/issues/automation-engine";
 import { classifyGitHubHttpFailure, computeExponentialBackoffSeconds } from "./issue-sync-client";
 import {
+  confirmGitHubRepositoryCurrentlyPublic,
+  ingestRepositoryIssueWebhook,
   parseReconciliationCursor,
   resolveInboundConflict,
   resolveWorkflowStatusForGitHubState,
@@ -125,5 +129,268 @@ describe("GitHub issue sync reliability & conflict rules", () => {
         workflowStatuses: customWorkflow,
       }),
     ).toEqual({ statusId: "st-backlog", statusKey: "backlog" });
+  });
+
+  it("confirms repository public visibility only when GitHub returns matching numeric id and private=false", async () => {
+    const okPublicFetch = vi.fn(async () =>
+      new Response(JSON.stringify({ id: 12345, private: false }), { status: 200 }),
+    );
+    expect(await confirmGitHubRepositoryCurrentlyPublic("org/repo", 12345, okPublicFetch)).toBe(true);
+
+    // Mismatched repository ID (renamed/recreated repo squatting the same full_name) must fail closed
+    const mismatchedIdFetch = vi.fn(async () =>
+      new Response(JSON.stringify({ id: 99999, private: false }), { status: 200 }),
+    );
+    expect(await confirmGitHubRepositoryCurrentlyPublic("org/repo", 12345, mismatchedIdFetch)).toBe(false);
+
+    // Private repo returns 404 to unauthenticated public check
+    const private404Fetch = vi.fn(async () => new Response("Not Found", { status: 404 }));
+    expect(await confirmGitHubRepositoryCurrentlyPublic("org/repo", 12345, private404Fetch)).toBe(false);
+
+    // Explicit private=true fails closed
+    const explicitPrivateFetch = vi.fn(async () =>
+      new Response(JSON.stringify({ id: 12345, private: true }), { status: 200 }),
+    );
+    expect(await confirmGitHubRepositoryCurrentlyPublic("org/repo", 12345, explicitPrivateFetch)).toBe(false);
+  });
+
+  it("refuses to downgrade is_private from true to false on a replayed webhook unless GitHub confirms public", async () => {
+    const updatedRepoPayloads: Array<Record<string, unknown>> = [];
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response("Not Found", { status: 404 }));
+
+    try {
+      const mockSupabase = {
+        from(table: string) {
+          if (table === "project_repositories") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  eq: () => ({
+                    maybeSingle: async () => ({
+                      data: {
+                        id: "repo-1",
+                        project_id: "proj-1",
+                        full_name: "org/secret-repo",
+                        sync_enabled: true,
+                        is_private: true,
+                        is_archived: false,
+                      },
+                      error: null,
+                    }),
+                  }),
+                }),
+              }),
+              update: (payload: Record<string, unknown>) => {
+                updatedRepoPayloads.push(payload);
+                return {
+                  eq: async () => ({ error: null }),
+                };
+              },
+            };
+          }
+          return {
+            update: () => ({
+              eq: async () => ({ error: null }),
+            }),
+          };
+        },
+      } as unknown as SupabaseClient;
+
+      await ingestRepositoryIssueWebhook(mockSupabase, {
+        deliveryId: "deliv-replay-1",
+        eventName: "repository",
+        isReplay: true,
+        payload: {
+          action: "edited",
+          repository: {
+            id: 777,
+            full_name: "org/secret-repo",
+            private: false,
+            archived: false,
+          },
+        },
+      });
+
+      expect(updatedRepoPayloads.length).toBeGreaterThan(0);
+      for (const payload of updatedRepoPayloads) {
+        expect(payload.is_private).not.toBe(false);
+      }
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("resolves automation sync actor via github_user_authorizations and skips cross-repo labels", async () => {
+    const queriedTables: string[] = [];
+    const insertedSyncJobs: Array<Record<string, unknown>> = [];
+    const upsertedLabelLinks: Array<Record<string, unknown>> = [];
+
+    const mockSupabase = {
+      from(table: string) {
+        queriedTables.push(table);
+        if (table === "issue_automation_rules") {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  eq: () => ({
+                    order: async () => ({
+                      data: [
+                        {
+                          id: "rule-1",
+                          name: "Auto triage",
+                          conditions: { issue_type: "bug" },
+                          actions: [
+                            { type: "add_label", label_id: "foreign-label-id" },
+                            { type: "assign_user", user_id: "unauth-assignee" },
+                          ],
+                          stop_processing: false,
+                        },
+                      ],
+                      error: null,
+                    }),
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "project_repositories") {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: { sync_enabled: true },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "issue_labels") {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({ data: null, error: null }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "issue_label_links") {
+          return {
+            upsert: async (row: Record<string, unknown>) => {
+              upsertedLabelLinks.push(row);
+              return { error: null };
+            },
+          };
+        }
+        if (table === "issues") {
+          return {
+            update: () => ({
+              eq: async () => ({ error: null }),
+            }),
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: {
+                    project_id: "proj-1",
+                    github_issue_id: 5001,
+                    is_confidential: false,
+                    sync_state: "synced",
+                    reporter_user_id: "reporter-1",
+                    assignee_user_id: "unauth-assignee",
+                  },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "github_accounts") {
+          return {
+            select: () => ({
+              eq: () => ({
+                is: () => ({
+                  maybeSingle: async () => ({ data: { username: "dev-assignee" }, error: null }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "profiles") {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({ data: { github_handle: "dev-assignee" }, error: null }),
+              }),
+            }),
+          };
+        }
+        if (table === "project_members") {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  in: async () => ({
+                    data: [{ user_id: "maintainer-authorized" }],
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "github_user_authorizations") {
+          return {
+            select: () => ({
+              in: () => ({
+                eq: () => ({
+                  is: async () => ({
+                    data: [{ user_id: "maintainer-authorized" }],
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "github_sync_jobs") {
+          return {
+            insert: async (row: Record<string, unknown>) => {
+              insertedSyncJobs.push(row);
+              return { error: null };
+            },
+          };
+        }
+        return {
+          insert: async () => ({ error: null }),
+        };
+      },
+    } as unknown as SupabaseClient;
+
+    await runRepositoryAutomations(mockSupabase, {
+      repositoryId: "repo-1",
+      issueId: "issue-1",
+      triggerEvent: "issue_created",
+      correlationId: "corr-test-1",
+      issueSnapshot: {
+        issue_type: "bug",
+        priority: "high",
+        severity: "major",
+        status_key: "triage",
+      },
+    });
+
+    expect(queriedTables).toContain("github_user_authorizations");
+    expect(queriedTables).not.toContain("github_app_user_tokens");
+    // Foreign label not belonging to repositoryId must not be linked
+    expect(upsertedLabelLinks).toHaveLength(0);
+    // Outbound sync job falls back to authorized maintainer when assignee/reporter have no active GitHub authorization
+    expect(insertedSyncJobs).toHaveLength(1);
+    expect(insertedSyncJobs[0]?.actor_user_id).toBe("maintainer-authorized");
   });
 });

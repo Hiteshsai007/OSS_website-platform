@@ -748,6 +748,33 @@ const webhookEnvelopeSchema = z.object({
 
 const allowedWebhookEventSchema = z.enum(["repository", "issues", "issue_comment", "label", "milestone"]);
 
+export async function confirmGitHubRepositoryCurrentlyPublic(
+  fullName: string,
+  expectedGitHubRepoId: number,
+  fetcher: typeof fetch = fetch,
+): Promise<boolean> {
+  try {
+    const response = await fetcher(`https://api.github.com/repos/${fullName}`, {
+      headers: {
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "OSS-Club-Platform-Tracker",
+      },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!response.ok) return false;
+    const data = (await response.json()) as { id?: unknown; private?: unknown } | null;
+    return (
+      data !== null &&
+      typeof data.id === "number" &&
+      data.id === expectedGitHubRepoId &&
+      data.private === false
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function ingestRepositoryIssueWebhook(
   supabase: SupabaseClient,
   {
@@ -817,7 +844,7 @@ export async function ingestRepositoryIssueWebhook(
 
   const { data: repo } = await supabase
     .from("project_repositories")
-    .select("id, project_id, sync_enabled, is_private, is_archived")
+    .select("id, project_id, full_name, sync_enabled, is_private, is_archived")
     .eq("github_repository_id", githubRepoId)
     .eq("is_active", true)
     .maybeSingle();
@@ -833,6 +860,8 @@ export async function ingestRepositoryIssueWebhook(
   try {
     // Fail-closed privacy guard: verify and persist repository.private BEFORE importing any
     // webhook issue/comment content so newly privatized repositories can never leak publicly.
+    // Never allow an older/replayed webhook snapshot to flip `is_private` from true -> false
+    // without live GitHub confirmation matching the exact numeric github_repository_id.
     const inboundPrivate = verifiedEnvelope.repository?.private;
     const inboundArchived = verifiedEnvelope.repository?.archived;
 
@@ -843,8 +872,16 @@ export async function ingestRepositoryIssueWebhook(
     }
 
     const privacyUpdates: Record<string, unknown> = {};
-    if (inboundPrivate !== Boolean(repo.is_private)) {
-      privacyUpdates.is_private = inboundPrivate;
+    if (inboundPrivate === true && !repo.is_private) {
+      privacyUpdates.is_private = true;
+    } else if (inboundPrivate === false && repo.is_private) {
+      const confirmedLivePublic = await confirmGitHubRepositoryCurrentlyPublic(
+        repo.full_name,
+        githubRepoId,
+      );
+      if (confirmedLivePublic) {
+        privacyUpdates.is_private = false;
+      }
     }
     if (typeof inboundArchived === "boolean" && inboundArchived !== Boolean(repo.is_archived)) {
       privacyUpdates.is_archived = inboundArchived;
@@ -1065,13 +1102,13 @@ export async function processPendingGitHubSyncJobs(
   limit = 20,
   options?: { repositoryId?: string; budgetMs?: number; deadlineMs?: number },
 ): Promise<{ processed: number; succeeded: number; failed: number }> {
-  // Reserve 25s safety margin before hard deadline so a single 20s GitHub HTTP timeout
-  // never leaves a claimed job stuck in `processing` if the serverless handler terminates.
+  // Reserve 30s safety margin before hard deadline and clamp per-request timeouts to the
+  // remaining deadline so a 20s GitHub timeout can never outlive the serverless handler.
   const effectiveDeadlineMs =
     options?.deadlineMs ??
     (typeof options?.budgetMs === "number" ? Date.now() + Math.max(0, options.budgetMs) : undefined);
   const claimCutoffMs =
-    typeof effectiveDeadlineMs === "number" ? effectiveDeadlineMs - 25_000 : undefined;
+    typeof effectiveDeadlineMs === "number" ? effectiveDeadlineMs - 30_000 : undefined;
 
   let scopedGithubRepoId: number | null | undefined;
   if (options?.repositoryId) {
@@ -1244,7 +1281,11 @@ export async function processPendingGitHubSyncJobs(
         throw new GitHubSyncWriteError(tokenResult.message, tokenResult.code, 401, false);
       }
 
-      const writer = createUserGitHubWriter(tokenResult.accessToken);
+      const requestTimeoutMs =
+        typeof effectiveDeadlineMs === "number"
+          ? Math.min(20_000, Math.max(2_000, effectiveDeadlineMs - Date.now() - 5_000))
+          : 20_000;
+      const writer = createUserGitHubWriter(tokenResult.accessToken, fetch, requestTimeoutMs);
 
       if (
         (job.operation_type === "issue.update" || job.operation_type === "issue.transition") &&
@@ -1749,16 +1790,28 @@ export async function reconcileProjectRepositoryIssues(
           throw new Error(`Unable to verify current GitHub privacy metadata for ${repo.full_name}.`);
         }
 
-        effectiveIsPrivate = repoMeta.private;
+        // Hard stop on GitHub repository ID mismatch: if a private repo was renamed and a
+        // different public repo reused its name, NEVER overwrite the existing tracker row's
+        // ID or privacy metadata (which would expose old private issues/comments).
         if (
-          repoMeta.private !== Boolean(repo.is_private) ||
-          (typeof repoMeta.id === "number" && repoMeta.id !== repo.github_repository_id)
+          typeof repo.github_repository_id === "number" &&
+          typeof repoMeta.id === "number" &&
+          repoMeta.id !== repo.github_repository_id
         ) {
+          throw new Error(
+            `GitHub repository ID mismatch for ${repo.full_name}: expected ${repo.github_repository_id}, got ${repoMeta.id}. Explicit relink is required.`,
+          );
+        }
+
+        effectiveIsPrivate = repoMeta.private;
+        const shouldBackfillRepoId =
+          repo.github_repository_id === null && typeof repoMeta.id === "number";
+        if (repoMeta.private !== Boolean(repo.is_private) || shouldBackfillRepoId) {
           const { error: privacySaveError } = await supabase
             .from("project_repositories")
             .update({
               is_private: repoMeta.private,
-              ...(typeof repoMeta.id === "number" ? { github_repository_id: repoMeta.id } : {}),
+              ...(shouldBackfillRepoId ? { github_repository_id: repoMeta.id } : {}),
               updated_at: new Date().toISOString(),
             })
             .eq("id", repo.id);
@@ -1772,10 +1825,13 @@ export async function reconcileProjectRepositoryIssues(
         appMetadataVerified = true;
       } catch (err) {
         metadataError = err;
-        // If persistence failed or the repo is already marked private, fail closed immediately.
+        // If persistence failed, repo ID mismatched, or the repo is already marked private,
+        // fail closed immediately without entering public fallback.
         if (
           effectiveIsPrivate ||
-          (err instanceof Error && err.message.startsWith("Failed to persist updated repository privacy metadata"))
+          (err instanceof Error &&
+            (err.message.startsWith("Failed to persist updated repository privacy metadata") ||
+              err.message.startsWith("GitHub repository ID mismatch")))
         ) {
           throw err;
         }
@@ -1881,6 +1937,16 @@ export async function reconcileProjectRepositoryIssues(
             throw appError;
           }
           const publicSnapshot = await fetchPublicGitHubRepoSnapshot(repo.full_name);
+          // Reject replacement repositories whose numeric GitHub ID does not match the linked row.
+          if (
+            typeof repo.github_repository_id === "number" &&
+            publicSnapshot.repo &&
+            publicSnapshot.repo.id !== repo.github_repository_id
+          ) {
+            throw new Error(
+              `GitHub repository ID mismatch on public fallback for ${repo.full_name}: expected ${repo.github_repository_id}, got ${publicSnapshot.repo.id}. Explicit relink is required.`,
+            );
+          }
           // Only treat public fallback as complete when the snapshot succeeded and reached the final page.
           if (publicSnapshot.ok && publicSnapshot.complete) {
             for (const rawIssue of publicSnapshot.issues) {

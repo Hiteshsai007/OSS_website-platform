@@ -164,10 +164,18 @@ export async function runRepositoryAutomations(
         issuePatch.assignee_user_id = action.user_id;
         assignedUserId = action.user_id;
       } else if (action.type === "add_label" && action.label_id) {
-        await supabase
-          .from("issue_label_links")
-          .upsert({ issue_id: issueId, label_id: action.label_id }, { onConflict: "issue_id,label_id" });
-        addedLabelIds.push(action.label_id);
+        const { data: validLabel } = await supabase
+          .from("issue_labels")
+          .select("id")
+          .eq("id", action.label_id)
+          .eq("repository_id", repositoryId)
+          .maybeSingle();
+        if (validLabel) {
+          await supabase
+            .from("issue_label_links")
+            .upsert({ issue_id: issueId, label_id: action.label_id }, { onConflict: "issue_id,label_id" });
+          addedLabelIds.push(action.label_id);
+        }
       } else if (action.type === "add_internal_note" && action.body) {
         await supabase.from("issue_comments").insert({
           issue_id: issueId,
@@ -247,27 +255,42 @@ export async function runRepositoryAutomations(
       }
 
       const needsOutboundSync = isSyncedGitHubIssue && Object.keys(outboundPayload).length > 0;
-      let syncActorId: string | null =
-        assignedUserId ?? currentIssue?.assignee_user_id ?? currentIssue?.reporter_user_id ?? null;
+      let syncActorId: string | null = null;
 
-      if (needsOutboundSync && !syncActorId && currentIssue?.project_id) {
-        // Fallback to an active project maintainer who has authorized GitHub App writes.
-        const { data: maintainers } = await supabase
-          .from("project_members")
-          .select("user_id")
-          .eq("project_id", currentIssue.project_id)
-          .eq("status", "active")
-          .in("role", ["lead", "maintainer"]);
-        const maintainerIds = (maintainers ?? []).map((m) => m.user_id);
-        if (maintainerIds.length > 0) {
-          const { data: authorizedToken } = await supabase
-            .from("github_app_user_tokens")
+      if (needsOutboundSync && currentIssue) {
+        // Select the highest-priority actor who has an active GitHub App user authorization
+        // (preferring assigned user / existing assignee / reporter, then active project maintainers).
+        const preferredActorIds = [
+          assignedUserId,
+          currentIssue.assignee_user_id,
+          currentIssue.reporter_user_id,
+        ].filter((id): id is string => typeof id === "string" && id.length > 0);
+
+        const candidateIds = [...new Set(preferredActorIds)];
+        if (currentIssue.project_id) {
+          const { data: maintainers } = await supabase
+            .from("project_members")
             .select("user_id")
-            .in("user_id", maintainerIds)
-            .is("revoked_at", null)
-            .limit(1)
-            .maybeSingle();
-          syncActorId = authorizedToken?.user_id ?? null;
+            .eq("project_id", currentIssue.project_id)
+            .eq("status", "active")
+            .in("role", ["lead", "maintainer"]);
+          for (const m of maintainers ?? []) {
+            if (!candidateIds.includes(m.user_id)) {
+              candidateIds.push(m.user_id);
+            }
+          }
+        }
+
+        if (candidateIds.length > 0) {
+          const { data: authorizedUsers } = await supabase
+            .from("github_user_authorizations")
+            .select("user_id")
+            .in("user_id", candidateIds)
+            .eq("authorization_status", "active")
+            .is("revoked_at", null);
+
+          const authorizedSet = new Set((authorizedUsers ?? []).map((row) => row.user_id));
+          syncActorId = candidateIds.find((id) => authorizedSet.has(id)) ?? null;
         }
       }
 

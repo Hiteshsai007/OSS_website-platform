@@ -383,10 +383,10 @@ select throws_ok(
   'non-maintainer reporter cannot directly insert issue_label_links'
 );
 
--- Confidential issue assignee can read clean attachments via can_view_issue()
+-- Confidential issue assignee (not reporter or maintainer) can read clean attachments via can_view_issue()
 reset role;
 update public.issues
-set assignee_user_id = '90000000-0000-0000-0000-000000000002'
+set assignee_user_id = '90000000-0000-0000-0000-000000000003'
 where id = '93000000-0000-0000-0000-000000000002';
 
 insert into public.issue_attachments (
@@ -407,14 +407,14 @@ values (
 set local role authenticated;
 select set_config(
   'request.jwt.claims',
-  '{"sub":"90000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
+  '{"sub":"90000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
 
 select is(
   (select count(*)::integer from public.issue_attachments where id = '96000000-0000-0000-0000-000000000001'),
   1,
-  'confidential issue assignee can read clean attachments'
+  'confidential issue assignee (distinct from reporter and maintainer) can read clean attachments'
 );
 
 reset role;

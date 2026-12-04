@@ -49,8 +49,10 @@ export type PublicGitHubRepoSnapshot = {
 };
 
 export type PublicGitHubIssueWithComments = {
+  repoId: number;
   issue: PublicGitHubIssueItem;
   comments: PublicGitHubComment[];
+  commentsComplete: boolean;
 };
 
 export function parseGitHubRepositoryUrl(
@@ -261,13 +263,19 @@ export async function fetchPublicGitHubIssueDetail(
   // Follow GitHub comment pagination so threads with >100 comments are not truncated.
   const comments: PublicGitHubComment[] = [];
   const maxCommentPages = 20;
+  let commentsComplete = false;
   for (let page = 1; page <= maxCommentPages; page += 1) {
     const pagePath =
       page === 1
         ? `/repos/${fullName}/issues/${issueNumber}/comments?per_page=100`
         : `/repos/${fullName}/issues/${issueNumber}/comments?per_page=100&page=${page}`;
     const commentsRes = await fetchPublicJson(pagePath, fetcher);
-    if (!commentsRes.ok || !Array.isArray(commentsRes.data) || commentsRes.data.length === 0) {
+    if (!commentsRes.ok || !Array.isArray(commentsRes.data)) {
+      commentsComplete = false;
+      break;
+    }
+    if (commentsRes.data.length === 0) {
+      commentsComplete = true;
       break;
     }
     for (const rawComment of commentsRes.data) {
@@ -275,13 +283,16 @@ export async function fetchPublicGitHubIssueDetail(
       if (parsed.success) comments.push(parsed.data);
     }
     if (commentsRes.data.length < 100) {
+      commentsComplete = true;
       break;
     }
   }
 
   const result: PublicGitHubIssueWithComments = {
+    repoId: repoParsed.data.id,
     issue: { ...parsedIssue.data, comments: commentCount },
     comments,
+    commentsComplete,
   };
 
   detailCache.set(cacheKey, {

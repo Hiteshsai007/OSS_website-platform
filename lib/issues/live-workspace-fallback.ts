@@ -42,7 +42,11 @@ export async function getRepositoryWorkspaceWithFallback(
     if (existing) {
       if (existing.labels.length === 0 && !existing.repository.is_private) {
         const snapshot = await fetchPublicGitHubRepoSnapshot(existing.repository.full_name);
-        if (snapshot.labels.length > 0) {
+        const repoIdMatches =
+          typeof existing.repository.github_repository_id !== "number" ||
+          !snapshot.repo ||
+          snapshot.repo.id === existing.repository.github_repository_id;
+        if (repoIdMatches && snapshot.labels.length > 0) {
           existing.labels = snapshot.labels.map((l) => ({
             id: `gh-label:${l.name}`,
             name: l.name,
@@ -51,7 +55,7 @@ export async function getRepositoryWorkspaceWithFallback(
             sync_state: "synced",
           }));
         }
-        if (existing.milestones.length === 0 && snapshot.milestones.length > 0) {
+        if (repoIdMatches && existing.milestones.length === 0 && snapshot.milestones.length > 0) {
           existing.milestones = snapshot.milestones.map((m) => ({
             id: `gh-ms:${m.number}`,
             github_milestone_number: m.number,
@@ -304,9 +308,19 @@ export async function searchRepositoryIssuesWithCounts(
       .map((i) => i.issue_number),
   );
 
-  const snapshot = workspace.repository.is_private
-    ? { ok: true, complete: true, issues: [], rateLimited: false }
+  const rawSnapshot = workspace.repository.is_private
+    ? { ok: true, complete: true, repo: null, issues: [], rateLimited: false }
     : await fetchPublicGitHubRepoSnapshot(workspace.repository.full_name);
+
+  // Reject live public fallback if GitHub now serves a different repository ID at this full_name.
+  const repoIdMismatch =
+    typeof workspace.repository.github_repository_id === "number" &&
+    rawSnapshot.repo !== null &&
+    rawSnapshot.repo.id !== workspace.repository.github_repository_id;
+
+  const snapshot = repoIdMismatch
+    ? { ok: false, complete: false, repo: null, issues: [], rateLimited: false }
+    : rawSnapshot;
 
   // Build lookups from existing workspace DB labels & milestones so live GitHub issues
   // resolve to the same UUIDs shown in filter dropdowns instead of mismatched gh-label/gh-ms IDs.
@@ -590,6 +604,12 @@ export async function getIssueDetailWithFallback(
 
   const live = await fetchPublicGitHubIssueDetail(workspace.repository.full_name, issueNumber);
   if (!live) return null;
+  if (
+    typeof workspace.repository.github_repository_id === "number" &&
+    live.repoId !== workspace.repository.github_repository_id
+  ) {
+    return null;
+  }
 
   const gh = live.issue;
   return {
