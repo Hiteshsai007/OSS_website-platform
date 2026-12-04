@@ -20,6 +20,19 @@ vi.mock("@/components/motion/hero-grid-island", () => ({
   HeroGridIsland: () => null,
 }));
 
+// The canvas scenes are decorative; this suite only covers section visibility.
+vi.mock("@/components/motion/lazy-scenes", () => ({
+  GridScan: () => null,
+  LetterGlitch: () => null,
+  MagicBento: ({ items }: { items: { id: string }[] }) => (
+    <ul data-testid="magic-bento">
+      {items.map(item => (
+        <li key={item.id}>{item.id}</li>
+      ))}
+    </ul>
+  ),
+}));
+
 const UUID_1 = "11111111-1111-4111-8111-111111111111";
 const UUID_2 = "22222222-2222-4222-8222-222222222222";
 const UUID_3 = "33333333-3333-4333-8333-333333333333";
@@ -174,5 +187,52 @@ describe("HomepageView", () => {
     expect(
       screen.queryByText("No approved sponsors published yet"),
     ).not.toBeInTheDocument();
+  });
+
+  // Regression: a disabled section must not leak its navigation into another
+  // section (Greptile P1 on "Hidden sections still appear").
+  it("hides the achievements shortcut when the achievements section is disabled", () => {
+    render(
+      <HomepageView
+        achievements={[]}
+        announcements={[]}
+        content={{
+          ...parsedDefaultHomepageContent,
+          sections: parsedDefaultHomepageContent.sections.map((section) =>
+            section.key === "achievements" ? { ...section, enabled: false } : section,
+          ),
+        }}
+        featuredProjects={[]}
+        githubActivity={[]}
+        leaderboardEntries={[]}
+        sponsors={[]}
+        upcomingEvents={[]}
+      />,
+    );
+
+    expect(screen.queryByRole("link", { name: /Club achievements/i })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /about the club/i }).length).toBeGreaterThan(0);
+  });
+
+  it("keeps the achievements shortcut when the achievements section is enabled", () => {
+    render(
+      <HomepageView
+        achievements={[]}
+        announcements={[]}
+        content={{
+          ...parsedDefaultHomepageContent,
+          sections: parsedDefaultHomepageContent.sections.map((section) =>
+            section.key === "achievements" ? { ...section, enabled: true } : section,
+          ),
+        }}
+        featuredProjects={[]}
+        githubActivity={[]}
+        leaderboardEntries={[]}
+        sponsors={[]}
+        upcomingEvents={[]}
+      />,
+    );
+
+    expect(screen.getByRole("link", { name: /Club achievements/i })).toBeInTheDocument();
   });
 });

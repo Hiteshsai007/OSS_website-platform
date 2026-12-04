@@ -31,6 +31,9 @@ describe("MfaSetup", () => {
     const image = await screen.findByRole("img", { name: "Authenticator enrollment QR code" });
     expect(image.getAttribute("src")).toBe(expected);
     expect(screen.getByText("TEST-SETUP-KEY")).toBeInTheDocument();
+    // The Stepper shows the QR step first; the verification form lives on the
+    // next step, so advance before asserting on it.
+    fireEvent.click(screen.getByRole("button", { name: "Continue to verify" }));
     expect(screen.getByRole("button", { name: "Verify and enable MFA" })).toBeInTheDocument();
   });
 });

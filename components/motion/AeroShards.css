@@ -1,0 +1,76 @@
+.aero-shards {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    radial-gradient(circle at 82% 45%, rgba(63, 185, 80, 0.16), transparent 24rem),
+    radial-gradient(circle at 18% 72%, rgba(86, 211, 100, 0.10), transparent 20rem);
+}
+
+.aero-shards::before,
+.aero-shards::after {
+  position: absolute;
+  inset: -20%;
+  content: "";
+  pointer-events: none;
+}
+
+.aero-shards::before {
+  z-index: 0;
+  background:
+    radial-gradient(circle at 20% 30%, rgba(86, 211, 100, 0.36) 0 2px, transparent 3px),
+    radial-gradient(circle at 72% 64%, rgba(63, 185, 80, 0.30) 0 3px, transparent 4px),
+    radial-gradient(circle at 48% 18%, rgba(86, 211, 100, 0.24) 0 2px, transparent 3px);
+  background-size: 180px 180px, 240px 240px, 150px 150px;
+  filter: blur(0.2px);
+  animation: aero-shards-drift 18s linear infinite alternate;
+}
+
+.aero-shards::after {
+  z-index: 0;
+  background-image:
+    linear-gradient(rgba(86, 211, 100, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(86, 211, 100, 0.08) 1px, transparent 1px);
+  background-size: 72px 72px;
+  mask-image: radial-gradient(circle at 50% 50%, black 0, transparent 72%);
+  opacity: 0.9;
+  animation: aero-shards-grid 24s linear infinite;
+}
+
+.aero-shards-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes aero-shards-drift {
+  from {
+    transform: translate3d(-1.5%, -1%, 0) rotate(-0.5deg);
+  }
+
+  to {
+    transform: translate3d(2.5%, 1.5%, 0) rotate(0.5deg);
+  }
+}
+
+@keyframes aero-shards-grid {
+  from {
+    background-position: 0 0, 0 0;
+  }
+
+  to {
+    background-position: 72px 36px, 36px 72px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aero-shards::before,
+  .aero-shards::after {
+    animation: none;
+  }
+}

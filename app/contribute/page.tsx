@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowRight, ArrowUpRight, CircleDot, MessageSquare, Search, 
 import { ContributorPullRequestList } from "@/components/contributions/contributor-pr-list";
 import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { PageShell } from "@/components/layout/page-shell";
+import Stepper, { Step } from "@/components/motion/Stepper";
 import { Badge, Chip } from "@/components/ui/badge";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -155,19 +156,55 @@ export default async function ContributePage({ searchParams }: ContributePagePro
           id="contribution-steps-heading"
           title="How contributing works"
         />
-        <ol className="mt-5 grid gap-4 md:grid-cols-3">
-          <Step number="01" title="Choose a project">
-            Read its README and contribution instructions. Pick an issue that fits your interests and current experience.
-          </Step>
-          <Step number="02" title="Request the issue">
-            Open the issue on GitHub, then submit a request here. Wait for maintainer review before treating it as assigned.
-          </Step>
-          <Step number="03" title="Submit a PR &amp; track review">
-            Open a pull request on GitHub following the project workflow. Review states (open, in
-            review, changes requested, approved, and merged) and verified recognition sync
-            read-only to your contribution dashboard—we never write back to GitHub.
-          </Step>
-        </ol>
+        <div className="mt-5">
+          <Stepper
+            accentColor="#2da44e"
+            backButtonText="Back"
+            completeButtonText="Ready to browse"
+            completedContent={
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h4 className="text-base font-semibold text-foreground">You&apos;re ready to pick an issue</h4>
+                  <p className="mt-1 text-sm text-muted">
+                    Explore official repositories below or filter open issues to submit an assignment request.
+                  </p>
+                </div>
+                <a
+                  className={buttonClasses({ variant: "primary", size: "sm", className: "shrink-0" })}
+                  href="#open-issues-heading"
+                >
+                  Browse open issues <ArrowRight aria-hidden="true" className="size-4" />
+                </a>
+              </div>
+            }
+            initialStep={1}
+            nextButtonText="Continue"
+            radius={16}
+            width="100%"
+          >
+            <Step title="Choose a project">
+              <p className="font-mono text-xs font-medium text-accent-fg">01 / CONTRIBUTION</p>
+              <h4 className="mt-2 text-base font-semibold text-foreground">Choose a project</h4>
+              <p className="mt-1.5 text-sm leading-6 text-muted">
+                Read its README and contribution instructions. Pick an issue that fits your interests and current experience.
+              </p>
+            </Step>
+            <Step title="Request the issue">
+              <p className="font-mono text-xs font-medium text-accent-fg">02 / CONTRIBUTION</p>
+              <h4 className="mt-2 text-base font-semibold text-foreground">Request the issue</h4>
+              <p className="mt-1.5 text-sm leading-6 text-muted">
+                Open the issue on GitHub, then submit a request here. Wait for maintainer review before treating it as assigned.
+              </p>
+            </Step>
+            <Step title="Build and share">
+              <p className="font-mono text-xs font-medium text-accent-fg">03 / CONTRIBUTION</p>
+              <h4 className="mt-2 text-base font-semibold text-foreground">Build and share</h4>
+              <p className="mt-1.5 text-sm leading-6 text-muted">
+                Follow the project workflow, open a pull request, and track your request and review feedback from your dashboard.
+              </p>
+            </Step>
+          </Stepper>
+        </div>
       </section>
 
       {isVerifiedUser ? (
@@ -564,16 +601,6 @@ export default async function ContributePage({ searchParams }: ContributePagePro
         </div>
       </section>
     </PageShell>
-  );
-}
-
-function Step({ number, title, children }: { number: string; title: string; children: string }) {
-  return (
-    <li className="rounded-xl border border-border bg-surface p-5">
-      <p className="font-mono text-xs font-medium text-accent-fg">{number} / CONTRIBUTION</p>
-      <h3 className="mt-3 font-semibold">{title}</h3>
-      <p className="mt-2 text-sm leading-6 text-muted">{children}</p>
-    </li>
   );
 }
 

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { z } from "zod";
 import { PageShell } from "@/components/layout/page-shell";
+import Stepper, { Step } from "@/components/motion/Stepper";
 import { RecruitmentApplicationForm } from "@/app/recruitment/application-form";
 import { Alert } from "@/components/ui/alert";
 import { StatusBadge } from "@/components/ui/badge";
@@ -65,6 +66,16 @@ const statusTones: Record<keyof typeof statusLabels, "neutral" | "accent" | "suc
   interview_completed: "accent",
   selected: "success",
   rejected: "danger",
+};
+
+const statusStepIndex: Record<keyof typeof statusLabels, number> = {
+  submitted: 1,
+  initial_screening: 2,
+  shortlisted: 3,
+  interview_scheduled: 4,
+  interview_completed: 5,
+  selected: 7,
+  rejected: 6,
 };
 
 function formatDate(value: string): string {
@@ -202,6 +213,40 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
                   <StatusBadge tone={statusTones[application.status]}>
                     {statusLabels[application.status]}
                   </StatusBadge>
+                </div>
+                <div className="mt-4">
+                  <Stepper
+                    accentColor={application.status === "rejected" ? "#f85149" : "#2da44e"}
+                    disableStepIndicators
+                    frame={false}
+                    indicator="bars"
+                    showFooter={false}
+                    step={statusStepIndex[application.status]}
+                    width="100%"
+                  >
+                    <Step title="Submitted">
+                      <p className="text-xs text-muted">Application received for review.</p>
+                    </Step>
+                    <Step title="Initial screening">
+                      <p className="text-xs text-muted">Your application is undergoing initial screening.</p>
+                    </Step>
+                    <Step title="Shortlisted">
+                      <p className="text-xs text-muted">You have been shortlisted for the next stage.</p>
+                    </Step>
+                    <Step title="Interview scheduled">
+                      <p className="text-xs text-muted">Interview details have been scheduled below.</p>
+                    </Step>
+                    <Step title="Interview completed">
+                      <p className="text-xs text-muted">Your interview has been completed and is under final review.</p>
+                    </Step>
+                    <Step title="Decision">
+                      <p className="text-xs text-muted">
+                        {application.status === "rejected"
+                          ? "Thank you for applying. This application was not selected for this cycle."
+                          : "Final selection decision is complete."}
+                      </p>
+                    </Step>
+                  </Stepper>
                 </div>
                 {application.interview_at && (
                   <div className="mt-3 rounded-md border border-border bg-surface p-3 text-sm">
