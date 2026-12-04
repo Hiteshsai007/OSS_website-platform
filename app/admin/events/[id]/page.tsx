@@ -6,7 +6,10 @@ import { EventRegistrationReview } from "@/app/admin/events/[id]/registration-re
 import { CertificateManager } from "@/app/admin/events/[id]/certificate-manager";
 import { requireEventManager } from "@/lib/auth/require-event-manager";
 import { getManagedEventById } from "@/lib/events";
-import { registrationStatuses } from "@/lib/event-schema";
+import {
+  eventRegistrationStatusHistorySchema,
+  registrationStatuses,
+} from "@/lib/event-schema";
 import {
   certificateHistorySchema,
   certificateSchema,
@@ -58,7 +61,7 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
     display_name: z.string().nullable(),
   })).parse(profileData ?? []);
   const profileNames = new Map(profiles.map((profile) => [profile.id, profile.display_name]));
-  const [templateResult, certificateResult, historyResult] = await Promise.all([
+  const [templateResult, certificateResult, historyResult, registrationHistoryResult] = await Promise.all([
     supabase
       .from("certificate_templates")
       .select("id, event_id, title, issuer_name, signatory_name, signatory_title, accent_color, eligibility_conditions, created_at, updated_at")
@@ -74,6 +77,12 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
       .select("id, certificate_id, event_id, action, actor_id, reason, created_at")
       .eq("event_id", event.id)
       .order("created_at", { ascending: false }),
+    loadEventRegistrationStatusHistory(supabase, event.id)
+      .then((entries) => ({ entries, error: null as string | null }))
+      .catch((error: unknown) => ({
+        entries: [] as z.infer<typeof eventRegistrationStatusHistorySchema>[],
+        error: error instanceof Error ? error.message : "Unable to load registration status history.",
+      })),
   ]);
 
   if (templateResult.error) {
@@ -91,6 +100,8 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
     : null;
   const certificates = z.array(certificateSchema).parse(certificateResult.data ?? []);
   const certificateHistory = z.array(certificateHistorySchema).parse(historyResult.data ?? []);
+  const registrationStatusHistory = registrationHistoryResult.entries;
+  const registrationStatusHistoryError = registrationHistoryResult.error;
   const registrationRows = registrations.map((registration) => ({
     id: registration.id,
     displayName: profileNames.get(registration.user_id) ?? null,
@@ -133,6 +144,8 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
         eventEndsAt={event.ends_at}
         eventId={event.id}
         registrations={registrationRows}
+        statusHistory={registrationStatusHistory}
+        statusHistoryError={registrationStatusHistoryError}
       />
       <CertificateManager
         certificates={certificates}
@@ -143,6 +156,57 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
       />
     </main>
   );
+}
+
+const REGISTRATION_HISTORY_PAGE_SIZE = 1000;
+
+async function loadEventRegistrationStatusHistory(
+  supabase: Awaited<ReturnType<typeof requireEventManager>>,
+  eventId: string,
+) {
+  const history: z.infer<typeof eventRegistrationStatusHistorySchema>[] = [];
+  const seenIds = new Set<string>();
+  let beforeCreatedAt: string | null = null;
+  let beforeId: number | string | null = null;
+
+  while (true) {
+    const { data, error } = await supabase
+      .rpc("list_event_registration_status_history", {
+        target_event_id: eventId,
+        before_created_at: beforeCreatedAt,
+        before_id: beforeId,
+        page_limit: REGISTRATION_HISTORY_PAGE_SIZE,
+      });
+
+    if (error) {
+      throw new Error(`Unable to load registration status history: ${error.message}`);
+    }
+
+    const page = z.array(eventRegistrationStatusHistorySchema).parse(data ?? []);
+    if (page.length === 0) {
+      break;
+    }
+
+    let added = 0;
+    for (const entry of page) {
+      const key = String(entry.id);
+      if (!seenIds.has(key)) {
+        seenIds.add(key);
+        history.push(entry);
+        added += 1;
+      }
+    }
+
+    if (added === 0) {
+      break;
+    }
+
+    const lastEntry = page[page.length - 1];
+    beforeCreatedAt = lastEntry.created_at;
+    beforeId = lastEntry.id;
+  }
+
+  return history;
 }
 
 function getCertificateEligibilityReason({

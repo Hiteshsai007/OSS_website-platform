@@ -119,6 +119,8 @@ export async function updateEventAction(
   revalidatePath("/events");
   revalidatePath("/admin/events");
   revalidatePath(`/events/${data.slug}`);
+  revalidatePath("/dashboard/events");
+  revalidatePath("/dashboard/notifications");
   redirect(`/admin/events/${data.id}?saved=updated`);
 }
 

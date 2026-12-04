@@ -14,6 +14,74 @@ export const registrationStatuses = [
   "absent",
 ] as const;
 
+export const registrationStatusFilterValues = [
+  "all",
+  ...registrationStatuses,
+] as const;
+
+export type RegistrationStatus = (typeof registrationStatuses)[number];
+export type RegistrationStatusFilter = (typeof registrationStatusFilterValues)[number];
+
+export const registrationStatusLabels: Record<RegistrationStatus, string> = {
+  registered: "Registered",
+  pending_approval: "Pending approval",
+  waitlisted: "Waitlisted",
+  approved: "Approved",
+  rejected: "Rejected",
+  cancelled: "Cancelled",
+  attended: "Attended",
+  absent: "Absent",
+};
+
+export const eventRegistrationStatusHistorySchema = z.object({
+  id: z.union([z.number().int().positive(), z.string().regex(/^[1-9]\d*$/)]),
+  registration_id: z.string().uuid(),
+  event_id: z.string().uuid(),
+  from_status: z.enum(registrationStatuses).nullable(),
+  to_status: z.enum(registrationStatuses),
+  actor_id: z.string().uuid().nullable(),
+  actor_display_name: z.string().nullable(),
+  created_at: z.string().datetime({ offset: true }),
+});
+
+export type EventRegistrationStatusHistoryEntry = z.infer<
+  typeof eventRegistrationStatusHistorySchema
+>;
+
+export type FilterableEventParticipant = {
+  id: string;
+  displayName: string | null;
+  status: RegistrationStatus;
+};
+
+export function formatParticipantDisplayName(displayName: string | null): string {
+  return displayName?.trim() || "Attendee";
+}
+
+export function filterEventParticipants<T extends FilterableEventParticipant>(
+  participants: readonly T[],
+  {
+    query = "",
+    status = "all",
+  }: {
+    query?: string;
+    status?: RegistrationStatusFilter;
+  },
+): T[] {
+  const normalizedQuery = query.trim().toLowerCase();
+  return participants.filter((participant) => {
+    if (status !== "all" && participant.status !== status) {
+      return false;
+    }
+    if (!normalizedQuery) {
+      return true;
+    }
+    return formatParticipantDisplayName(participant.displayName)
+      .toLowerCase()
+      .includes(normalizedQuery);
+  });
+}
+
 function isValidIstDateTime(value: string): boolean {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
   if (!match) {

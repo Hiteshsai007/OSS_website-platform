@@ -94,4 +94,37 @@ describe("EventRegistrationReview", () => {
     expect(approve).toBeEnabled();
     expect(reject).toBeEnabled();
   });
+
+  it("filters participants by display name and status and announces the result count", () => {
+    render(
+      <EventRegistrationReview
+        eventId={eventId}
+        registrations={[attendee, ...resolvedRegistrations, unnamedAttendee]}
+      />,
+    );
+
+    const searchInput = screen.getByLabelText("Search participants by name");
+    const statusSelect = screen.getByLabelText("Registration status");
+
+    expect(screen.getByText("Showing 2 of 9 participants")).toHaveAttribute("aria-live", "polite");
+
+    fireEvent.change(searchInput, { target: { value: "ada" } });
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByText("Showing 1 of 9 participants")).toBeInTheDocument();
+
+    fireEvent.change(statusSelect, { target: { value: "all" } });
+    fireEvent.change(searchInput, { target: { value: "attended" } });
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByText("Attendee attended")).toBeInTheDocument();
+    expect(screen.getByText("No review action")).toBeInTheDocument();
+
+    fireEvent.change(searchInput, { target: { value: "nonexistent" } });
+    expect(screen.getByText("No participants match the current filters.")).toBeInTheDocument();
+    expect(screen.getByText("Showing 0 of 9 participants")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
+    expect(searchInput).toHaveValue("");
+    expect(statusSelect).toHaveValue("pending_approval");
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  });
 });
