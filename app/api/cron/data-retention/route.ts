@@ -10,7 +10,7 @@ interface RetentionRpcResult {
   dry_run?: boolean;
   total_affected?: number;
   categories?: Record<string, unknown>;
-  purged_resume_paths?: unknown;
+  pending_resume_paths?: unknown;
 }
 
 export async function GET(request: NextRequest) {
@@ -56,18 +56,35 @@ export async function GET(request: NextRequest) {
   }
 
   const result = data as RetentionRpcResult;
-  const resumePaths = Array.isArray(result.purged_resume_paths)
-    ? result.purged_resume_paths.filter((item): item is string => typeof item === "string" && item.length > 0)
+  const resumePaths = Array.isArray(result.pending_resume_paths)
+    ? result.pending_resume_paths.filter(
+        (item): item is string => typeof item === "string" && item.length > 0,
+      )
     : [];
 
-  let storageCleanupFailed = false;
   if (!dryRun && resumePaths.length > 0) {
     const { error: storageError } = await supabase.storage
       .from("recruitment-resumes")
       .remove(resumePaths);
     if (storageError) {
       console.error("Failed to remove redacted recruitment resumes from storage:", storageError);
-      storageCleanupFailed = true;
+      return NextResponse.json(
+        {
+          completed: false,
+          error: "Storage cleanup failed; pending resume deletions remain queued for retry.",
+          run_id: result.run_id ?? null,
+          pending_resumes: resumePaths.length,
+        },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const { error: ackError } = await supabase.rpc("mark_retention_storage_deleted", {
+      p_bucket_id: "recruitment-resumes",
+      p_object_paths: resumePaths,
+    });
+    if (ackError) {
+      console.error("Failed to acknowledge deleted retention resumes:", ackError);
     }
   }
 
@@ -79,8 +96,7 @@ export async function GET(request: NextRequest) {
       dry_run: Boolean(result.dry_run),
       total_affected: typeof result.total_affected === "number" ? result.total_affected : 0,
       categories: result.categories ?? {},
-      resumes_purged: storageCleanupFailed ? 0 : resumePaths.length,
-      storage_cleanup_failed: storageCleanupFailed,
+      resumes_purged: dryRun ? 0 : resumePaths.length,
     },
     { headers: { "Cache-Control": "no-store" } },
   );

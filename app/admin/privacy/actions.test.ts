@@ -180,14 +180,17 @@ describe("admin privacy actions", () => {
     });
   });
 
-  it("executes manual retention job and cleans up redacted recruitment resumes", async () => {
-    const rpcMock = vi.fn().mockResolvedValue({
-      data: {
-        total_affected: 2,
-        purged_resume_paths: ["u1/c1/11111111-1111-4111-8111-111111111111.pdf"],
-      },
-      error: null,
-    });
+  it("executes manual retention job, removes pending resumes, and acknowledges storage deletion", async () => {
+    const rpcMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: {
+          total_affected: 2,
+          pending_resume_paths: ["u1/c1/11111111-1111-4111-8111-111111111111.pdf"],
+        },
+        error: null,
+      })
+      .mockResolvedValueOnce({ data: 1, error: null });
     const removeMock = vi.fn().mockResolvedValue({ error: null });
 
     requireUsersManagerMock.mockResolvedValue({ rpc: rpcMock });
@@ -202,12 +205,16 @@ describe("admin privacy actions", () => {
 
     expect(result.error).toBeUndefined();
     expect(result.success).toContain("2 record(s) processed");
-    expect(rpcMock).toHaveBeenCalledWith("execute_data_retention_job", {
+    expect(rpcMock).toHaveBeenNthCalledWith(1, "execute_data_retention_job", {
       p_dry_run: false,
       p_trigger_source: "manual_admin",
     });
     expect(removeMock).toHaveBeenCalledWith([
       "u1/c1/11111111-1111-4111-8111-111111111111.pdf",
     ]);
+    expect(rpcMock).toHaveBeenNthCalledWith(2, "mark_retention_storage_deleted", {
+      p_bucket_id: "recruitment-resumes",
+      p_object_paths: ["u1/c1/11111111-1111-4111-8111-111111111111.pdf"],
+    });
   });
 });

@@ -130,6 +130,16 @@ active AAL2 administrators on `/admin/privacy` and executed daily by
   `privacy.retention_policy_updated`, and every dry-run or live run writes both
   a `public.data_retention_job_runs` row and a `privacy.retention_job_executed`
   entry in `public.audit_logs`.
+- **Explicit redaction tracking (`redacted_at`):** Anonymized categories
+  (`contact_inquiries`, `account_deletion_requests`, `data_correction_requests`,
+  `recruitment_applications`) use a job-written `redacted_at` timestamp rather
+  than matching user-supplied strings, and closed privacy requests also clear
+  `resolution_notes`.
+- **Retry-safe storage cleanup (`data_retention_storage_deletions`):**
+  Recruitment resume paths are queued durably before `resume_path` is cleared
+  and are only marked deleted via `mark_retention_storage_deleted()` after
+  Storage confirms removal; if storage fails, `/api/cron/data-retention`
+  returns HTTP `503` so the workflow retries cleanly.
 - **Institutional records exempt:** Certificates, audit logs, membership/event/
   contribution histories, and project discussions are never targeted by
   retention jobs.

@@ -1,6 +1,6 @@
 begin;
 
-select plan(33);
+select plan(36);
 
 -- 1. Verify privileges on retention tables and RPCs.
 select ok(
@@ -159,10 +159,10 @@ values
   ('10800000-0000-0000-0000-000000000002', '89800000-0000-0000-0000-000000000003', 'events', 'Old unread', 'Must stay', now() - interval '70 days', null),
   ('10800000-0000-0000-0000-000000000003', '89800000-0000-0000-0000-000000000003', 'events', 'Recent read', 'Must stay', now() - interval '15 days', now() - interval '10 days');
 
--- (b) Contact inquiries: 1 old closed (400d), 1 old open (400d)
+-- (b) Contact inquiries: 1 old closed (400d) whose sender spoofed name = 'Redacted Inquiry', 1 old open (400d)
 insert into public.contact_inquiries (id, name, email, subject, message, status, created_at, updated_at)
 values
-  ('20800000-0000-0000-0000-000000000001', 'Closed Sender', 'closed@example.com', 'Old closed', 'Please keep this private after closing.', 'closed', now() - interval '410 days', now() - interval '400 days'),
+  ('20800000-0000-0000-0000-000000000001', 'Redacted Inquiry', 'closed@example.com', 'Old closed', 'Please keep this private after closing.', 'closed', now() - interval '410 days', now() - interval '400 days'),
   ('20800000-0000-0000-0000-000000000002', 'Open Sender', 'open@example.com', 'Still open', 'Still waiting on maintainer reply.', 'open', now() - interval '410 days', now() - interval '400 days');
 
 -- (c) Auth rate limits: 1 stale unlocked (45d), 1 actively locked (45d)
@@ -171,14 +171,14 @@ values
   ('ret-stale-bucket', 2, now() - interval '45 days', null, now() - interval '45 days'),
   ('ret-locked-bucket', 5, now() - interval '45 days', now() + interval '1 hour', now() - interval '45 days');
 
--- (d) Closed privacy requests vs open request
-insert into public.account_deletion_requests (id, user_id, reason, status, requested_at, processed_at, reviewed_by)
+-- (d) Closed privacy requests (including null reason with resolution_notes, and spoofed replacement text) vs open request
+insert into public.account_deletion_requests (id, user_id, reason, resolution_notes, status, requested_at, processed_at, reviewed_by)
 values
-  ('30800000-0000-0000-0000-000000000001', '89800000-0000-0000-0000-000000000003', 'Sensitive personal reason', 'cancelled', now() - interval '410 days', now() - interval '400 days', '89800000-0000-0000-0000-000000000001');
+  ('30800000-0000-0000-0000-000000000001', '89800000-0000-0000-0000-000000000003', null, 'Closed after verifying member@example.com', 'cancelled', now() - interval '410 days', now() - interval '400 days', '89800000-0000-0000-0000-000000000001');
 
 insert into public.data_correction_requests (id, user_id, category, field_name, current_value, requested_value, reason, status, resolution_notes, reviewed_by, requested_at, resolved_at)
 values
-  ('40800000-0000-0000-0000-000000000001', '89800000-0000-0000-0000-000000000003', 'profile', 'Bio', 'Old bio PII', 'New bio PII', 'Personal correction text', 'resolved', 'Done', '89800000-0000-0000-0000-000000000001', now() - interval '410 days', now() - interval '400 days'),
+  ('40800000-0000-0000-0000-000000000001', '89800000-0000-0000-0000-000000000003', 'profile', 'Bio', 'Old bio PII', 'New bio PII', '[Redacted under retention policy]', 'resolved', 'Updated phone 9999999999', '89800000-0000-0000-0000-000000000001', now() - interval '410 days', now() - interval '400 days'),
   ('40800000-0000-0000-0000-000000000002', '89800000-0000-0000-0000-000000000003', 'profile', 'Bio', 'Pending old', 'Pending new', 'Still pending review', 'pending', null, null, now() - interval '410 days', null);
 
 -- (e) Disconnected identities (200d) vs active identity
@@ -319,8 +319,8 @@ select is(
 );
 
 select is(
-  (select name from public.contact_inquiries where id = '20800000-0000-0000-0000-000000000001'),
-  'Closed Sender',
+  (select email from public.contact_inquiries where id = '20800000-0000-0000-0000-000000000001'),
+  'closed@example.com',
   'dry-run does not anonymize eligible contact inquiries'
 );
 
@@ -354,8 +354,9 @@ select ok(
       and name = 'Redacted Inquiry'
       and email like 'redacted-%@redacted.invalid'
       and message = '[Redacted under data retention policy]'
+      and redacted_at is not null
   ),
-  'old closed contact inquiry is anonymized'
+  'old closed contact inquiry is anonymized even when sender spoofed replacement name'
 );
 
 select is(
@@ -374,20 +375,25 @@ select ok(
   exists (
     select 1 from public.account_deletion_requests
     where id = '30800000-0000-0000-0000-000000000001'
-      and reason = '[Redacted under retention policy]'
+      and reason is null
+      and resolution_notes is null
+      and redacted_at is not null
   )
   and exists (
     select 1 from public.data_correction_requests
     where id = '40800000-0000-0000-0000-000000000001'
       and current_value is null
-      and reason = '[Redacted under retention policy]'
+      and requested_value = '[Redacted under retention policy]'
+      and resolution_notes is null
+      and redacted_at is not null
   )
   and exists (
     select 1 from public.data_correction_requests
     where id = '40800000-0000-0000-0000-000000000002'
       and reason = 'Still pending review'
+      and redacted_at is null
   ),
-  'closed privacy requests are redacted while pending requests are preserved'
+  'closed privacy requests clear resolution_notes and spoofed replacement text while pending requests are preserved'
 );
 
 select ok(
@@ -447,6 +453,28 @@ select is(
   're-running retention job is idempotent and reports 0 affected rows'
 );
 
+-- Unconfirmed resume deletion remains in the durable queue for retry until acknowledged.
+select is(
+  (select jsonb_array_length(public.execute_data_retention_job(false, 'manual_admin') -> 'pending_resume_paths')),
+  1,
+  'unconfirmed resume storage deletion stays queued for retry across runs'
+);
+
+select is(
+  public.mark_retention_storage_deleted(
+    'recruitment-resumes',
+    array['89800000-0000-0000-0000-000000000003/60800000-0000-0000-0000-000000000001/11111111-1111-4111-8111-111111111111.pdf']
+  ),
+  1,
+  'active AAL2 admin can acknowledge confirmed storage deletion'
+);
+
+select is(
+  (select jsonb_array_length(public.execute_data_retention_job(false, 'manual_admin') -> 'pending_resume_paths')),
+  0,
+  'acknowledged resume deletion is removed from pending_resume_paths'
+);
+
 -- Disabling a category skips old rows in that category.
 select lives_ok(
   $$select public.update_data_retention_policy('read_notifications', 45, false)$$,
@@ -483,7 +511,7 @@ select is(
 
 select is(
   (select count(*) from public.data_retention_job_runs),
-  4::bigint,
+  6::bigint,
   'every dry-run and live execution records a data_retention_job_runs audit entry'
 );
 

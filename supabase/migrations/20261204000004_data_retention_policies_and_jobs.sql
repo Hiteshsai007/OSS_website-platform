@@ -1,6 +1,37 @@
 -- Configurable category-based data retention policies and audited scheduled/manual
 -- deletion & anonymization jobs, preserving required institutional records.
 
+-- Track job-written redaction state explicitly (never relying on user-supplied text).
+alter table public.contact_inquiries
+  add column if not exists redacted_at timestamptz;
+
+alter table public.account_deletion_requests
+  add column if not exists redacted_at timestamptz;
+
+alter table public.data_correction_requests
+  add column if not exists redacted_at timestamptz;
+
+alter table public.recruitment_applications
+  add column if not exists redacted_at timestamptz;
+
+-- Durable queue for private storage objects whose database references have been
+-- redacted, allowing safe retries until storage deletion is confirmed.
+create table if not exists public.data_retention_storage_deletions (
+  id uuid primary key default gen_random_uuid(),
+  bucket_id text not null check (bucket_id in ('recruitment-resumes')),
+  object_path text not null check (char_length(btrim(object_path)) between 1 and 500),
+  queued_at timestamptz not null default now(),
+  deleted_at timestamptz,
+  unique (bucket_id, object_path)
+);
+
+create index if not exists data_retention_storage_deletions_pending_idx
+  on public.data_retention_storage_deletions (bucket_id, queued_at)
+  where deleted_at is null;
+
+alter table public.data_retention_storage_deletions enable row level security;
+revoke all on public.data_retention_storage_deletions from anon, authenticated;
+
 create table if not exists public.data_retention_policies (
   category text primary key check (
     category in (
@@ -213,7 +244,7 @@ declare
   sub_affected integer;
   total_count integer := 0;
   category_summary jsonb := '{}'::jsonb;
-  purged_resume_paths text[] := '{}'::text[];
+  pending_resume_paths text[] := '{}'::text[];
   created_run_id uuid;
 begin
   if caller_role = 'service_role' then
@@ -270,16 +301,17 @@ begin
         from public.contact_inquiries
         where status = 'closed'
           and updated_at < cutoff
-          and name <> 'Redacted Inquiry';
+          and redacted_at is null;
       else
         update public.contact_inquiries
         set name = 'Redacted Inquiry',
             email = 'redacted-' || left(id::text, 8) || '@redacted.invalid',
             message = '[Redacted under data retention policy]',
+            redacted_at = run_started_at,
             updated_at = now()
         where status = 'closed'
           and updated_at < cutoff
-          and name <> 'Redacted Inquiry';
+          and redacted_at is null;
         get diagnostics affected = row_count;
       end if;
 
@@ -303,35 +335,37 @@ begin
         where status in ('completed', 'cancelled')
           and processed_at is not null
           and processed_at < cutoff
-          and reason is not null
-          and reason <> '[Redacted under retention policy]';
+          and redacted_at is null;
 
         select count(*)::integer into sub_affected
         from public.data_correction_requests
         where status in ('resolved', 'rejected')
           and resolved_at is not null
           and resolved_at < cutoff
-          and reason <> '[Redacted under retention policy]';
+          and redacted_at is null;
 
         affected := affected + sub_affected;
       else
         update public.account_deletion_requests
-        set reason = '[Redacted under retention policy]'
+        set reason = null,
+            resolution_notes = null,
+            redacted_at = run_started_at
         where status in ('completed', 'cancelled')
           and processed_at is not null
           and processed_at < cutoff
-          and reason is not null
-          and reason <> '[Redacted under retention policy]';
+          and redacted_at is null;
         get diagnostics affected = row_count;
 
         update public.data_correction_requests
         set current_value = null,
             requested_value = '[Redacted under retention policy]',
-            reason = '[Redacted under retention policy]'
+            reason = '[Redacted under retention policy]',
+            resolution_notes = null,
+            redacted_at = run_started_at
         where status in ('resolved', 'rejected')
           and resolved_at is not null
           and resolved_at < cutoff
-          and reason <> '[Redacted under retention policy]';
+          and redacted_at is null;
         get diagnostics sub_affected = row_count;
 
         affected := affected + sub_affected;
@@ -371,15 +405,19 @@ begin
         where status = 'rejected'
           and decided_at is not null
           and decided_at < cutoff
-          and applicant_name <> 'Redacted Applicant';
+          and redacted_at is null;
       else
-        select coalesce(array_agg(resume_path) filter (where resume_path is not null), '{}'::text[])
-        into purged_resume_paths
+        -- Queue private storage object paths durably BEFORE clearing resume_path
+        -- so storage removal can safely retry if storage API fails.
+        insert into public.data_retention_storage_deletions (bucket_id, object_path)
+        select 'recruitment-resumes', resume_path
         from public.recruitment_applications
         where status = 'rejected'
           and decided_at is not null
           and decided_at < cutoff
-          and applicant_name <> 'Redacted Applicant';
+          and redacted_at is null
+          and resume_path is not null
+        on conflict (bucket_id, object_path) do nothing;
 
         update public.recruitment_applications
         set applicant_name = 'Redacted Applicant',
@@ -396,11 +434,12 @@ begin
             reason_for_joining = '[Redacted under retention policy]',
             intended_contribution = '[Redacted under retention policy]',
             availability = '[Redacted]',
+            redacted_at = run_started_at,
             updated_at = now()
         where status = 'rejected'
           and decided_at is not null
           and decided_at < cutoff
-          and applicant_name <> 'Redacted Applicant';
+          and redacted_at is null;
         get diagnostics affected = row_count;
       end if;
     end if;
@@ -453,19 +492,66 @@ begin
     )
   );
 
+  -- Return all unconfirmed queued resume deletions (including retries from any
+  -- previously failed storage removal) on live runs.
+  if not coalesce(p_dry_run, false) then
+    select coalesce(array_agg(object_path order by queued_at asc), '{}'::text[])
+    into pending_resume_paths
+    from public.data_retention_storage_deletions
+    where bucket_id = 'recruitment-resumes'
+      and deleted_at is null;
+  end if;
+
   return jsonb_build_object(
     'run_id', created_run_id,
     'trigger_source', effective_source,
     'dry_run', coalesce(p_dry_run, false),
     'total_affected', total_count,
     'categories', category_summary,
-    'purged_resume_paths', to_jsonb(purged_resume_paths)
+    'pending_resume_paths', to_jsonb(pending_resume_paths)
   );
 end;
 $$;
 
 revoke all on function public.execute_data_retention_job(boolean, text) from public, anon;
 grant execute on function public.execute_data_retention_job(boolean, text) to authenticated, service_role;
+
+create or replace function public.mark_retention_storage_deleted(
+  p_bucket_id text,
+  p_object_paths text[]
+)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  caller_role text := coalesce(auth.role(), '');
+  updated_count integer := 0;
+begin
+  if caller_role <> 'service_role'
+     and not (caller_role = 'authenticated' and public.has_active_privacy_manager_permission()) then
+    raise exception 'Retention storage acknowledgement requires service role or active AAL2 user-management permission'
+      using errcode = '42501';
+  end if;
+
+  if p_bucket_id is null or p_object_paths is null or coalesce(array_length(p_object_paths, 1), 0) = 0 then
+    return 0;
+  end if;
+
+  update public.data_retention_storage_deletions
+  set deleted_at = now()
+  where bucket_id = p_bucket_id
+    and object_path = any(p_object_paths)
+    and deleted_at is null;
+
+  get diagnostics updated_count = row_count;
+  return updated_count;
+end;
+$$;
+
+revoke all on function public.mark_retention_storage_deleted(text, text[]) from public, anon;
+grant execute on function public.mark_retention_storage_deleted(text, text[]) to authenticated, service_role;
 
 create or replace function public.list_data_retention_overview()
 returns jsonb

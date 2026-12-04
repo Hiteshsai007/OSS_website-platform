@@ -203,13 +203,15 @@ export async function runDataRetentionJobAction(
 
   const result = (data ?? {}) as {
     total_affected?: number;
-    purged_resume_paths?: unknown;
+    pending_resume_paths?: unknown;
   };
   const totalAffected = typeof result.total_affected === "number" ? result.total_affected : 0;
 
   let storageWarning = "";
-  const resumePaths = Array.isArray(result.purged_resume_paths)
-    ? result.purged_resume_paths.filter((item): item is string => typeof item === "string" && item.length > 0)
+  const resumePaths = Array.isArray(result.pending_resume_paths)
+    ? result.pending_resume_paths.filter(
+        (item): item is string => typeof item === "string" && item.length > 0,
+      )
     : [];
 
   if (!parsed.data.dryRun && resumePaths.length > 0) {
@@ -221,8 +223,19 @@ export async function runDataRetentionJobAction(
       if (storageError) {
         console.error("Failed to remove redacted recruitment resumes from storage:", storageError);
         storageWarning =
-          " Database rows were anonymized, but resume file cleanup reported an error—check server logs.";
+          " Database rows were anonymized, and pending resume deletions remain queued for retry.";
+      } else {
+        const { error: ackError } = await supabase.rpc("mark_retention_storage_deleted", {
+          p_bucket_id: "recruitment-resumes",
+          p_object_paths: resumePaths,
+        });
+        if (ackError) {
+          console.error("Failed to acknowledge deleted retention resumes:", ackError);
+        }
       }
+    } else {
+      storageWarning =
+        " Database rows were anonymized; resume file cleanup remains queued for the scheduled retention job.";
     }
   }
 

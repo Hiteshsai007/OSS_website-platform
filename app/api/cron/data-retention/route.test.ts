@@ -62,7 +62,7 @@ describe("GET /api/cron/data-retention", () => {
         dry_run: true,
         total_affected: 3,
         categories: { read_notifications: { affected: 3 } },
-        purged_resume_paths: [],
+        pending_resume_paths: [],
       },
       error: null,
     });
@@ -84,21 +84,23 @@ describe("GET /api/cron/data-retention", () => {
     expect(body.completed).toBe(true);
     expect(body.dry_run).toBe(true);
     expect(body.total_affected).toBe(3);
-    expect(body.purged_resume_paths).toBeUndefined();
+    expect(body.pending_resume_paths).toBeUndefined();
   });
 
-  it("runs live retention job, removes redacted recruitment resumes from storage, and omits raw paths from response", async () => {
-    rpcMock.mockResolvedValue({
-      data: {
-        run_id: "run-2",
-        trigger_source: "scheduled_cron",
-        dry_run: false,
-        total_affected: 4,
-        categories: { rejected_recruitment_applications: { affected: 1 } },
-        purged_resume_paths: ["u1/c1/11111111-1111-4111-8111-111111111111.pdf"],
-      },
-      error: null,
-    });
+  it("removes pending resumes, acknowledges deletion in DB, and omits raw paths from response", async () => {
+    rpcMock
+      .mockResolvedValueOnce({
+        data: {
+          run_id: "run-2",
+          trigger_source: "scheduled_cron",
+          dry_run: false,
+          total_affected: 4,
+          categories: { rejected_recruitment_applications: { affected: 1 } },
+          pending_resume_paths: ["u1/c1/11111111-1111-4111-8111-111111111111.pdf"],
+        },
+        error: null,
+      })
+      .mockResolvedValueOnce({ data: 1, error: null });
 
     const req = new NextRequest("https://example.com/api/cron/data-retention", {
       headers: { Authorization: "Bearer super-secret-cron-token" },
@@ -110,10 +112,41 @@ describe("GET /api/cron/data-retention", () => {
     expect(removeMock).toHaveBeenCalledWith([
       "u1/c1/11111111-1111-4111-8111-111111111111.pdf",
     ]);
+    expect(rpcMock).toHaveBeenNthCalledWith(2, "mark_retention_storage_deleted", {
+      p_bucket_id: "recruitment-resumes",
+      p_object_paths: ["u1/c1/11111111-1111-4111-8111-111111111111.pdf"],
+    });
 
     const body = await res.json();
     expect(body.resumes_purged).toBe(1);
-    expect(body.storage_cleanup_failed).toBe(false);
-    expect(body.purged_resume_paths).toBeUndefined();
+    expect(body.pending_resume_paths).toBeUndefined();
+  });
+
+  it("returns 503 without acknowledging queue entries when storage deletion fails so workflow retries", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    rpcMock.mockResolvedValueOnce({
+      data: {
+        run_id: "run-3",
+        trigger_source: "scheduled_cron",
+        dry_run: false,
+        total_affected: 1,
+        categories: {},
+        pending_resume_paths: ["u1/c1/22222222-2222-4222-8222-222222222222.pdf"],
+      },
+      error: null,
+    });
+    removeMock.mockResolvedValueOnce({ data: null, error: { message: "Storage unreachable" } });
+
+    const req = new NextRequest("https://example.com/api/cron/data-retention", {
+      headers: { Authorization: "Bearer super-secret-cron-token" },
+    });
+    const res = await GET(req);
+
+    expect(res.status).toBe(503);
+    expect(rpcMock).toHaveBeenCalledTimes(1);
+    const body = await res.json();
+    expect(body.completed).toBe(false);
+    expect(body.pending_resumes).toBe(1);
+    errorSpy.mockRestore();
   });
 });
