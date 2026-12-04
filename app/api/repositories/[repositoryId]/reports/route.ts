@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { apiSuccess } from "@/lib/http/api-response";
+import { apiError, apiSuccess } from "@/lib/http/api-response";
 import { getRepositoryReportData, serializeIssuesToCsv } from "@/lib/issues/reports";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -10,6 +10,20 @@ export async function GET(
   const { repositoryId } = await context.params;
   const format = request.nextUrl.searchParams.get("format");
   const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    return apiError("SERVICE_UNAVAILABLE", "Database service is not configured.", 503);
+  }
+
+  const { data: canExportReports } = await supabase.rpc("has_permission", {
+    required_permission: "issues.export_reports",
+  });
+  if (!canExportReports) {
+    return apiError(
+      "FORBIDDEN",
+      "You do not have permission to export repository issue reports.",
+      403,
+    );
+  }
 
   const { issues, report } = await getRepositoryReportData(supabase, repositoryId);
 

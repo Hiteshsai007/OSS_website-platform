@@ -1016,6 +1016,47 @@ on public.project_repositories for all to authenticated
 using (public.is_project_maintainer(project_id))
 with check (public.is_project_maintainer(project_id));
 
+create or replace function public.enforce_project_repository_privacy_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  -- Allow server/service_role and superuser migrations to set authoritative GitHub privacy metadata
+  if auth.uid() is null or auth.role() = 'service_role' then
+    return new;
+  end if;
+
+  if tg_op = 'INSERT' then
+    if new.is_private = false
+       or new.github_repository_id is not null
+       or new.github_installation_id is not null
+       or new.github_last_synced_at is not null
+       or new.last_sync_status is distinct from 'idle' then
+      raise exception 'GitHub repository privacy and sync metadata are server-managed'
+        using errcode = '42501';
+    end if;
+    return new;
+  end if;
+
+  if new.is_private is distinct from old.is_private
+     or new.github_repository_id is distinct from old.github_repository_id
+     or new.github_installation_id is distinct from old.github_installation_id
+     or new.github_last_synced_at is distinct from old.github_last_synced_at
+     or new.last_sync_status is distinct from old.last_sync_status then
+    raise exception 'GitHub repository privacy and sync metadata are server-managed'
+      using errcode = '42501';
+  end if;
+
+  return new;
+end;
+$$;
+
+create trigger trg_project_repositories_privacy_guard
+  before insert or update on public.project_repositories
+  for each row execute function public.enforce_project_repository_privacy_guard();
+
 create policy issue_workflows_read
 on public.issue_workflows for select to anon, authenticated
 using (public.can_view_project_repository(repository_id));
@@ -1551,14 +1592,42 @@ with check (
 );
 
 create policy issue_reactions_read on public.issue_reactions for select to anon, authenticated
-using (exists (
-  select 1 from public.issues i
-  where i.id = issue_reactions.issue_id and public.can_view_project_repository(i.repository_id)
-));
+using (
+  public.can_view_issue(issue_id)
+  and (
+    comment_id is null
+    or exists (
+      select 1
+      from public.issue_comments c
+      join public.issues i on i.id = c.issue_id
+      where c.id = issue_reactions.comment_id
+        and c.issue_id = issue_reactions.issue_id
+        and (not c.is_internal or public.is_project_maintainer(i.project_id))
+    )
+  )
+);
 
 create policy issue_reactions_owner on public.issue_reactions for all to authenticated
-using (user_id = (select auth.uid()))
-with check (user_id = (select auth.uid()) and public.is_verified_active_user());
+using (
+  user_id = (select auth.uid())
+  and public.can_view_issue(issue_id)
+)
+with check (
+  user_id = (select auth.uid())
+  and public.is_verified_active_user()
+  and public.can_view_issue(issue_id)
+  and (
+    comment_id is null
+    or exists (
+      select 1
+      from public.issue_comments c
+      join public.issues i on i.id = c.issue_id
+      where c.id = issue_reactions.comment_id
+        and c.issue_id = issue_reactions.issue_id
+        and (not c.is_internal or public.is_project_maintainer(i.project_id))
+    )
+  )
+);
 
 -- Attachments (access checked via signed URL API + maintainer/view permissions)
 create policy issue_attachments_read on public.issue_attachments for select to anon, authenticated
@@ -1599,7 +1668,19 @@ using (
 
 create policy issue_saved_filters_write on public.issue_saved_filters for all to authenticated
 using (owner_user_id = (select auth.uid()))
-with check (owner_user_id = (select auth.uid()) and public.is_verified_active_user());
+with check (
+  owner_user_id = (select auth.uid())
+  and public.is_verified_active_user()
+  and public.can_view_project_repository(repository_id)
+  and (
+    visibility = 'private'
+    or exists (
+      select 1 from public.project_repositories pr
+      where pr.id = issue_saved_filters.repository_id
+        and public.is_project_maintainer(pr.project_id)
+    )
+  )
+);
 
 create policy issue_custom_field_definitions_read on public.issue_custom_field_definitions for select to anon, authenticated
 using (public.can_view_project_repository(repository_id));
@@ -1807,3 +1888,21 @@ using (
     where pr.id = github_sync_operations.repository_id and public.is_project_maintainer(pr.project_id)
   )
 );
+
+-- Aggregate comment counts per issue under caller's RLS (avoids PostgREST 1,000-row cap)
+create or replace function public.get_issue_comment_counts(target_issue_ids uuid[])
+returns table (issue_id uuid, comment_count integer)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select c.issue_id, count(*)::integer as comment_count
+  from public.issue_comments c
+  where c.issue_id = any(target_issue_ids)
+    and not c.is_deleted
+    and not c.is_internal
+  group by c.issue_id;
+$$;
+
+grant execute on function public.get_issue_comment_counts(uuid[]) to anon, authenticated, service_role;

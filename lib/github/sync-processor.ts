@@ -294,10 +294,18 @@ export async function upsertRepositoryIssueFromGitHub(
       : null;
 
   const parsedBodySections = parseStructuredGitHubIssueBody(ghIssue.body ?? "");
-  const nextEnv = parsedBodySections.environment ?? existing?.environment ?? null;
-  const nextRepro = parsedBodySections.reproductionSteps ?? existing?.reproduction_steps ?? null;
-  const nextExpected = parsedBodySections.expectedBehavior ?? existing?.expected_behavior ?? null;
-  const nextActual = parsedBodySections.actualBehavior ?? existing?.actual_behavior ?? null;
+  const nextEnv = parsedBodySections.hasManagedSections
+    ? parsedBodySections.environment
+    : (parsedBodySections.environment ?? existing?.environment ?? null);
+  const nextRepro = parsedBodySections.hasManagedSections
+    ? parsedBodySections.reproductionSteps
+    : (parsedBodySections.reproductionSteps ?? existing?.reproduction_steps ?? null);
+  const nextExpected = parsedBodySections.hasManagedSections
+    ? parsedBodySections.expectedBehavior
+    : (parsedBodySections.expectedBehavior ?? existing?.expected_behavior ?? null);
+  const nextActual = parsedBodySections.hasManagedSections
+    ? parsedBodySections.actualBehavior
+    : (parsedBodySections.actualBehavior ?? existing?.actual_behavior ?? null);
 
   const issueFields = {
     project_id: repository.project_id,
@@ -924,10 +932,13 @@ export async function processPendingGitHubSyncJobs(
         }
       }
 
+      const isConfidentialCommentCleanup =
+        job.operation_type === "comment.delete" && payload.confidentialCleanup === true;
+
       const [{ data: repo }, tokenResult] = await Promise.all([
         supabase
           .from("project_repositories")
-          .select("id, full_name")
+          .select("id, full_name, sync_enabled, is_active")
           .eq("id", job.repository_id)
           .maybeSingle(),
         getValidUserGitHubAccessToken(supabase, job.actor_user_id),
@@ -936,6 +947,31 @@ export async function processPendingGitHubSyncJobs(
       if (!repo) {
         throw new GitHubSyncWriteError("Repository link no longer exists.", "not_found", 404, false);
       }
+
+      if ((!repo.sync_enabled || !repo.is_active) && !isConfidentialCommentCleanup) {
+        await supabase
+          .from("github_sync_jobs")
+          .update({
+            status: "completed",
+            completed_at: new Date().toISOString(),
+            last_error: "Skipped: repository synchronization is disabled or inactive",
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", job.id);
+        await recordSyncOperation(supabase, {
+          repositoryId: job.repository_id,
+          issueId: job.issue_id,
+          actorUserId: job.actor_user_id,
+          direction: "outbound",
+          operationType: job.operation_type,
+          correlationId: job.correlation_id,
+          outcome: "skipped",
+          message: "Repository synchronization disabled or inactive",
+        });
+        succeeded += 1;
+        continue;
+      }
+
       if (!tokenResult.ok) {
         throw new GitHubSyncWriteError(tokenResult.message, tokenResult.code, 401, false);
       }
@@ -981,9 +1017,27 @@ export async function processPendingGitHubSyncJobs(
         if (job.comment_id) {
           const { data: existingComment } = await supabase
             .from("issue_comments")
-            .select("github_comment_id")
+            .select("github_comment_id, is_internal")
             .eq("id", job.comment_id)
             .maybeSingle();
+          if (existingComment?.is_internal) {
+            alreadySyncedGhCommentId = null;
+            await supabase
+              .from("issue_comments")
+              .update({ sync_state: "local_only", sync_error: null })
+              .eq("id", job.comment_id);
+            await supabase
+              .from("github_sync_jobs")
+              .update({
+                status: "completed",
+                completed_at: new Date().toISOString(),
+                last_error: "Skipped: internal comment",
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", job.id);
+            succeeded += 1;
+            continue;
+          }
           alreadySyncedGhCommentId = existingComment?.github_comment_id ?? null;
         }
 
@@ -992,7 +1046,54 @@ export async function processPendingGitHubSyncJobs(
           (await writer.createComment(repo.full_name, payload.issueNumber, String(payload.body ?? ""))).data?.id ??
           null;
 
-        if (job.comment_id && ghCommentId) {
+        // Post-publish confidentiality recheck: if the issue turned confidential while in flight, remove from GitHub.
+        let becameConfidential = false;
+        if (job.issue_id && ghCommentId) {
+          const { data: latestIssue } = await supabase
+            .from("issues")
+            .select("is_confidential")
+            .eq("id", job.issue_id)
+            .maybeSingle();
+          becameConfidential = Boolean(latestIssue?.is_confidential);
+        }
+
+        if (becameConfidential && ghCommentId) {
+          let cleanupFailed = false;
+          try {
+            await writer.deleteComment(repo.full_name, ghCommentId);
+          } catch (delErr) {
+            if (!(delErr instanceof GitHubSyncWriteError && delErr.status === 404)) {
+              cleanupFailed = true;
+            }
+          }
+
+          if (job.comment_id) {
+            await supabase
+              .from("issue_comments")
+              .update({
+                github_comment_id: cleanupFailed ? ghCommentId : null,
+                sync_state: cleanupFailed ? "sync_failed" : "local_only",
+                sync_error: cleanupFailed
+                  ? "Issue became confidential during sync; scheduled GitHub comment cleanup."
+                  : null,
+              })
+              .eq("id", job.comment_id);
+          }
+
+          if (cleanupFailed) {
+            await enqueueGitHubSyncJob(supabase, {
+              repositoryId: job.repository_id,
+              issueId: job.issue_id,
+              commentId: job.comment_id,
+              actorUserId: job.actor_user_id,
+              operationType: "comment.delete",
+              payload: { githubCommentId: ghCommentId, confidentialCleanup: true },
+              correlationId: job.correlation_id,
+              lastError: "Issue became confidential during queued comment publish.",
+              delaySeconds: 15,
+            });
+          }
+        } else if (job.comment_id && ghCommentId) {
           const { error: commentSaveError } = await supabase
             .from("issue_comments")
             .update({
@@ -1149,6 +1250,70 @@ async function syncGitHubIssueComments(
   }
 }
 
+type ReconciliationCursorState = {
+  nextPage: number | null;
+  pullStartedAt: string;
+  forceFull: boolean;
+  pendingCommentBackfills: Array<{ issueId: string; issueNumber: number }>;
+};
+
+export function parseReconciliationCursor(
+  rawCursor: string | null | undefined,
+  defaultPullStartedAt: string,
+  defaultForceFull: boolean,
+): ReconciliationCursorState {
+  if (!rawCursor) {
+    return {
+      nextPage: 1,
+      pullStartedAt: defaultPullStartedAt,
+      forceFull: defaultForceFull,
+      pendingCommentBackfills: [],
+    };
+  }
+
+  const trimmed = rawCursor.trim();
+  if (/^\d+$/.test(trimmed)) {
+    return {
+      nextPage: Math.max(1, Number.parseInt(trimmed, 10) || 1),
+      pullStartedAt: defaultPullStartedAt,
+      forceFull: defaultForceFull,
+      pendingCommentBackfills: [],
+    };
+  }
+
+  try {
+    const parsed = JSON.parse(trimmed) as Partial<ReconciliationCursorState>;
+    const backfills = Array.isArray(parsed.pendingCommentBackfills)
+      ? parsed.pendingCommentBackfills.filter(
+          (item): item is { issueId: string; issueNumber: number } =>
+            typeof item === "object" &&
+            item !== null &&
+            typeof item.issueId === "string" &&
+            typeof item.issueNumber === "number",
+        )
+      : [];
+    return {
+      nextPage:
+        parsed.nextPage === null
+          ? null
+          : Math.max(1, Number(parsed.nextPage ?? 1) || 1),
+      pullStartedAt:
+        typeof parsed.pullStartedAt === "string" && parsed.pullStartedAt
+          ? parsed.pullStartedAt
+          : defaultPullStartedAt,
+      forceFull: typeof parsed.forceFull === "boolean" ? parsed.forceFull : defaultForceFull,
+      pendingCommentBackfills: backfills,
+    };
+  } catch {
+    return {
+      nextPage: 1,
+      pullStartedAt: defaultPullStartedAt,
+      forceFull: defaultForceFull,
+      pendingCommentBackfills: [],
+    };
+  }
+}
+
 export async function reconcileProjectRepositoryIssues(
   supabase: SupabaseClient,
   github: GitHubAppClient,
@@ -1195,10 +1360,32 @@ export async function reconcileProjectRepositoryIssues(
 
     repositoriesAttempted += 1;
     const isForcedReset = options?.sinceOverride === null;
-    const effectiveSince =
-      options?.sinceOverride !== undefined ? options.sinceOverride : (repo.github_last_synced_at ?? null);
-    const startPage = isForcedReset ? 1 : Math.max(1, Number(repo.github_sync_cursor ?? 1) || 1);
-    const pullStartedAt = new Date().toISOString();
+    const runStartedAt = new Date().toISOString();
+    const cursorState: ReconciliationCursorState = isForcedReset
+      ? {
+          nextPage: 1,
+          pullStartedAt: runStartedAt,
+          forceFull: true,
+          pendingCommentBackfills: [],
+        }
+      : parseReconciliationCursor(repo.github_sync_cursor, runStartedAt, false);
+
+    const effectiveSince = cursorState.forceFull
+      ? null
+      : options?.sinceOverride !== undefined
+        ? options.sinceOverride
+        : (repo.github_last_synced_at ?? null);
+
+    const saveCursorProgress = async (state: ReconciliationCursorState) => {
+      await supabase
+        .from("project_repositories")
+        .update({
+          github_sync_cursor: JSON.stringify(state),
+          last_sync_status: "pending",
+          last_sync_error: null,
+        })
+        .eq("id", repo.id);
+    };
 
     try {
       // Refresh authoritative repository privacy metadata on each sync so private repos
@@ -1229,83 +1416,142 @@ export async function reconcileProjectRepositoryIssues(
         // Proceed with existing privacy flag if metadata lookup fails (public fallback checks below).
       }
 
-      const collectedIssues: unknown[] = [];
-      let usedPublicFallback = false;
-      let nextContinuationCursor: string | null = null;
+      // 1. Drain any previously deferred/failed comment backfills first.
+      const remainingBackfills = new Map<string, { issueId: string; issueNumber: number }>();
+      for (const item of cursorState.pendingCommentBackfills) {
+        remainingBackfills.set(item.issueId, item);
+      }
 
-      try {
-        for (let page = startPage; page < startPage + maxPages; page += 1) {
-          if (Date.now() >= deadlineMs) {
-            nextContinuationCursor = String(page);
-            break;
-          }
-          const basePath = `/repos/${repo.full_name}/issues?state=all&per_page=100&page=${page}`;
-          const path = effectiveSince ? `${basePath}&since=${encodeURIComponent(effectiveSince)}` : basePath;
-          const pageItems = await github.getJson(path);
-          if (!Array.isArray(pageItems) || pageItems.length === 0) {
-            nextContinuationCursor = null;
-            break;
-          }
-          collectedIssues.push(...pageItems);
-          if (pageItems.length < 100) {
-            nextContinuationCursor = null;
-            break;
-          }
-          if (page === startPage + maxPages - 1) {
-            nextContinuationCursor = String(page + 1);
-          }
+      for (const item of [...remainingBackfills.values()]) {
+        if (Date.now() >= deadlineMs) {
+          break;
         }
-      } catch (appError) {
-        if (effectiveIsPrivate) {
-          throw appError;
-        }
-        const publicSnapshot = await fetchPublicGitHubRepoSnapshot(repo.full_name);
-        if (publicSnapshot.issues.length > 0 || !publicSnapshot.rateLimited) {
-          collectedIssues.push(...publicSnapshot.issues);
-          usedPublicFallback = true;
-          nextContinuationCursor = null;
-        } else {
-          throw appError;
+        try {
+          await syncGitHubIssueComments(supabase, github, repo.full_name, item.issueNumber, item.issueId);
+          remainingBackfills.delete(item.issueId);
+        } catch {
+          // Retain in cursor so a later run retries before advancing github_last_synced_at.
         }
       }
 
-      for (const rawIssue of collectedIssues) {
-        const result = await upsertRepositoryIssueFromGitHub(supabase, repo, rawIssue, "reconciliation");
-        if (result.issueId) {
-          if (result.decision === "apply_inbound") {
-            issuesUpserted += 1;
-          }
-          const parsedRaw = rawIssue as { number?: number; comments?: number; pull_request?: unknown };
-          if (
-            !usedPublicFallback &&
-            Date.now() < deadlineMs &&
-            parsedRaw.pull_request === undefined &&
-            typeof parsedRaw.number === "number" &&
-            (parsedRaw.comments ?? 0) > 0
-          ) {
-            try {
-              await syncGitHubIssueComments(supabase, github, repo.full_name, parsedRaw.number, result.issueId);
-            } catch {
-              // Best-effort comment backfill should not fail repository issue sync.
+      let nextPageToFetch = cursorState.nextPage;
+      let pagesProcessed = 0;
+
+      // 2. Fetch, upsert, and persist cursor progress ONE page at a time within the deadline.
+      if (nextPageToFetch !== null && Date.now() < deadlineMs) {
+        try {
+          while (nextPageToFetch !== null && pagesProcessed < maxPages) {
+            if (Date.now() >= deadlineMs) {
+              break;
+            }
+            const currentPage: number = nextPageToFetch;
+            const basePath = `/repos/${repo.full_name}/issues?state=all&per_page=100&page=${currentPage}`;
+            const path = effectiveSince ? `${basePath}&since=${encodeURIComponent(effectiveSince)}` : basePath;
+            const pageItems = await github.getJson(path);
+
+            if (!Array.isArray(pageItems) || pageItems.length === 0) {
+              nextPageToFetch = null;
+              break;
+            }
+
+            let hitDeadlineMidPage = false;
+            for (const rawIssue of pageItems) {
+              if (Date.now() >= deadlineMs) {
+                hitDeadlineMidPage = true;
+                break;
+              }
+              const result = await upsertRepositoryIssueFromGitHub(supabase, repo, rawIssue, "reconciliation");
+              if (result.issueId) {
+                if (result.decision === "apply_inbound") {
+                  issuesUpserted += 1;
+                }
+                const parsedRaw = rawIssue as { number?: number; comments?: number; pull_request?: unknown };
+                if (
+                  parsedRaw.pull_request === undefined &&
+                  typeof parsedRaw.number === "number" &&
+                  (parsedRaw.comments ?? 0) > 0
+                ) {
+                  if (Date.now() < deadlineMs) {
+                    try {
+                      await syncGitHubIssueComments(
+                        supabase,
+                        github,
+                        repo.full_name,
+                        parsedRaw.number,
+                        result.issueId,
+                      );
+                      remainingBackfills.delete(result.issueId);
+                    } catch {
+                      remainingBackfills.set(result.issueId, {
+                        issueId: result.issueId,
+                        issueNumber: parsedRaw.number,
+                      });
+                    }
+                  } else {
+                    remainingBackfills.set(result.issueId, {
+                      issueId: result.issueId,
+                      issueNumber: parsedRaw.number,
+                    });
+                  }
+                }
+              }
+            }
+
+            if (hitDeadlineMidPage) {
+              nextPageToFetch = currentPage;
+              await saveCursorProgress({
+                nextPage: nextPageToFetch,
+                pullStartedAt: cursorState.pullStartedAt,
+                forceFull: cursorState.forceFull,
+                pendingCommentBackfills: [...remainingBackfills.values()],
+              });
+              break;
+            }
+
+            pagesProcessed += 1;
+            nextPageToFetch = pageItems.length < 100 ? null : currentPage + 1;
+
+            if (nextPageToFetch !== null || remainingBackfills.size > 0) {
+              await saveCursorProgress({
+                nextPage: nextPageToFetch,
+                pullStartedAt: cursorState.pullStartedAt,
+                forceFull: cursorState.forceFull,
+                pendingCommentBackfills: [...remainingBackfills.values()],
+              });
             }
           }
+        } catch (appError) {
+          if (effectiveIsPrivate) {
+            throw appError;
+          }
+          const publicSnapshot = await fetchPublicGitHubRepoSnapshot(repo.full_name);
+          if (publicSnapshot.issues.length > 0 || !publicSnapshot.rateLimited) {
+            for (const rawIssue of publicSnapshot.issues) {
+              const result = await upsertRepositoryIssueFromGitHub(supabase, repo, rawIssue, "reconciliation");
+              if (result.issueId && result.decision === "apply_inbound") {
+                issuesUpserted += 1;
+              }
+            }
+            nextPageToFetch = null;
+          } else {
+            throw appError;
+          }
         }
       }
 
-      if (nextContinuationCursor) {
-        await supabase
-          .from("project_repositories")
-          .update({
-            github_sync_cursor: nextContinuationCursor,
-            last_sync_status: "pending",
-            last_sync_error: null,
-          })
-          .eq("id", repo.id);
+      const pendingBackfillsList = [...remainingBackfills.values()];
+      if (nextPageToFetch !== null || pendingBackfillsList.length > 0) {
+        await saveCursorProgress({
+          nextPage: nextPageToFetch,
+          pullStartedAt: cursorState.pullStartedAt,
+          forceFull: cursorState.forceFull,
+          pendingCommentBackfills: pendingBackfillsList,
+        });
       } else {
         await supabase
           .from("project_repositories")
           .update({
-            github_last_synced_at: pullStartedAt,
+            github_last_synced_at: cursorState.pullStartedAt,
             github_sync_cursor: null,
             last_sync_status: "healthy",
             last_sync_error: null,

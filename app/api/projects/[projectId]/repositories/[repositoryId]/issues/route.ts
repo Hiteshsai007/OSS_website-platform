@@ -82,18 +82,28 @@ export async function POST(
     actor.user.id,
   );
 
-  // Only maintainers/triage can assign someone else or set confidential/milestone on creation unless allowed
+  // Enforce maintainer-only triage/classification/confidentiality fields before privileged insert
+  const isConfidential = perms.isMaintainer ? input.is_confidential : false;
   const assigneeUserId = perms.isMaintainer ? (input.assignee_user_id ?? null) : null;
+  const milestoneId = perms.isMaintainer ? (input.milestone_id ?? null) : null;
+  const componentId = perms.isMaintainer ? (input.component_id ?? null) : null;
+  const affectedVersionId = perms.isMaintainer ? (input.affected_version_id ?? null) : null;
+  const targetVersionId = perms.isMaintainer ? (input.target_version_id ?? null) : null;
+  const parentIssueId = perms.isMaintainer ? (input.parent_issue_id ?? null) : null;
+  const epicIssueId = perms.isMaintainer ? (input.epic_issue_id ?? null) : null;
+  const storyPoints = perms.isMaintainer ? (input.story_points ?? null) : null;
+  const dueDate = perms.isMaintainer ? (input.due_date ?? null) : null;
+  const labelIds = perms.isMaintainer ? input.label_ids : [];
   const correlationId = randomUUID();
 
   const linkValidationError = await validateIssueRepositoryLinks(actor.secretSupabase, repo.id, {
-    label_ids: input.label_ids,
-    milestone_id: input.milestone_id ?? null,
-    component_id: input.component_id ?? null,
-    affected_version_id: input.affected_version_id ?? null,
-    target_version_id: input.target_version_id ?? null,
-    parent_issue_id: input.parent_issue_id ?? null,
-    epic_issue_id: input.epic_issue_id ?? null,
+    label_ids: labelIds,
+    milestone_id: milestoneId,
+    component_id: componentId,
+    affected_version_id: affectedVersionId,
+    target_version_id: targetVersionId,
+    parent_issue_id: parentIssueId,
+    epic_issue_id: epicIssueId,
   });
   if (linkValidationError) {
     return apiError("INVALID_REPOSITORY_REFERENCE", linkValidationError, 400);
@@ -133,7 +143,7 @@ export async function POST(
     }
   }
 
-  const shouldSyncGitHub = repo.sync_enabled && input.sync_to_github && !input.is_confidential;
+  const shouldSyncGitHub = repo.sync_enabled && input.sync_to_github && !isConfidential;
   let ghCreated: {
     id: number;
     node_id?: string;
@@ -152,14 +162,14 @@ export async function POST(
     }
 
     const [{ data: selectedLabels }, milestoneRow, assigneeGhRow] = await Promise.all([
-      input.label_ids.length > 0
-        ? actor.secretSupabase.from("issue_labels").select("name").in("id", input.label_ids)
+      labelIds.length > 0
+        ? actor.secretSupabase.from("issue_labels").select("name").in("id", labelIds)
         : Promise.resolve({ data: [] }),
-      input.milestone_id
+      milestoneId
         ? actor.secretSupabase
             .from("repository_milestones")
             .select("github_milestone_number")
-            .eq("id", input.milestone_id)
+            .eq("id", milestoneId)
             .maybeSingle()
         : Promise.resolve({ data: null }),
       assigneeUserId
@@ -265,22 +275,22 @@ export async function POST(
     github_state: "open",
     severity: input.severity,
     priority: input.priority,
-    component_id: input.component_id ?? null,
-    affected_version_id: input.affected_version_id ?? null,
-    target_version_id: input.target_version_id ?? null,
-    milestone_id: input.milestone_id ?? null,
-    parent_issue_id: input.parent_issue_id ?? null,
-    epic_issue_id: input.epic_issue_id ?? null,
+    component_id: componentId,
+    affected_version_id: affectedVersionId,
+    target_version_id: targetVersionId,
+    milestone_id: milestoneId,
+    parent_issue_id: parentIssueId,
+    epic_issue_id: epicIssueId,
     reporter_user_id: actor.user.id,
     reporter_github_login: ghCreated?.userLogin ?? null,
     assignee_user_id: assigneeUserId,
-    story_points: input.story_points ?? null,
-    due_date: input.due_date ?? null,
+    story_points: storyPoints,
+    due_date: dueDate,
     environment: input.environment ?? null,
     reproduction_steps: input.reproduction_steps ?? null,
     expected_behavior: input.expected_behavior ?? null,
     actual_behavior: input.actual_behavior ?? null,
-    is_confidential: input.is_confidential,
+    is_confidential: isConfidential,
     sync_state: syncState,
     correlation_id: correlationId,
     last_synced_at: ghCreated ? new Date().toISOString() : null,
@@ -300,29 +310,66 @@ export async function POST(
   inserted = insertResult.data as Record<string, unknown> | null;
   insertError = insertResult.error;
 
-  // Recover cleanly when a GitHub webhook persisted the newly created issue before our insert ran.
+  // Recover cleanly on unique conflict without ever overwriting an unrelated local-only issue.
   if (insertError?.code === "23505" && ghCreated) {
-    const { data: existingRow } = await actor.secretSupabase
+    // 1. Check if a GitHub webhook already persisted this exact GitHub issue.
+    const { data: existingGitHubRow } = await actor.secretSupabase
       .from("issues")
       .select("id")
       .eq("repository_id", repo.id)
-      .or(`github_issue_id.eq.${ghCreated.id},issue_number.eq.${issueNumber}`)
+      .eq("github_issue_id", ghCreated.id)
       .maybeSingle();
 
-    if (existingRow?.id) {
+    if (existingGitHubRow?.id) {
       const { data: recovered, error: recoverError } = await actor.secretSupabase
         .from("issues")
         .update({
           ...issuePayload,
           updated_at: new Date().toISOString(),
         })
-        .eq("id", existingRow.id)
+        .eq("id", existingGitHubRow.id)
+        .eq("github_issue_id", ghCreated.id)
         .select("*")
         .single();
 
       if (!recoverError && recovered) {
         inserted = recovered as Record<string, unknown>;
         insertError = null;
+      }
+    } else {
+      // 2. Otherwise, a local-only issue (github_issue_id IS NULL) occupies the GitHub issue_number.
+      // Relocate that local-only issue to a freshly allocated number so its comments/attachments/privacy stay intact.
+      const { data: collidingLocal } = await actor.secretSupabase
+        .from("issues")
+        .select("id")
+        .eq("repository_id", repo.id)
+        .eq("issue_number", issueNumber)
+        .is("github_issue_id", null)
+        .maybeSingle();
+
+      if (collidingLocal?.id) {
+        const { data: relocatedNumber } = await actor.secretSupabase.rpc("allocate_repository_issue_number", {
+          target_repository_id: repo.id,
+        });
+        const safeRelocatedNumber = Math.max(Number(relocatedNumber ?? issueNumber + 1), issueNumber + 1);
+        await actor.secretSupabase
+          .from("issues")
+          .update({ issue_number: safeRelocatedNumber })
+          .eq("id", collidingLocal.id)
+          .is("github_issue_id", null);
+
+        const retryResult = await actor.secretSupabase
+          .from("issues")
+          .insert(issuePayload)
+          .select("*")
+          .single();
+
+        if (!retryResult.error && retryResult.data) {
+          inserted = retryResult.data as Record<string, unknown>;
+          insertError = null;
+        } else {
+          insertError = retryResult.error;
+        }
       }
     }
   }
@@ -333,11 +380,11 @@ export async function POST(
 
   const insertedId = String(inserted.id);
 
-  if (input.label_ids.length > 0) {
+  if (labelIds.length > 0) {
     await actor.secretSupabase
       .from("issue_label_links")
       .upsert(
-        input.label_ids.map((labelId) => ({ issue_id: insertedId, label_id: labelId })),
+        labelIds.map((labelId) => ({ issue_id: insertedId, label_id: labelId })),
         { onConflict: "issue_id,label_id", ignoreDuplicates: true },
       );
   }

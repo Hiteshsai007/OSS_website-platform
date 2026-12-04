@@ -412,17 +412,57 @@ async function fetchCommentCountsByIssueIds(
   const chunkSize = 200;
   for (let i = 0; i < issueIds.length; i += chunkSize) {
     const chunk = issueIds.slice(i, i + chunkSize);
-    const { data: commentRows } = await supabase
-      .from("issue_comments")
-      .select("issue_id")
-      .in("issue_id", chunk)
-      .eq("is_deleted", false)
-      .eq("is_internal", false);
-    for (const row of commentRows ?? []) {
-      counts.set(row.issue_id, (counts.get(row.issue_id) ?? 0) + 1);
+    const { data: rpcRows, error: rpcError } = await supabase.rpc("get_issue_comment_counts", {
+      target_issue_ids: chunk,
+    });
+    if (!rpcError && Array.isArray(rpcRows)) {
+      for (const row of rpcRows as Array<{ issue_id: string; comment_count: number }>) {
+        counts.set(row.issue_id, Number(row.comment_count ?? 0));
+      }
+      continue;
+    }
+
+    // Paginated fallback if the RPC is unavailable in a given environment.
+    const batchSize = 1000;
+    for (let offset = 0; ; offset += batchSize) {
+      const { data: commentRows } = await supabase
+        .from("issue_comments")
+        .select("issue_id")
+        .in("issue_id", chunk)
+        .eq("is_deleted", false)
+        .eq("is_internal", false)
+        .order("id", { ascending: true })
+        .range(offset, offset + batchSize - 1);
+      const rows = commentRows ?? [];
+      for (const row of rows) {
+        counts.set(row.issue_id, (counts.get(row.issue_id) ?? 0) + 1);
+      }
+      if (rows.length < batchSize) break;
     }
   }
   return counts;
+}
+
+export async function listAllRepositoryIssues(
+  supabase: SupabaseClient | null,
+  repositoryId: string,
+  filters: Omit<RepositoryIssueFilters, "page" | "pageSize"> = {},
+): Promise<IssueSummaryRow[]> {
+  if (!supabase) return [];
+  const allIssues: IssueSummaryRow[] = [];
+  const pageSize = 100;
+  for (let page = 1; ; page += 1) {
+    const res = await searchRepositoryIssues(supabase, repositoryId, {
+      ...filters,
+      page,
+      pageSize,
+    });
+    allIssues.push(...res.issues);
+    if (res.issues.length < pageSize || allIssues.length >= res.total) {
+      break;
+    }
+  }
+  return allIssues;
 }
 
 export async function searchRepositoryIssues(

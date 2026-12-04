@@ -34,6 +34,7 @@ describe("public GitHub issue reader & URL parser", () => {
             html_url: "https://github.com/TestOrg/DemoRepo",
             description: "Demo",
             default_branch: "main",
+            private: false,
           }),
           { status: 200 },
         );
@@ -93,6 +94,18 @@ describe("public GitHub issue reader & URL parser", () => {
   it("loads issue details and comments from GitHub API", async () => {
     const fetcher = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
+      if (url.endsWith("/repos/TestOrg/DemoRepo2")) {
+        return new Response(
+          JSON.stringify({
+            id: 43,
+            name: "DemoRepo2",
+            full_name: "TestOrg/DemoRepo2",
+            html_url: "https://github.com/TestOrg/DemoRepo2",
+            private: false,
+          }),
+          { status: 200 },
+        );
+      }
       if (url.endsWith("/issues/12/comments?per_page=100")) {
         return new Response(
           JSON.stringify([
@@ -128,5 +141,31 @@ describe("public GitHub issue reader & URL parser", () => {
     expect(detail?.issue.title).toBe("Improve UI responsiveness");
     expect(detail?.comments).toHaveLength(1);
     expect(detail?.comments[0]?.body).toBe("Reproduced on main.");
+  });
+
+  it("refuses to expose issues or details for private repositories", async () => {
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/repos/SecretOrg/PrivateRepo")) {
+        return new Response(
+          JSON.stringify({
+            id: 77,
+            name: "PrivateRepo",
+            full_name: "SecretOrg/PrivateRepo",
+            html_url: "https://github.com/SecretOrg/PrivateRepo",
+            private: true,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify([{ id: 1, number: 1, title: "Secret" }]), { status: 200 });
+    });
+
+    const snapshot = await fetchPublicGitHubRepoSnapshot("SecretOrg/PrivateRepo", fetcher);
+    expect(snapshot.repo).toBeNull();
+    expect(snapshot.issues).toEqual([]);
+
+    const detail = await fetchPublicGitHubIssueDetail("SecretOrg/PrivateRepo", 1, fetcher);
+    expect(detail).toBeNull();
   });
 });

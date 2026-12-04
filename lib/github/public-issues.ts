@@ -123,8 +123,23 @@ export async function fetchPublicGitHubRepoSnapshot(
     return cached.value;
   }
 
-  const [repoRes, labelsRes, milestonesRes, page1Res, page2Res] = await Promise.all([
-    fetchPublicJson(`/repos/${fullName}`, fetcher),
+  const repoRes = await fetchPublicJson(`/repos/${fullName}`, fetcher);
+  const repoRateLimited = repoRes.status === 403 || repoRes.status === 429;
+  const repoParsed = repoRes.ok ? publicRepoSchema.safeParse(repoRes.data) : null;
+
+  // Fail closed: never expose issue/label/milestone data unless GitHub explicitly confirms private === false.
+  if (!repoParsed?.success || repoParsed.data.private !== false) {
+    return {
+      repo: null,
+      issues: [],
+      labels: [],
+      milestones: [],
+      fetchedAt: new Date().toISOString(),
+      rateLimited: repoRateLimited,
+    };
+  }
+
+  const [labelsRes, milestonesRes, page1Res, page2Res] = await Promise.all([
     fetchPublicJson(`/repos/${fullName}/labels?per_page=100`, fetcher),
     fetchPublicJson(`/repos/${fullName}/milestones?state=all&per_page=50`, fetcher),
     fetchPublicJson(`/repos/${fullName}/issues?state=all&per_page=100&page=1&sort=updated&direction=desc`, fetcher),
@@ -132,12 +147,10 @@ export async function fetchPublicGitHubRepoSnapshot(
   ]);
 
   const rateLimited =
-    repoRes.status === 403 ||
-    repoRes.status === 429 ||
+    repoRateLimited ||
     page1Res.status === 403 ||
     page1Res.status === 429;
 
-  const repoParsed = repoRes.ok ? publicRepoSchema.safeParse(repoRes.data) : null;
   const rawIssues = [
     ...(Array.isArray(page1Res.data) ? page1Res.data : []),
     ...(Array.isArray(page2Res.data) ? page2Res.data : []),
@@ -171,7 +184,7 @@ export async function fetchPublicGitHubRepoSnapshot(
     .map((r) => r.data);
 
   const snapshot: PublicGitHubRepoSnapshot = {
-    repo: repoParsed?.success ? repoParsed.data : null,
+    repo: repoParsed.data,
     issues,
     labels,
     milestones,
@@ -179,7 +192,7 @@ export async function fetchPublicGitHubRepoSnapshot(
     rateLimited,
   };
 
-  if (!rateLimited && (repoRes.ok || page1Res.ok)) {
+  if (!rateLimited && page1Res.ok) {
     listCache.set(cacheKey, {
       value: snapshot,
       expiresAt: Date.now() + cacheTtlMs,
@@ -198,6 +211,13 @@ export async function fetchPublicGitHubIssueDetail(
   const cached = detailCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.value;
+  }
+
+  // Verify the repository is explicitly public before returning issue body or comments.
+  const repoRes = await fetchPublicJson(`/repos/${fullName}`, fetcher);
+  const repoParsed = repoRes.ok ? publicRepoSchema.safeParse(repoRes.data) : null;
+  if (!repoParsed?.success || repoParsed.data.private !== false) {
+    return null;
   }
 
   const [issueRes, commentsRes] = await Promise.all([

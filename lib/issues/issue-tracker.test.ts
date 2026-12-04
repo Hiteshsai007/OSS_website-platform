@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getPatchOperationType, isIssueSyncJobSuperseded } from "./api-guards";
+import { getPatchOperationType, isIssueSyncJobSuperseded, stripSupersededPatchFields } from "./api-guards";
 import { matchesAutomationConditions } from "./automation-engine";
 import { extractMentionUsernames } from "./notifications";
 import { buildRepositoryReportSummary, sanitizeCsvCell, serializeIssuesToCsv } from "./reports";
@@ -230,9 +230,22 @@ describe("issue tracker workflow & validation domain", () => {
     expect(parsed.body).not.toContain("<!-- oss-club-meta:");
     expect(parsed.environment).toBe("Linux");
     expect(parsed.reproductionSteps).toBe("Run pnpm dev");
+    expect(parsed.hasManagedSections).toBe(true);
+
+    // Removing a generated section in a managed body reports null with hasManagedSections = true
+    const removedSections = parseStructuredGitHubIssueBody(
+      "Updated summary\n\n<!-- oss-club-meta: type=bug severity=high priority=P1 -->",
+    );
+    expect(removedSections.hasManagedSections).toBe(true);
+    expect(removedSections.environment).toBeNull();
+    expect(removedSections.reproductionSteps).toBeNull();
+
+    // Plain unmanaged GitHub body reports hasManagedSections = false
+    const plain = parseStructuredGitHubIssueBody("Plain issue written directly on GitHub");
+    expect(plain.hasManagedSections).toBe(false);
   });
 
-  it("only supersedes queued sync jobs when all queued patch fields are covered", () => {
+  it("strips superseded fields from partially overlapping queued sync jobs", () => {
     expect(getPatchOperationType({ title: "New title" })).toBe("issue.update");
     expect(getPatchOperationType({ state: "closed", state_reason: "completed" })).toBe("issue.transition");
 
@@ -243,19 +256,22 @@ describe("issue tracker workflow & validation domain", () => {
       ),
     ).toBe(false);
 
-    expect(
-      isIssueSyncJobSuperseded(
-        { state: "closed", state_reason: "completed" },
-        new Set(["title", "body"]),
-      ),
-    ).toBe(false);
+    const trimmed = stripSupersededPatchFields(
+      { issueNumber: 42, title: "Old title", body: "Old body", assignees: ["alice"] },
+      new Set(["title", "body"]),
+    );
+    expect(trimmed).toEqual({
+      changed: true,
+      remainingFieldCount: 1,
+      remainingPayload: { issueNumber: 42, assignees: ["alice"] },
+    });
 
-    expect(
-      isIssueSyncJobSuperseded(
-        { title: "Old title", body: "Old body" },
-        new Set(["title", "body", "labels"]),
-      ),
-    ).toBe(true);
+    const fullySuperseded = stripSupersededPatchFields(
+      { issueNumber: 42, title: "Old title", body: "Old body" },
+      new Set(["title", "body", "labels"]),
+    );
+    expect(fullySuperseded.changed).toBe(true);
+    expect(fullySuperseded.remainingFieldCount).toBe(0);
   });
 
   it("validates multi_select custom fields with string arrays", () => {

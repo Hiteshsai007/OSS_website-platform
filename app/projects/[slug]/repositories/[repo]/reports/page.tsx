@@ -3,7 +3,7 @@ import { RepositoryReportsClient } from "@/components/issues/repository-reports-
 import { RepositoryWorkspaceShell } from "@/components/issues/repository-workspace-shell";
 import {
   getRepositoryWorkspaceWithFallback,
-  searchRepositoryIssuesWithCounts,
+  listAllRepositoryIssuesWithCounts,
 } from "@/lib/issues/live-workspace-fallback";
 import { buildRepositoryReportSummary, getRepositoryReportData } from "@/lib/issues/reports";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -27,9 +27,8 @@ export default async function RepositoryReportsPage({
 
   let report = dbData?.report;
   if (!report || (dbData && dbData.issues.length === 0 && !workspace.repository.is_private)) {
-    const liveList = await searchRepositoryIssuesWithCounts(supabase, workspace, {
+    const liveList = await listAllRepositoryIssuesWithCounts(supabase, workspace, {
       status: "all",
-      pageSize: 100,
     });
     report = buildRepositoryReportSummary(
       liveList.issues,

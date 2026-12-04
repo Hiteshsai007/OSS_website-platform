@@ -255,10 +255,12 @@ export function parseStructuredGitHubIssueBody(rawBody: string): {
   expectedBehavior: string | null;
   actualBehavior: string | null;
   environment: string | null;
+  hasManagedSections: boolean;
 } {
   const normalized = rawBody.replace(/\r\n/g, "\n").trim();
   const startIdx = normalized.indexOf(ossSectionsStartMarker);
   const endIdx = normalized.indexOf(ossSectionsEndMarker);
+  const hasMetaComment = /<!--\s*oss-club-meta:[^\n]*-->/.test(normalized);
 
   if (startIdx === -1 || endIdx === -1 || endIdx < startIdx) {
     const bodyOnly = stripOssMetaComments(normalized);
@@ -268,6 +270,7 @@ export function parseStructuredGitHubIssueBody(rawBody: string): {
       expectedBehavior: null,
       actualBehavior: null,
       environment: null,
+      hasManagedSections: hasMetaComment,
     };
   }
 
@@ -303,6 +306,7 @@ export function parseStructuredGitHubIssueBody(rawBody: string): {
     expectedBehavior,
     actualBehavior,
     environment,
+    hasManagedSections: true,
   };
 }
 

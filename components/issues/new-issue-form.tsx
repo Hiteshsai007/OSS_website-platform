@@ -68,7 +68,7 @@ export function NewIssueForm({
 
     try {
       const normalizedCustomFields: Record<string, unknown> = {};
-      for (const cf of workspace.customFields) {
+      for (const cf of visibleCustomFields) {
         const raw = customValues[cf.field_key];
         if (cf.field_type === "multi_select") {
           const selected = Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string") : [];
@@ -81,9 +81,7 @@ export function NewIssueForm({
             normalizedCustomFields[cf.field_key] = selected;
           }
         } else if (cf.field_type === "boolean") {
-          if (raw !== undefined) {
-            normalizedCustomFields[cf.field_key] = Boolean(raw);
-          }
+          normalizedCustomFields[cf.field_key] = Boolean(raw);
         } else if (cf.field_type === "number") {
           if (raw !== undefined && raw !== "") {
             const parsedNum = Number(raw);

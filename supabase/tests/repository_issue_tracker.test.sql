@@ -1,6 +1,6 @@
 begin;
 
-select plan(19);
+select plan(22);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -302,6 +302,48 @@ select throws_ok(
   '42501',
   'Only project maintainers may modify restricted issue fields',
   'reporter cannot modify confidential or triage fields directly via Supabase update'
+);
+
+-- Non-maintainer cannot publish shared saved filters
+select throws_ok(
+  $$insert into public.issue_saved_filters (repository_id, owner_user_id, name, visibility, filter_spec)
+    values ('92000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000002', 'Public Hijack', 'public', '{}'::jsonb)$$,
+  '42501',
+  null,
+  'non-maintainer cannot insert public saved filter directly'
+);
+
+-- Outsider cannot add reaction to confidential issue they cannot view
+reset role;
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"90000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
+  true
+);
+
+select throws_ok(
+  $$insert into public.issue_reactions (issue_id, user_id, content)
+    values ('93000000-0000-0000-0000-000000000002', '90000000-0000-0000-0000-000000000003', '+1')$$,
+  '42501',
+  null,
+  'outsider cannot insert reaction on confidential issue'
+);
+
+-- Maintainer cannot flip project_repositories.is_private directly via Supabase update
+reset role;
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"90000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}',
+  true
+);
+
+select throws_ok(
+  $$update public.project_repositories set is_private = true where id = '92000000-0000-0000-0000-000000000001'$$,
+  '42501',
+  'GitHub repository privacy and sync metadata are server-managed',
+  'maintainer cannot mutate is_private directly via Supabase update'
 );
 
 reset role;

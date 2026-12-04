@@ -818,7 +818,7 @@ export function IssueDetailClient({
             </form>
           )}
 
-          {workspace.viewer.isMaintainer && (
+          {workspace.viewer.isMaintainer && !isReadOnlyLive && (
             <form className="space-y-3 rounded-md border border-border bg-surface p-4" onSubmit={saveTriage}>
               <h3 className="border-b border-border pb-2 font-mono text-xs font-semibold uppercase tracking-wider text-muted">
                 Triage Properties

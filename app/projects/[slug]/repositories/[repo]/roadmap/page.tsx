@@ -3,7 +3,7 @@ import { RepositoryRoadmapClient } from "@/components/issues/repository-roadmap-
 import { RepositoryWorkspaceShell } from "@/components/issues/repository-workspace-shell";
 import {
   getRepositoryWorkspaceWithFallback,
-  searchRepositoryIssuesWithCounts,
+  listAllRepositoryIssuesWithCounts,
 } from "@/lib/issues/live-workspace-fallback";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -19,9 +19,8 @@ export default async function RepositoryRoadmapPage({
   const workspace = await getRepositoryWorkspaceWithFallback(supabase, slug, repo);
   if (!workspace) notFound();
 
-  const { issues } = await searchRepositoryIssuesWithCounts(supabase, workspace, {
+  const { issues } = await listAllRepositoryIssuesWithCounts(supabase, workspace, {
     status: "all",
-    pageSize: 100,
   });
 
   return (

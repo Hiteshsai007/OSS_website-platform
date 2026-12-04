@@ -7,6 +7,7 @@ import {
 import { getIssueDetailByNumber, type IssueDetailPayload } from "@/lib/issues/issue-detail-service";
 import {
   getRepositoryWorkspaceContext,
+  listAllRepositoryIssues,
   searchRepositoryIssues,
   type IssueSummaryRow,
   type RepositoryIssueFilters,
@@ -265,11 +266,8 @@ export async function searchRepositoryIssuesWithCounts(
   const hiddenIssueNumbers = new Set<number>();
 
   if (supabase && !isVirtual) {
-    const dbAll = await searchRepositoryIssues(supabase, workspace.repository.id, {
-      page: 1,
-      pageSize: 100,
-    });
-    savedIssues.push(...dbAll.issues);
+    const dbAll = await listAllRepositoryIssues(supabase, workspace.repository.id);
+    savedIssues.push(...dbAll);
 
     // Exclude archived or confidential DB issues from being re-exposed via public GitHub fallback.
     const secretSupabase = createSupabaseSecretClient();
@@ -438,6 +436,42 @@ export async function searchRepositoryIssuesWithCounts(
     closedCount,
     authors,
     usingLiveFallback: liveMapped.length > 0 || isVirtual,
+  };
+}
+
+export async function listAllRepositoryIssuesWithCounts(
+  supabase: SupabaseClient | null,
+  workspace: RepositoryWorkspaceContext,
+  filters: Omit<RepositoryIssueFilters, "page" | "pageSize"> = {},
+): Promise<{
+  issues: IssueSummaryRow[];
+  total: number;
+  openCount: number;
+  closedCount: number;
+  usingLiveFallback: boolean;
+}> {
+  const pageSize = 100;
+  const first = await searchRepositoryIssuesWithCounts(supabase, workspace, {
+    ...filters,
+    page: 1,
+    pageSize,
+  });
+  const issues = [...first.issues];
+  const totalPages = Math.ceil(first.total / pageSize);
+  for (let page = 2; page <= totalPages; page += 1) {
+    const next = await searchRepositoryIssuesWithCounts(supabase, workspace, {
+      ...filters,
+      page,
+      pageSize,
+    });
+    issues.push(...next.issues);
+  }
+  return {
+    issues,
+    total: first.total,
+    openCount: first.openCount,
+    closedCount: first.closedCount,
+    usingLiveFallback: first.usingLiveFallback,
   };
 }
 

@@ -172,6 +172,7 @@ export async function POST(
     let authorGitHubLogin: string | null = null;
     let commentSyncState: "synced" | "pending_create" | "sync_failed" | "local_only" = "local_only";
     let commentSyncError: string | null = null;
+    let needsConfidentialCleanup = false;
 
     if (shouldSyncComment) {
       const tokenResult = await getValidUserGitHubAccessToken(actor.secretSupabase, actor.user.id);
@@ -182,6 +183,30 @@ export async function POST(
           const createdRes = await writer.createComment(repo.full_name, issue.issue_number, commentBody);
           githubCommentId = createdRes.data?.id ?? null;
           commentSyncState = "synced";
+
+          // Recheck confidentiality after publishing in case the issue turned confidential in flight.
+          const { data: latestIssue } = await actor.secretSupabase
+            .from("issues")
+            .select("is_confidential")
+            .eq("id", issue.id)
+            .maybeSingle();
+
+          if (latestIssue?.is_confidential) {
+            if (githubCommentId) {
+              try {
+                await writer.deleteComment(repo.full_name, githubCommentId);
+                githubCommentId = null;
+                commentSyncState = "local_only";
+                commentSyncError = null;
+              } catch {
+                needsConfidentialCleanup = true;
+                commentSyncState = "sync_failed";
+                commentSyncError = "Issue became confidential during transition; scheduled GitHub comment cleanup.";
+              }
+            } else {
+              commentSyncState = "local_only";
+            }
+          }
         } catch (error) {
           commentSyncError =
             error instanceof Error ? error.message : "Failed to publish transition comment to GitHub.";
@@ -230,6 +255,20 @@ export async function POST(
         .select("id")
         .single();
       commentRowId = recoveredComment?.id ?? null;
+    }
+
+    if (needsConfidentialCleanup && commentRowId && githubCommentId) {
+      await enqueueGitHubSyncJob(actor.secretSupabase, {
+        repositoryId: repo.id,
+        issueId: issue.id,
+        commentId: commentRowId,
+        actorUserId: actor.user.id,
+        operationType: "comment.delete",
+        payload: { githubCommentId, confidentialCleanup: true },
+        correlationId,
+        lastError: commentSyncError,
+        delaySeconds: 15,
+      });
     }
 
     if (commentRowId && (commentSyncState === "pending_create" || commentSyncState === "sync_failed")) {

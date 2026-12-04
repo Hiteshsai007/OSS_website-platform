@@ -74,6 +74,35 @@ const TRACKED_ISSUE_PATCH_FIELDS = [
   "milestone",
 ] as const;
 
+export function stripSupersededPatchFields(
+  queuedPayload: Record<string, unknown> | null | undefined,
+  sentFields: ReadonlySet<string>,
+): {
+  changed: boolean;
+  remainingFieldCount: number;
+  remainingPayload: Record<string, unknown>;
+} {
+  if (!queuedPayload) {
+    return { changed: false, remainingFieldCount: 0, remainingPayload: {} };
+  }
+
+  const remainingPayload: Record<string, unknown> = { ...queuedPayload };
+  let changed = false;
+
+  for (const field of TRACKED_ISSUE_PATCH_FIELDS) {
+    if (remainingPayload[field] !== undefined && sentFields.has(field)) {
+      delete remainingPayload[field];
+      changed = true;
+    }
+  }
+
+  const remainingFieldCount = TRACKED_ISSUE_PATCH_FIELDS.filter(
+    (field) => remainingPayload[field] !== undefined,
+  ).length;
+
+  return { changed, remainingFieldCount, remainingPayload };
+}
+
 export function isIssueSyncJobSuperseded(
   queuedPayload: Record<string, unknown> | null | undefined,
   sentFields: ReadonlySet<string>,
@@ -159,7 +188,7 @@ export async function pushIssueUpdateToGitHub(
     const writer = createUserGitHubWriter(tokenResult.accessToken);
     const res = await writer.updateIssue(repository.full_name, issue.issue_number, patch);
 
-    // Only supersede queued jobs whose modified fields are fully covered by this write.
+    // Strip superseded fields from older queued jobs so retries never overwrite newer edits.
     if (sentFields.size > 0) {
       const { data: queuedJobs } = await secretSupabase
         .from("github_sync_jobs")
@@ -169,22 +198,52 @@ export async function pushIssueUpdateToGitHub(
         .in("status", ["pending", "failed"])
         .lte("created_at", syncStartedIso);
 
-      const supersededIds = (queuedJobs ?? [])
-        .filter((job) =>
-          isIssueSyncJobSuperseded(job.payload as Record<string, unknown> | null, sentFields),
-        )
-        .map((job) => job.id);
+      const supersededIds: string[] = [];
+      const trimmedUpdates: Array<{
+        id: string;
+        payload: Record<string, unknown>;
+        operationType: "issue.transition" | "issue.update";
+      }> = [];
 
+      for (const job of queuedJobs ?? []) {
+        const stripped = stripSupersededPatchFields(
+          job.payload as Record<string, unknown> | null,
+          sentFields,
+        );
+        if (!stripped.changed) continue;
+        if (stripped.remainingFieldCount === 0) {
+          supersededIds.push(job.id);
+        } else {
+          trimmedUpdates.push({
+            id: job.id,
+            payload: stripped.remainingPayload,
+            operationType: getPatchOperationType(stripped.remainingPayload),
+          });
+        }
+      }
+
+      const nowIso = new Date().toISOString();
       if (supersededIds.length > 0) {
         await secretSupabase
           .from("github_sync_jobs")
           .update({
             status: "completed",
-            completed_at: new Date().toISOString(),
+            completed_at: nowIso,
             last_error: "Superseded by newer successful sync",
-            updated_at: new Date().toISOString(),
+            updated_at: nowIso,
           })
           .in("id", supersededIds);
+      }
+
+      for (const trimmed of trimmedUpdates) {
+        await secretSupabase
+          .from("github_sync_jobs")
+          .update({
+            payload: trimmed.payload,
+            operation_type: trimmed.operationType,
+            updated_at: nowIso,
+          })
+          .eq("id", trimmed.id);
       }
     }
 

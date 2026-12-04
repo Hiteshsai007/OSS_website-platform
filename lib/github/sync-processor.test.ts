@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { classifyGitHubHttpFailure, computeExponentialBackoffSeconds } from "./issue-sync-client";
-import { resolveInboundConflict } from "./sync-processor";
+import { parseReconciliationCursor, resolveInboundConflict } from "./sync-processor";
 import { buildGitHubAppUserAuthorizeUrl } from "./user-app-auth";
 
 describe("GitHub issue sync reliability & conflict rules", () => {
@@ -54,5 +54,28 @@ describe("GitHub issue sync reliability & conflict rules", () => {
     expect(url).toContain("https://github.com/login/oauth/authorize");
     expect(url).toContain("client_id=Iv1.123456");
     expect(url).toContain("%2Fapi%2Fgithub%2Fapp%2Fcallback");
+  });
+
+  it("preserves pullStartedAt, forceFull, and pending comment backfills in reconciliation cursors", () => {
+    const serialized = JSON.stringify({
+      nextPage: 4,
+      pullStartedAt: "2026-12-01T00:00:00Z",
+      forceFull: true,
+      pendingCommentBackfills: [{ issueId: "iss-1", issueNumber: 42 }],
+    });
+    expect(parseReconciliationCursor(serialized, "2026-12-04T00:00:00Z", false)).toEqual({
+      nextPage: 4,
+      pullStartedAt: "2026-12-01T00:00:00Z",
+      forceFull: true,
+      pendingCommentBackfills: [{ issueId: "iss-1", issueNumber: 42 }],
+    });
+
+    // Legacy numeric cursor string still parses cleanly
+    expect(parseReconciliationCursor("3", "2026-12-04T00:00:00Z", false)).toEqual({
+      nextPage: 3,
+      pullStartedAt: "2026-12-04T00:00:00Z",
+      forceFull: false,
+      pendingCommentBackfills: [],
+    });
   });
 });

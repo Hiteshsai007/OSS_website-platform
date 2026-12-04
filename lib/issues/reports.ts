@@ -255,23 +255,31 @@ export async function getRepositoryReportData(
     if (rows.length < batchSize) break;
   }
 
-  // Load label associations in chunks so CSV exports and reports include all issue labels.
+  // Load label associations in chunks and paginate within each chunk to avoid the 1,000-row PostgREST cap.
   const labelsByIssueId = new Map<string, Array<{ id: string; name: string; color: string }>>();
   const issueIds = allRawIssues.map((row) => row.id);
   const labelChunkSize = 200;
+  const linkBatchSize = 1000;
   for (let i = 0; i < issueIds.length; i += labelChunkSize) {
     const chunk = issueIds.slice(i, i + labelChunkSize);
-    const { data: labelLinks } = await supabase
-      .from("issue_label_links")
-      .select("issue_id, label:issue_labels(id, name, color)")
-      .in("issue_id", chunk);
+    for (let offset = 0; ; offset += linkBatchSize) {
+      const { data: labelLinks } = await supabase
+        .from("issue_label_links")
+        .select("issue_id, label_id, label:issue_labels(id, name, color)")
+        .in("issue_id", chunk)
+        .order("issue_id", { ascending: true })
+        .order("label_id", { ascending: true })
+        .range(offset, offset + linkBatchSize - 1);
 
-    for (const link of labelLinks ?? []) {
-      const labelData = Array.isArray(link.label) ? link.label[0] : link.label;
-      if (!labelData) continue;
-      const list = labelsByIssueId.get(link.issue_id) ?? [];
-      list.push(labelData as { id: string; name: string; color: string });
-      labelsByIssueId.set(link.issue_id, list);
+      const links = labelLinks ?? [];
+      for (const link of links) {
+        const labelData = Array.isArray(link.label) ? link.label[0] : link.label;
+        if (!labelData) continue;
+        const list = labelsByIssueId.get(link.issue_id) ?? [];
+        list.push(labelData as { id: string; name: string; color: string });
+        labelsByIssueId.set(link.issue_id, list);
+      }
+      if (links.length < linkBatchSize) break;
     }
   }
 
