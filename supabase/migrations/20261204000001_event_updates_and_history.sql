@@ -78,14 +78,26 @@ select
   r.event_id,
   null,
   r.status,
-  coalesce(r.reviewed_by, r.user_id),
-  coalesce(r.reviewed_at, r.updated_at, r.registered_at)
+  case
+    when r.status in ('attended', 'absent') then null
+    when r.status in ('approved', 'rejected') then coalesce(r.reviewed_by, r.user_id)
+    else r.user_id
+  end,
+  case
+    when r.status in ('approved', 'rejected') then coalesce(r.reviewed_at, r.updated_at, r.registered_at)
+    else coalesce(r.updated_at, r.registered_at)
+  end
 from public.event_registrations r
 where not exists (
   select 1
   from public.event_registration_status_history h
   where h.registration_id = r.id
 );
+
+insert into public.notification_preferences (user_id, category)
+select p.id, 'events'
+from public.profiles p
+on conflict (user_id, category) do nothing;
 
 create or replace function public.record_event_registration_status_history()
 returns trigger
@@ -135,7 +147,8 @@ for each row execute function public.record_event_registration_status_history();
 create or replace function public.list_event_registration_status_history(
   target_event_id uuid,
   before_created_at timestamptz default null,
-  before_id bigint default null
+  before_id bigint default null,
+  page_limit integer default 1000
 )
 returns table (
   id bigint,
@@ -151,6 +164,8 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  resolved_limit integer := least(greatest(coalesce(page_limit, 1000), 1), 1000);
 begin
   if auth.role() is distinct from 'authenticated'
      or (select auth.uid()) is null
@@ -183,12 +198,13 @@ begin
         and h.created_at < before_created_at
       )
     )
-  order by h.created_at desc, h.id desc;
+  order by h.created_at desc, h.id desc
+  limit resolved_limit;
 end;
 $$;
 
-revoke all on function public.list_event_registration_status_history(uuid, timestamptz, bigint) from public, anon, authenticated;
-grant execute on function public.list_event_registration_status_history(uuid, timestamptz, bigint) to authenticated;
+revoke all on function public.list_event_registration_status_history(uuid, timestamptz, bigint, integer) from public, anon, authenticated;
+grant execute on function public.list_event_registration_status_history(uuid, timestamptz, bigint, integer) to authenticated;
 
 create or replace function public.notify_event_operational_update()
 returns trigger

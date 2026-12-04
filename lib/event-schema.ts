@@ -54,6 +54,10 @@ export type FilterableEventParticipant = {
   status: RegistrationStatus;
 };
 
+export function formatParticipantDisplayName(displayName: string | null): string {
+  return displayName?.trim() || "Attendee";
+}
+
 export function filterEventParticipants<T extends FilterableEventParticipant>(
   participants: readonly T[],
   {
@@ -72,8 +76,9 @@ export function filterEventParticipants<T extends FilterableEventParticipant>(
     if (!normalizedQuery) {
       return true;
     }
-    const searchableName = (participant.displayName?.trim() || "Attendee").toLowerCase();
-    return searchableName.includes(normalizedQuery);
+    return formatParticipantDisplayName(participant.displayName)
+      .toLowerCase()
+      .includes(normalizedQuery);
   });
 }
 

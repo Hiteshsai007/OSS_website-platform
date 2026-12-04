@@ -1,6 +1,6 @@
 begin;
 
-select plan(30);
+select plan(32);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -140,12 +140,12 @@ select ok(
 );
 
 select ok(
-  not has_function_privilege('anon', 'public.list_event_registration_status_history(uuid, timestamptz, bigint)', 'EXECUTE'),
+  not has_function_privilege('anon', 'public.list_event_registration_status_history(uuid, timestamptz, bigint, integer)', 'EXECUTE'),
   'anonymous clients cannot call list_event_registration_status_history'
 );
 
 select ok(
-  has_function_privilege('authenticated', 'public.list_event_registration_status_history(uuid, timestamptz, bigint)', 'EXECUTE'),
+  has_function_privilege('authenticated', 'public.list_event_registration_status_history(uuid, timestamptz, bigint, integer)', 'EXECUTE'),
   'authenticated clients can invoke the permission-checked history RPC'
 );
 
@@ -317,6 +317,12 @@ where id = '22500000-0000-0000-0000-000000000002';
 
 reset role;
 select is(
+  (select location from public.events where id = '22500000-0000-0000-0000-000000000002'),
+  'Lab 202',
+  'draft event update persisted before verifying zero notifications'
+);
+
+select is(
   (select count(*)
    from public.notifications
    where category = 'events'
@@ -367,18 +373,17 @@ set starts_at = starts_at + interval '2 hours',
 where id = '22500000-0000-0000-0000-000000000001';
 
 reset role;
-select is(
-  (select count(*)
-   from public.notifications
-   where category = 'events'
-     and title = 'Event rescheduled'
-     and href = '/dashboard/events'
-     and user_id in (
-       '89500000-0000-0000-0000-000000000002',
-       '89500000-0000-0000-0000-000000000003'
-     )),
-  2::bigint,
-  'rescheduling a published event notifies affected opted-in registrants'
+select results_eq(
+  $$select user_id
+    from public.notifications
+    where category = 'events'
+      and title = 'Event rescheduled'
+      and href = '/dashboard/events'
+    order by user_id$$,
+  $$values
+    ('89500000-0000-0000-0000-000000000002'::uuid),
+    ('89500000-0000-0000-0000-000000000003'::uuid)$$,
+  'rescheduling a published event notifies each affected opted-in registrant once'
 );
 
 select is(
@@ -411,18 +416,17 @@ set location = 'Innovation Center Room 3'
 where id = '22500000-0000-0000-0000-000000000001';
 
 reset role;
-select is(
-  (select count(*)
-   from public.notifications
-   where category = 'events'
-     and title = 'Event location updated'
-     and body like '%Innovation Center Room 3%'
-     and user_id in (
-       '89500000-0000-0000-0000-000000000002',
-       '89500000-0000-0000-0000-000000000003'
-     )),
-  2::bigint,
-  'updating an event location notifies affected opted-in registrants with the new location'
+select results_eq(
+  $$select user_id
+    from public.notifications
+    where category = 'events'
+      and title = 'Event location updated'
+      and body like '%Innovation Center Room 3%'
+    order by user_id$$,
+  $$values
+    ('89500000-0000-0000-0000-000000000002'::uuid),
+    ('89500000-0000-0000-0000-000000000003'::uuid)$$,
+  'updating an event location notifies each affected opted-in registrant once with the new location'
 );
 
 set local role authenticated;
@@ -438,17 +442,16 @@ set ends_at = ends_at + interval '1 hour',
 where id = '22500000-0000-0000-0000-000000000001';
 
 reset role;
-select is(
-  (select count(*)
-   from public.notifications
-   where category = 'events'
-     and title = 'Event schedule and location updated'
-     and user_id in (
-       '89500000-0000-0000-0000-000000000002',
-       '89500000-0000-0000-0000-000000000003'
-     )),
-  2::bigint,
-  'changing both schedule and location sends one combined notification per affected registrant'
+select results_eq(
+  $$select user_id
+    from public.notifications
+    where category = 'events'
+      and title = 'Event schedule and location updated'
+    order by user_id$$,
+  $$values
+    ('89500000-0000-0000-0000-000000000002'::uuid),
+    ('89500000-0000-0000-0000-000000000003'::uuid)$$,
+  'changing both schedule and location sends one combined notification to each affected registrant'
 );
 
 set local role authenticated;
@@ -463,18 +466,17 @@ set status = 'cancelled'
 where id = '22500000-0000-0000-0000-000000000001';
 
 reset role;
-select is(
-  (select count(*)
-   from public.notifications
-   where category = 'events'
-     and title = 'Event cancelled'
-     and href = '/dashboard/events'
-     and user_id in (
-       '89500000-0000-0000-0000-000000000002',
-       '89500000-0000-0000-0000-000000000003'
-     )),
-  2::bigint,
-  'cancelling an event notifies affected opted-in registrants'
+select results_eq(
+  $$select user_id
+    from public.notifications
+    where category = 'events'
+      and title = 'Event cancelled'
+      and href = '/dashboard/events'
+    order by user_id$$,
+  $$values
+    ('89500000-0000-0000-0000-000000000002'::uuid),
+    ('89500000-0000-0000-0000-000000000003'::uuid)$$,
+  'cancelling an event notifies each affected opted-in registrant once'
 );
 
 select is(
@@ -501,6 +503,12 @@ set location = 'Archived Venue'
 where id = '22500000-0000-0000-0000-000000000001';
 
 reset role;
+select is(
+  (select location from public.events where id = '22500000-0000-0000-0000-000000000001'),
+  'Archived Venue',
+  'already-cancelled event update persisted before verifying zero additional notifications'
+);
+
 select is(
   (select count(*)
    from public.notifications

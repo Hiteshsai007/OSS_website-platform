@@ -4,6 +4,7 @@ import { useActionState, useEffect, useId, useMemo, useState } from "react";
 import { updateEventAttendanceAction, type EventActionState } from "@/app/admin/events/actions";
 import {
   filterEventParticipants,
+  formatParticipantDisplayName,
   registrationStatuses,
   registrationStatusLabels,
   type EventRegistrationStatusHistoryEntry,
@@ -25,11 +26,13 @@ export function EventAttendance({
   eventEndsAt,
   registrations,
   statusHistory = [],
+  statusHistoryError = null,
 }: {
   eventId: string;
   eventEndsAt: string;
   registrations: AttendanceRegistration[];
   statusHistory?: EventRegistrationStatusHistoryEntry[];
+  statusHistoryError?: string | null;
 }) {
   const [eventEnded, setEventEnded] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -74,6 +77,15 @@ export function EventAttendance({
       {!eventEnded && (
         <p className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 text-sm text-[var(--muted)]">
           Attendance can be recorded after the event ends.
+        </p>
+      )}
+
+      {statusHistoryError && (
+        <p
+          className="mt-4 rounded-lg border border-red-500/40 bg-red-950/20 p-4 text-sm text-red-200"
+          role="alert"
+        >
+          Unable to load attendance history right now. Reload the page to retry.
         </p>
       )}
 
@@ -155,7 +167,7 @@ export function EventAttendance({
                 <tbody className="divide-y divide-[var(--border)]">
                   {filteredRegistrations.map((registration) => {
                     const history = historyByRegistration.get(registration.id) ?? [];
-                    const attendeeName = registration.displayName || "Attendee";
+                    const attendeeName = formatParticipantDisplayName(registration.displayName);
                     return (
                       <tr key={registration.id}>
                         <td className="px-4 py-4 font-medium">{attendeeName}</td>
@@ -164,10 +176,14 @@ export function EventAttendance({
                         </td>
                         <td className="px-4 py-4">{registrationStatusLabels[registration.status]}</td>
                         <td className="px-4 py-4 align-top">
-                          <ParticipantStatusHistory
-                            attendeeName={attendeeName}
-                            entries={history}
-                          />
+                          {statusHistoryError ? (
+                            <span className="text-xs text-[var(--muted)]">Unavailable</span>
+                          ) : (
+                            <ParticipantStatusHistory
+                              attendeeName={attendeeName}
+                              entries={history}
+                            />
+                          )}
                         </td>
                         <td className="px-4 py-4 text-right align-top">
                           {eventEnded && isAttendanceEligible(registration.status) ? (

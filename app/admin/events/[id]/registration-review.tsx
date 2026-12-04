@@ -4,6 +4,7 @@ import { useActionState, useId, useState } from "react";
 import { reviewEventRegistrationAction, type EventActionState } from "@/app/admin/events/actions";
 import {
   filterEventParticipants,
+  formatParticipantDisplayName,
   registrationStatuses,
   registrationStatusLabels,
   type RegistrationStatus,
@@ -118,7 +119,7 @@ export function EventRegistrationReview({
             <li className="flex flex-wrap items-center justify-between gap-4 p-4" key={registration.id}>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="font-medium">{registration.displayName || "Attendee"}</p>
+                  <p className="font-medium">{formatParticipantDisplayName(registration.displayName)}</p>
                   {registration.status !== "pending_approval" && (
                     <span className="rounded-full border border-[var(--border)] px-2.5 py-0.5 text-xs text-[var(--muted)]">
                       {registrationStatusLabels[registration.status]}
@@ -151,7 +152,7 @@ function ReviewControls({
 }) {
   const action = reviewEventRegistrationAction.bind(null, eventId, registration.id);
   const [state, formAction, pending] = useActionState(action, initialState);
-  const attendeeName = registration.displayName || "attendee";
+  const attendeeName = registration.displayName?.trim() || "attendee";
 
   return (
     <div className="flex flex-col items-end gap-2">

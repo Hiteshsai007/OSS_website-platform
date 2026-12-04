@@ -95,4 +95,23 @@ describe("EventAttendance", () => {
     expect(screen.getByText(/System/)).toBeInTheDocument();
     expect(screen.getByText("No history")).toBeInTheDocument();
   });
+
+  it("shows an explicit error state instead of empty history when history fails to load", () => {
+    render(
+      <EventAttendance
+        eventEndsAt={pastEventEnd}
+        eventId={eventId}
+        registrations={[{ ...registrations[0], displayName: "   " }]}
+        statusHistory={[]}
+        statusHistoryError="Unable to load registration status history: timeout"
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Unable to load attendance history right now. Reload the page to retry.",
+    );
+    expect(screen.getByRole("cell", { name: "Attendee" })).toBeInTheDocument();
+    expect(screen.getByText("Unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("No history")).not.toBeInTheDocument();
+  });
 });
