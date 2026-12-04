@@ -499,6 +499,7 @@ select is(
 );
 
 -- 29: Deleting an organizer account succeeds and clears actor_id while retaining history
+select set_config('request.jwt.claims', '', true);
 delete from auth.users
 where id = '89500000-0000-0000-0000-000000000001';
 
