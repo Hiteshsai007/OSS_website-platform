@@ -5,6 +5,8 @@ import { requireUsersManager } from "@/lib/auth/require-governance";
 import {
   processDeletionRequestSchema,
   reviewCorrectionRequestSchema,
+  runRetentionJobSchema,
+  updateRetentionPolicySchema,
 } from "@/lib/privacy-schema";
 import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 
@@ -133,5 +135,101 @@ export async function reviewDataCorrectionRequestAction(
   revalidatePrivacyPaths();
   return {
     success: `Correction request marked as ${parsed.data.status.replace("_", " ")}.`,
+  };
+}
+
+export async function updateRetentionPolicyAction(
+  _previousState: PrivacyAdminActionState,
+  formData: FormData,
+): Promise<PrivacyAdminActionState> {
+  const parsed = updateRetentionPolicySchema.safeParse({
+    category: formString(formData, "category"),
+    retentionDays: formString(formData, "retentionDays"),
+    enabled: formString(formData, "enabled") === "true",
+  });
+
+  if (!parsed.success) {
+    return {
+      error: parsed.error.issues[0]?.message ?? "Check the retention policy settings.",
+    };
+  }
+
+  const supabase = await requireUsersManager();
+  const { error } = await supabase.rpc("update_data_retention_policy", {
+    p_category: parsed.data.category,
+    p_retention_days: parsed.data.retentionDays,
+    p_enabled: parsed.data.enabled,
+  });
+
+  if (error) {
+    const message = expectedRpcError(error);
+    if (message) {
+      return { error: message };
+    }
+    throw error;
+  }
+
+  revalidatePrivacyPaths();
+  return {
+    success: `Updated retention policy (${parsed.data.retentionDays} days, ${parsed.data.enabled ? "enabled" : "disabled"}).`,
+  };
+}
+
+export async function runDataRetentionJobAction(
+  _previousState: PrivacyAdminActionState,
+  formData: FormData,
+): Promise<PrivacyAdminActionState> {
+  const parsed = runRetentionJobSchema.safeParse({
+    dryRun: formString(formData, "dryRun") === "true",
+  });
+
+  if (!parsed.success) {
+    return { error: "Invalid retention execution mode." };
+  }
+
+  const supabase = await requireUsersManager();
+  const { data, error } = await supabase.rpc("execute_data_retention_job", {
+    p_dry_run: parsed.data.dryRun,
+    p_trigger_source: "manual_admin",
+  });
+
+  if (error) {
+    const message = expectedRpcError(error);
+    if (message) {
+      return { error: message };
+    }
+    throw error;
+  }
+
+  const result = (data ?? {}) as {
+    total_affected?: number;
+    purged_resume_paths?: unknown;
+  };
+  const totalAffected = typeof result.total_affected === "number" ? result.total_affected : 0;
+
+  let storageWarning = "";
+  const resumePaths = Array.isArray(result.purged_resume_paths)
+    ? result.purged_resume_paths.filter((item): item is string => typeof item === "string" && item.length > 0)
+    : [];
+
+  if (!parsed.data.dryRun && resumePaths.length > 0) {
+    const secretClient = createSupabaseSecretClient();
+    if (secretClient?.storage) {
+      const { error: storageError } = await secretClient.storage
+        .from("recruitment-resumes")
+        .remove(resumePaths);
+      if (storageError) {
+        console.error("Failed to remove redacted recruitment resumes from storage:", storageError);
+        storageWarning =
+          " Database rows were anonymized, but resume file cleanup reported an error—check server logs.";
+      }
+    }
+  }
+
+  revalidatePrivacyPaths();
+  return {
+    success: parsed.data.dryRun
+      ? `Dry-run completed: ${totalAffected} record(s) currently qualify for deletion or anonymization.`
+      : `Retention job completed: ${totalAffected} record(s) processed and logged.${storageWarning}`,
   };
 }

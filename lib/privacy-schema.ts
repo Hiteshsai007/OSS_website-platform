@@ -88,6 +88,61 @@ export const processDeletionRequestSchema = z.object({
     .transform((v) => (v && v.length > 0 ? v : null)),
 });
 
+export const RETENTION_CATEGORIES = [
+  "read_notifications",
+  "contact_inquiries",
+  "auth_rate_limits",
+  "closed_privacy_requests",
+  "disconnected_identities",
+  "rejected_recruitment_applications",
+] as const;
+
+export type RetentionCategory = (typeof RETENTION_CATEGORIES)[number];
+
+export const updateRetentionPolicySchema = z.object({
+  category: z.enum(RETENTION_CATEGORIES),
+  retentionDays: z.coerce
+    .number()
+    .int("Retention days must be a whole number.")
+    .min(7, "Retention window must be at least 7 days.")
+    .max(3650, "Retention window cannot exceed 3650 days (10 years)."),
+  enabled: z.boolean(),
+});
+
+export const runRetentionJobSchema = z.object({
+  dryRun: z.boolean(),
+});
+
+export interface DataRetentionPolicyItem {
+  category: RetentionCategory;
+  label: string;
+  description: string;
+  action: "delete" | "anonymize";
+  retention_days: number;
+  enabled: boolean;
+  legal_basis: string;
+  updated_at: string;
+}
+
+export interface DataRetentionCategorySummary {
+  enabled: boolean;
+  action: "delete" | "anonymize";
+  retention_days: number;
+  affected: number;
+}
+
+export interface DataRetentionJobRunItem {
+  id: string;
+  trigger_source: "scheduled_cron" | "manual_admin";
+  triggered_by: string | null;
+  dry_run: boolean;
+  status: "completed" | "failed";
+  summary: Record<string, DataRetentionCategorySummary>;
+  total_affected: number;
+  started_at: string;
+  completed_at: string;
+}
+
 export interface PersonalDataExportPayload {
   exported_at: string;
   account: Record<string, unknown>;

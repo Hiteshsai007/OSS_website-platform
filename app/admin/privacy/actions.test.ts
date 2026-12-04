@@ -22,6 +22,8 @@ vi.mock("@/lib/supabase/secret", () => ({
 import {
   processAccountDeletionRequestAction,
   reviewDataCorrectionRequestAction,
+  runDataRetentionJobAction,
+  updateRetentionPolicyAction,
 } from "./actions";
 
 describe("admin privacy actions", () => {
@@ -151,5 +153,61 @@ describe("admin privacy actions", () => {
       p_status: "resolved",
       p_resolution_notes: "Updated certificate spelling.",
     });
+  });
+
+  it("validates and updates category retention policies", async () => {
+    const rpcMock = vi.fn().mockResolvedValue({ error: null });
+    requireUsersManagerMock.mockResolvedValue({ rpc: rpcMock });
+
+    const invalidForm = new FormData();
+    invalidForm.set("category", "read_notifications");
+    invalidForm.set("retentionDays", "3");
+    invalidForm.set("enabled", "true");
+    const invalidResult = await updateRetentionPolicyAction({}, invalidForm);
+    expect(invalidResult.error).toContain("at least 7 days");
+    expect(rpcMock).not.toHaveBeenCalled();
+
+    const validForm = new FormData();
+    validForm.set("category", "read_notifications");
+    validForm.set("retentionDays", "60");
+    validForm.set("enabled", "false");
+    const validResult = await updateRetentionPolicyAction({}, validForm);
+    expect(validResult.error).toBeUndefined();
+    expect(rpcMock).toHaveBeenCalledWith("update_data_retention_policy", {
+      p_category: "read_notifications",
+      p_retention_days: 60,
+      p_enabled: false,
+    });
+  });
+
+  it("executes manual retention job and cleans up redacted recruitment resumes", async () => {
+    const rpcMock = vi.fn().mockResolvedValue({
+      data: {
+        total_affected: 2,
+        purged_resume_paths: ["u1/c1/11111111-1111-4111-8111-111111111111.pdf"],
+      },
+      error: null,
+    });
+    const removeMock = vi.fn().mockResolvedValue({ error: null });
+
+    requireUsersManagerMock.mockResolvedValue({ rpc: rpcMock });
+    createSupabaseSecretClientMock.mockReturnValue({
+      storage: { from: vi.fn(() => ({ remove: removeMock })) },
+    });
+
+    const formData = new FormData();
+    formData.set("dryRun", "false");
+
+    const result = await runDataRetentionJobAction({}, formData);
+
+    expect(result.error).toBeUndefined();
+    expect(result.success).toContain("2 record(s) processed");
+    expect(rpcMock).toHaveBeenCalledWith("execute_data_retention_job", {
+      p_dry_run: false,
+      p_trigger_source: "manual_admin",
+    });
+    expect(removeMock).toHaveBeenCalledWith([
+      "u1/c1/11111111-1111-4111-8111-111111111111.pdf",
+    ]);
   });
 });

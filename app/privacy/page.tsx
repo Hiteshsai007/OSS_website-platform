@@ -46,7 +46,22 @@ export default function PrivacyPage() {
             Registration emails are used strictly for account verification, onboarding welcome messages, and security updates such as password resets. When email delivery is enabled, our email provider (Resend) receives recipient email addresses to deliver these transactional notices. We do not sell member contact details or share them for marketing.
           </p>
           <p className="mt-3 text-sm leading-6 text-muted">
-            Once signed in, you can inspect or update your privacy preferences directly in your account settings or contact the club to request correction or deletion of your account data.
+            Once signed in, visit your{" "}
+            <Link className="underline hover:text-foreground" href="/dashboard/privacy">
+              Privacy Center
+            </Link>{" "}
+            to download a portable JSON or CSV copy of your personal data, submit verified
+            correction requests, or request account deletion. When deletion is completed, personal
+            profile and identity fields are anonymized while institutional records (issued
+            certificates, security audit logs, membership/event histories, and shared project
+            discussions) are retained for governance integrity.
+          </p>
+          <p className="mt-3 text-sm leading-6 text-muted">
+            <strong className="text-foreground">Privacy-focused traffic analytics:</strong> when
+            enabled by club administrators, public pages use cookie-less Plausible or Umami website
+            analytics kept strictly separate from internal club metrics. Analytics scripts respect
+            browser Do Not Track settings and never load on authenticated member, admin, or
+            sign-in routes.
           </p>
           <div className="mt-6 grid grid-cols-1 gap-3 border-t border-border pt-6 sm:grid-cols-2">
             <Link

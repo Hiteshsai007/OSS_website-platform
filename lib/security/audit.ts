@@ -21,7 +21,9 @@ export type SecurityAuditAction =
   | "account.deletion_cancelled"
   | "privacy.data_exported"
   | "privacy.correction_requested"
-  | "privacy.correction_reviewed";
+  | "privacy.correction_reviewed"
+  | "privacy.retention_policy_updated"
+  | "privacy.retention_job_executed";
 
 export async function recordSecurityAudit({
   supabase,

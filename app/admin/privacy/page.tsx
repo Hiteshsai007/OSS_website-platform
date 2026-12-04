@@ -1,19 +1,25 @@
 import Link from "next/link";
 import { requireUsersManager } from "@/lib/auth/require-governance";
+import type {
+  DataRetentionJobRunItem,
+  DataRetentionPolicyItem,
+} from "@/lib/privacy-schema";
 import {
   PrivacyQueue,
   type AdminCorrectionRequestRow,
   type AdminDeletionRequestRow,
 } from "./privacy-queue";
+import { RetentionPanel } from "./retention-panel";
 
 export const instant = false;
 
 export default async function AdminPrivacyPage() {
   const supabase = await requireUsersManager();
 
-  const [deletionsResult, correctionsResult] = await Promise.all([
+  const [deletionsResult, correctionsResult, retentionResult] = await Promise.all([
     supabase.rpc("list_admin_account_deletion_requests"),
     supabase.rpc("list_admin_data_correction_requests"),
+    supabase.rpc("list_data_retention_overview"),
   ]);
 
   if (deletionsResult.error) {
@@ -22,9 +28,18 @@ export default async function AdminPrivacyPage() {
   if (correctionsResult.error) {
     throw correctionsResult.error;
   }
+  if (retentionResult.error) {
+    throw retentionResult.error;
+  }
 
   const deletionRequests = (deletionsResult.data ?? []) as AdminDeletionRequestRow[];
   const correctionRequests = (correctionsResult.data ?? []) as AdminCorrectionRequestRow[];
+  const retentionData = (retentionResult.data ?? {}) as {
+    policies?: DataRetentionPolicyItem[];
+    recent_runs?: DataRetentionJobRunItem[];
+  };
+  const retentionPolicies = retentionData.policies ?? [];
+  const retentionRuns = retentionData.recent_runs ?? [];
 
   const pendingDeletions = deletionRequests.filter((row) => row.status === "pending").length;
   const openCorrections = correctionRequests.filter(
@@ -79,6 +94,11 @@ export default async function AdminPrivacyPage() {
       <PrivacyQueue
         correctionRequests={correctionRequests}
         deletionRequests={deletionRequests}
+      />
+
+      <RetentionPanel
+        policies={retentionPolicies}
+        recentRuns={retentionRuns}
       />
     </main>
   );
