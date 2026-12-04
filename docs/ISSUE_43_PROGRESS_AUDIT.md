@@ -53,14 +53,14 @@ render "not available yet" empty states and are recorded as not started.
 | Membership lifecycle | `20261201000005_membership_lifecycle.sql`, `/api/cron/membership-lifecycle`, `.github/workflows/membership-lifecycle.yml`, 50 pgTAP assertions |
 | Notifications | `notifications`, `notification_preferences` (`security` cannot be disabled), `/dashboard/notifications`, `/dashboard/settings` |
 | Projects & collaboration | `20261201000002_project_task_workflow.sql`, `20261201000003_project_discussions.sql`, `20261201000004_project_documentation.sql`, `/dashboard/projects/[projectId]/{tasks,discussions,documentation}` |
-| Events | `20261201000008_event_registration_review.sql`, `20261201000009_event_certificates.sql`, `/admin/events/[id]/{registration-review,attendance,certificate-manager}` |
+| Events | `20261201000008_event_registration_review.sql`, `20261201000009_event_certificates.sql`, `/admin/events/[id]` (page + `registration-review`, `attendance` and `certificate-manager` components) |
 | Recruitment | `20261201000010_recruitment_management.sql` (private `recruitment-resumes` bucket) |
 | Sponsors | `20261201000013_sponsors.sql`, `/admin/sponsors`, `/sponsors` |
 | Announcements / CMS | `20261201000012_announcements.sql`, `20261130000015_homepage_cms.sql`, `/admin/announcements`, `/announcements` |
 | Project search | weighted `search_document` tsvector + `projects_search_document_idx`, used by `lib/projects.ts` |
 | Security CI | `.github/workflows/{security,codeql,scorecard,workflow-security}.yml`, `SECURITY.md` |
 | Accessibility | `.github/lighthouse/config.json` (performance 0.9, accessibility 0.95), `components/layout/theme-toggle.tsx` |
-| GitHub integration | `lib/github-app.ts` (bounded retries), `lib/github-webhooks.ts` (signature), `20261130000006`–`2026130000010`, `/api/health/sync` |
+| GitHub integration | `lib/github-app.ts` (bounded retries), `lib/github-webhooks.ts` (signature), `20261130000006`–`20261130000010`, `/api/health/sync` |
 
 ## Module status summary
 
