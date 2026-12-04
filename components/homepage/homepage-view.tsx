@@ -22,8 +22,13 @@ import { CoreTeamSection } from "@/components/team/core-team-section";
 import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
+import AeroShards from "@/components/motion/AeroShards";
+import GridScan from "@/components/motion/GridScan";
+import LetterGlitch from "@/components/motion/LetterGlitch";
+import MagicBento from "@/components/motion/MagicBento";
+import { HeroEntrance } from "@/components/motion/hero-entrance";
 import { Reveal } from "@/components/motion/reveal";
-import { SpotlightCard } from "@/components/motion/spotlight-card";
+import { FirstContributionStepper } from "@/components/motion/first-contribution-stepper";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -79,6 +84,7 @@ function PublicInfoSection({
   description,
   href,
   linkLabel,
+  withLetterGlitch = false,
 }: {
   icon?: LucideIcon;
   label: string;
@@ -86,11 +92,25 @@ function PublicInfoSection({
   description: string;
   href: string;
   linkLabel: string;
+  withLetterGlitch?: boolean;
 }) {
   return (
     <Reveal>
-      <section className="mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-10">
-        <Card className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+      <section className="relative overflow-hidden mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-10">
+        {withLetterGlitch ? (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+            <LetterGlitch
+              baseOpacity={0.14}
+              centerFade={0.45}
+              clickEffect="tear"
+              edgeFade={0.08}
+              flow={0.5}
+              glitchAmount={0.5}
+              speed={1}
+            />
+          </div>
+        ) : null}
+        <Card className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div className="max-w-3xl">
             <p className="font-mono text-xs font-medium uppercase tracking-wider text-muted">
               {label}
@@ -126,69 +146,132 @@ export function HomepageView({
   const sections: Record<(typeof homepageSectionKeys)[number], ReactNode> = {
     featured_projects: (
       <Reveal>
-        <section aria-labelledby="featured-projects-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
-          <SectionHeader
-            actionHref={content.projects_link_href}
-            actionLabel={content.projects_link_label}
-            eyebrow="Built in the open"
-            id="featured-projects-heading"
-            title={content.projects_heading}
-          />
-          {featuredProjects.length > 0 ? (
-            <div className="mt-8 grid gap-4 md:grid-cols-3">
-              {featuredProjects.map((project, index) => (
-                <SpotlightCard featured={index === 0} key={project.id}>
-                  <article className="flex h-full flex-col p-5 sm:p-6">
-                    <div className="flex items-center justify-between gap-3">
-                      <Badge>{projectCategoryLabel(project.category)}</Badge>
-                      <span className="inline-flex items-center gap-1 font-mono text-xs font-medium text-accent-fg">
-                        <Star aria-label="Featured project" className="size-3.5" />
-                        Featured
-                      </span>
-                    </div>
-                    <h3 className="mt-4 text-lg font-semibold tracking-tight">
-                      <Link className="transition-colors hover:text-accent-fg" href={`/projects/${project.slug}`}>
-                        {project.title}
-                      </Link>
-                    </h3>
-                    <p className="mt-2 flex-1 text-sm leading-6 text-muted">{project.summary}</p>
-                    <div className="mt-5 flex items-center justify-between gap-3 border-t border-border pt-4">
-                      <StatusBadge tone={project.status === "active" ? "success" : "neutral"}>
-                        {projectStatusLabel(project.status)}
-                      </StatusBadge>
-                      <Link
-                        className={buttonClasses({
-                          variant: "outline",
-                          size: "sm",
-                          className: "min-w-[6.75rem] justify-between",
-                        })}
-                        href={`/projects/${project.slug}`}
-                      >
-                        <span>Details</span>
-                        <ArrowRight aria-hidden="true" className="size-3.5 text-accent-fg" />
-                      </Link>
-                    </div>
-                  </article>
-                </SpotlightCard>
-              ))}
-            </div>
-          ) : (
-            <EmptyState
-              actionHref="/projects"
-              actionLabel="Browse project directory"
-              className="mt-8"
-              description="Featured projects will appear here after they are approved and published."
-              icon={Code2}
-              title="No featured projects published yet"
+        <section aria-labelledby="featured-projects-heading" className="relative overflow-hidden">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+            <LetterGlitch
+              baseOpacity={0.14}
+              centerFade={0.45}
+              clickEffect="tear"
+              edgeFade={0.08}
+              flow={0.5}
+              glitchAmount={0.5}
+              speed={1}
             />
-          )}
+          </div>
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-100">
+            <AeroShards
+              accentColor="#56d364"
+              count={650}
+              depthOfField={0.75}
+              dpr={1.5}
+              markers="plus"
+              material="glass"
+              placement="right"
+              shardColor="#3fb950"
+              vignette={0.2}
+            />
+          </div>
+          <div className="relative z-10 mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+            <SectionHeader
+              actionHref={content.projects_link_href}
+              actionLabel={content.projects_link_label}
+              eyebrow="Built in the open"
+              id="featured-projects-heading"
+              title={content.projects_heading}
+            />
+            {featuredProjects.length > 0 ? (
+              <div className="mt-8">
+                <MagicBento
+                  clickEffect
+                  columns={3}
+                  enableBorderGlow
+                  enableSpotlight
+                  gap={16}
+                  glowColor="#56d364"
+                  items={featuredProjects.map((project, index) => ({
+                    id: project.id,
+                    content: (
+                      <article className="flex h-full flex-col">
+                        <div className="flex items-center justify-between gap-3">
+                          <Badge>{projectCategoryLabel(project.category)}</Badge>
+                          <span className="inline-flex items-center gap-1 font-mono text-xs font-medium text-accent-fg">
+                            <Star aria-label="Featured project" className="size-3.5" />
+                            {index === 0 ? "Featured" : "Spotlight"}
+                          </span>
+                        </div>
+                        <h3 className="mt-4 text-lg font-semibold tracking-tight">
+                          <Link className="transition-colors hover:text-accent-fg" href={`/projects/${project.slug}`}>
+                            {project.title}
+                          </Link>
+                        </h3>
+                        <p className="mt-2 flex-1 text-sm leading-6 text-muted">{project.summary}</p>
+                        <div className="mt-5 flex items-center justify-between gap-3 border-t border-border pt-4">
+                          <StatusBadge tone={project.status === "active" ? "success" : "neutral"}>
+                            {projectStatusLabel(project.status)}
+                          </StatusBadge>
+                          <Link
+                            className={buttonClasses({
+                              variant: "outline",
+                              size: "sm",
+                              className: "min-w-[6.75rem] justify-between",
+                            })}
+                            href={`/projects/${project.slug}`}
+                          >
+                            <span>Details</span>
+                            <ArrowRight aria-hidden="true" className="size-3.5 text-accent-fg" />
+                          </Link>
+                        </div>
+                      </article>
+                    ),
+                  }))}
+                  radius={12}
+                  rowHeight={240}
+                  spotlightRadius={300}
+                  textAutoHide={false}
+                />
+              </div>
+            ) : (
+              <EmptyState
+                actionHref="/projects"
+                actionLabel="Browse project directory"
+                className="mt-8"
+                description="Featured projects will appear here after they are approved and published."
+                icon={Code2}
+                title="No featured projects published yet"
+              />
+            )}
+          </div>
         </section>
       </Reveal>
     ),
     github_activity: (
       <Reveal>
-        <section className="border-y border-border bg-surface">
-          <div className="mx-auto grid max-w-6xl gap-10 px-5 py-16 sm:px-8 md:grid-cols-[1fr_1.2fr] md:py-20">
+        <section className="relative overflow-hidden border-y border-border bg-surface">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+            <LetterGlitch
+              baseOpacity={0.14}
+              centerFade={0.45}
+              clickEffect="tear"
+              edgeFade={0.08}
+              flow={0.5}
+              glitchAmount={0.5}
+              speed={1}
+            />
+          </div>
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-100">
+            <AeroShards
+              accentColor="#56d364"
+              count={650}
+              depthOfField={0.75}
+              dpr={1.5}
+              markers="plus"
+              material="glass"
+              placement="left"
+              shardColor="#3fb950"
+              vignette={0.2}
+            />
+          </div>
+          <div className="relative z-10 mx-auto grid max-w-6xl gap-10 px-5 py-16 sm:px-8 md:grid-cols-[1fr_1.2fr] md:py-20">
             <div>
               <SectionHeader
                 actionHref={content.activity_link_href}
@@ -250,53 +333,94 @@ export function HomepageView({
     ),
     upcoming_events: (
       <Reveal>
-        <section aria-labelledby="upcoming-events-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
-          <SectionHeader
-            actionHref={content.events_link_href}
-            actionLabel={content.events_link_label}
-            eyebrow="Meet and learn"
-            id="upcoming-events-heading"
-            title={content.events_heading}
-          />
-          {upcomingEvents.length > 0 ? (
-            <div className="mt-8 grid gap-4 md:grid-cols-3">
-              {upcomingEvents.slice(0, 3).map((event) => (
-                <Card className="flex h-full flex-col" interactive key={event.id}>
-                  <p className="font-mono text-xs font-medium text-accent-fg">
-                    {formatEventDate(event.starts_at)}
-                  </p>
-                  <h3 className="mt-3 text-lg font-semibold tracking-tight">
-                    <Link className="transition-colors hover:text-accent-fg" href={`/events/${event.slug}`}>
-                      {event.title}
-                    </Link>
-                  </h3>
-                  <p className="mt-2 flex-1 text-sm leading-6 text-muted">{event.summary}</p>
-                  <div className="mt-5 border-t border-border pt-4">
-                    <Link
-                      className={buttonClasses({
-                        variant: "outline",
-                        size: "sm",
-                        className: "w-full justify-between",
-                      })}
-                      href={`/events/${event.slug}`}
-                    >
-                      <span>Event details</span>
-                      <ArrowRight aria-hidden="true" className="size-3.5 text-accent-fg" />
-                    </Link>
-                  </div>
-                </Card>
-              ))}
-            </div>
-          ) : (
-            <EmptyState
-              actionHref="/events"
-              actionLabel="View events page"
-              className="mt-8"
-              description="Confirmed events will appear here when registration is published."
-              icon={Activity}
-              title="No upcoming events published"
+        <section aria-labelledby="upcoming-events-heading" className="relative overflow-hidden">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+            <LetterGlitch
+              baseOpacity={0.14}
+              centerFade={0.45}
+              clickEffect="tear"
+              edgeFade={0.08}
+              flow={0.5}
+              glitchAmount={0.5}
+              speed={1}
             />
-          )}
+          </div>
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-100">
+            <AeroShards
+              accentColor="#56d364"
+              count={650}
+              depthOfField={0.75}
+              dpr={1.5}
+              markers="plus"
+              material="glass"
+              placement="full"
+              shardColor="#3fb950"
+              vignette={0.2}
+            />
+          </div>
+          <div className="relative z-10 mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+            <SectionHeader
+              actionHref={content.events_link_href}
+              actionLabel={content.events_link_label}
+              eyebrow="Meet and learn"
+              id="upcoming-events-heading"
+              title={content.events_heading}
+            />
+            {upcomingEvents.length > 0 ? (
+              <div className="mt-8">
+                <MagicBento
+                  clickEffect
+                  columns={3}
+                  enableBorderGlow
+                  enableSpotlight
+                  gap={16}
+                  glowColor="#56d364"
+                  items={upcomingEvents.slice(0, 3).map((event) => ({
+                    id: event.id,
+                    content: (
+                      <div className="flex h-full flex-col">
+                        <p className="font-mono text-xs font-medium text-accent-fg">
+                          {formatEventDate(event.starts_at)}
+                        </p>
+                        <h3 className="mt-3 text-lg font-semibold tracking-tight">
+                          <Link className="transition-colors hover:text-accent-fg" href={`/events/${event.slug}`}>
+                            {event.title}
+                          </Link>
+                        </h3>
+                        <p className="mt-2 flex-1 text-sm leading-6 text-muted">{event.summary}</p>
+                        <div className="mt-5 border-t border-border pt-4">
+                          <Link
+                            className={buttonClasses({
+                              variant: "outline",
+                              size: "sm",
+                              className: "w-full justify-between",
+                            })}
+                            href={`/events/${event.slug}`}
+                          >
+                            <span>Event details</span>
+                            <ArrowRight aria-hidden="true" className="size-3.5 text-accent-fg" />
+                          </Link>
+                        </div>
+                      </div>
+                    ),
+                  }))}
+                  radius={12}
+                  rowHeight={225}
+                  spotlightRadius={300}
+                  textAutoHide={false}
+                />
+              </div>
+            ) : (
+              <EmptyState
+                actionHref="/events"
+                actionLabel="View events page"
+                className="mt-8"
+                description="Confirmed events will appear here when registration is published."
+                icon={Activity}
+                title="No upcoming events published"
+              />
+            )}
+          </div>
         </section>
       </Reveal>
     ),
@@ -312,39 +436,80 @@ export function HomepageView({
     ),
     pathways: (
       <Reveal>
-        <section aria-labelledby="pathways-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
-          <SectionHeader
-            description={content.pathways_description}
-            eyebrow="Start here"
-            id="pathways-heading"
-            title={content.pathways_heading}
-          />
-          <div className="mt-8 grid gap-4 md:grid-cols-3">
-            {pathways.map(({ number, icon: Icon, title, text, href, link }) => (
-              <Card className="group flex h-full flex-col" interactive key={number}>
-                <div className="flex items-center justify-between">
-                  <span className="grid size-9 place-items-center rounded-md border border-border bg-background text-accent-fg">
-                    <Icon aria-hidden="true" className="size-4.5" />
-                  </span>
-                  <span className="font-mono text-xs text-muted">{number}</span>
-                </div>
-                <h3 className="mt-6 text-lg font-semibold tracking-tight">{title}</h3>
-                <p className="mt-2 flex-1 text-sm leading-6 text-muted">{text}</p>
-                <div className="mt-6 border-t border-border pt-4">
-                  <Link
-                    className={buttonClasses({
-                      variant: "outline",
-                      size: "sm",
-                      className: "w-full justify-between",
-                    })}
-                    href={href}
-                  >
-                    <span>{link}</span>
-                    <ArrowRight aria-hidden="true" className="size-4 text-accent-fg" />
-                  </Link>
-                </div>
-              </Card>
-            ))}
+        <section aria-labelledby="pathways-heading" className="relative overflow-hidden">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+            <LetterGlitch
+              baseOpacity={0.14}
+              centerFade={0.45}
+              clickEffect="tear"
+              edgeFade={0.08}
+              flow={0.5}
+              glitchAmount={0.5}
+              speed={1}
+            />
+          </div>
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-100">
+            <AeroShards
+              accentColor="#56d364"
+              count={650}
+              depthOfField={0.75}
+              dpr={1.5}
+              markers="plus"
+              material="glass"
+              placement="center"
+              shardColor="#3fb950"
+              vignette={0.2}
+            />
+          </div>
+          <div className="relative z-10 mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+            <SectionHeader
+              description={content.pathways_description}
+              eyebrow="Start here"
+              id="pathways-heading"
+              title={content.pathways_heading}
+            />
+            <div className="mt-8">
+              <MagicBento
+                clickEffect
+                columns={3}
+                enableBorderGlow
+                enableSpotlight
+                gap={16}
+                glowColor="#56d364"
+                items={pathways.map(({ number, icon: Icon, title, text, href, link }) => ({
+                  id: number,
+                  content: (
+                    <div className="group flex h-full flex-col">
+                      <div className="flex items-center justify-between">
+                        <span className="grid size-9 place-items-center rounded-md border border-border bg-background text-accent-fg">
+                          <Icon aria-hidden="true" className="size-4.5" />
+                        </span>
+                        <span className="font-mono text-xs text-muted">{number}</span>
+                      </div>
+                      <h3 className="mt-5 text-lg font-semibold tracking-tight">{title}</h3>
+                      <p className="mt-2 flex-1 text-sm leading-6 text-muted">{text}</p>
+                      <div className="mt-5 border-t border-border pt-4">
+                        <Link
+                          className={buttonClasses({
+                            variant: "outline",
+                            size: "sm",
+                            className: "w-full justify-between",
+                          })}
+                          href={href}
+                        >
+                          <span>{link}</span>
+                          <ArrowRight aria-hidden="true" className="size-4 text-accent-fg" />
+                        </Link>
+                      </div>
+                    </div>
+                  ),
+                }))}
+                radius={12}
+                rowHeight={240}
+                spotlightRadius={300}
+                textAutoHide={false}
+              />
+            </div>
           </div>
         </section>
       </Reveal>
@@ -363,19 +528,45 @@ export function HomepageView({
       <Reveal>
         <section
           aria-labelledby="core-team-heading"
-          className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
+          className="relative overflow-hidden"
           id="core-team"
         >
-          <SectionHeader
-            actionHref="/team"
-            actionLabel="Full team page"
-            description={content.team_description}
-            eyebrow="Core team"
-            id="core-team-heading"
-            title={content.team_heading}
-          />
-          <div className="mt-8">
-            <CoreTeamSection />
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+            <LetterGlitch
+              baseOpacity={0.14}
+              centerFade={0.45}
+              clickEffect="tear"
+              edgeFade={0.08}
+              flow={0.5}
+              glitchAmount={0.5}
+              speed={1}
+            />
+          </div>
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-100">
+            <AeroShards
+              accentColor="#56d364"
+              count={650}
+              depthOfField={0.75}
+              dpr={1.5}
+              markers="plus"
+              material="glass"
+              placement="full"
+              shardColor="#3fb950"
+              vignette={0.2}
+            />
+          </div>
+          <div className="relative z-10 mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+            <SectionHeader
+              actionHref="/team"
+              actionLabel="Full team page"
+              description={content.team_description}
+              eyebrow="Core team"
+              id="core-team-heading"
+              title={content.team_heading}
+            />
+            <div className="mt-8">
+              <CoreTeamSection />
+            </div>
           </div>
         </section>
       </Reveal>
@@ -388,6 +579,7 @@ export function HomepageView({
         icon={Trophy}
         label="Contributor recognition"
         linkLabel="Recognition details"
+        withLetterGlitch
       />
     ),
     sponsors: (
@@ -398,6 +590,7 @@ export function HomepageView({
         icon={Building2}
         label="Sponsors and partners"
         linkLabel="Partner information"
+        withLetterGlitch
       />
     ),
     achievements: (
@@ -412,8 +605,19 @@ export function HomepageView({
     ),
     community: (
       <Reveal>
-        <section className="border-y border-border bg-surface">
-          <div className="mx-auto grid max-w-6xl gap-8 px-5 py-14 sm:px-8 md:grid-cols-[1fr_auto] md:items-center">
+        <section className="relative overflow-hidden border-y border-border bg-surface">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+            <LetterGlitch
+              baseOpacity={0.14}
+              centerFade={0.45}
+              clickEffect="tear"
+              edgeFade={0.08}
+              flow={0.5}
+              glitchAmount={0.5}
+              speed={1}
+            />
+          </div>
+          <div className="relative z-10 mx-auto grid max-w-6xl gap-8 px-5 py-14 sm:px-8 md:grid-cols-[1fr_auto] md:items-center">
             <SectionHeader
               description={content.community_description}
               eyebrow="Beyond the code"
@@ -485,7 +689,18 @@ export function HomepageView({
       <SiteHeader />
       <main className="flex-1" id="main" tabIndex={-1}>
         <DevSetupBanner issue={setupIssue} />
-        <section className="relative border-b border-border bg-surface/40">
+        <section className="relative overflow-hidden border-b border-border bg-surface/40">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-80">
+            <GridScan
+              cells={8}
+              clickEffect="ping"
+              depth={3}
+              linesColor="#2b3831"
+              scanColor="#56d364"
+              scanDelay={1.6}
+              scanDuration={2.4}
+            />
+          </div>
           {content.hero_image_url ? (
             <div className="pointer-events-none absolute inset-y-0 right-0 w-1/2 opacity-15 [mask-image:linear-gradient(to_right,transparent,black)]">
               <Image
@@ -499,16 +714,22 @@ export function HomepageView({
               />
             </div>
           ) : null}
-          <div className="relative mx-auto grid max-w-6xl gap-10 px-5 py-10 sm:px-8 sm:py-12 lg:grid-cols-[1.15fr_0.85fr] lg:items-center lg:gap-12 lg:py-14">
+          <HeroEntrance className="relative z-10 mx-auto grid max-w-6xl gap-10 px-5 py-10 sm:px-8 sm:py-12 lg:grid-cols-[1.15fr_0.85fr] lg:items-center lg:gap-12 lg:py-14">
             <div className="flex flex-col justify-center">
-              <h1 className="max-w-2xl font-display text-4xl font-bold leading-[1.05] tracking-[-0.03em] text-balance sm:text-5xl lg:text-[3.75rem] xl:text-[4.15rem]">
+              <h1
+                className="max-w-2xl font-display text-4xl font-bold leading-[1.05] tracking-[-0.03em] text-balance sm:text-5xl lg:text-[3.75rem] xl:text-[4.15rem]"
+                data-hero-animate
+              >
                 {content.hero_title}
                 <span className="mt-1 block text-accent-fg">{content.hero_emphasis}</span>
               </h1>
-              <p className="mt-5 max-w-[50ch] text-base leading-7 text-muted sm:text-[1.125rem] sm:leading-8">
+              <p
+                className="mt-5 max-w-[50ch] text-base leading-7 text-muted sm:text-[1.125rem] sm:leading-8"
+                data-hero-animate
+              >
                 {content.hero_description}
               </p>
-              <div className="mt-7 grid grid-cols-1 gap-3.5 sm:max-w-[27rem] sm:grid-cols-2">
+              <div className="mt-7 grid grid-cols-1 gap-3.5 sm:max-w-[27rem] sm:grid-cols-2" data-hero-animate>
                 <Link
                   className={buttonClasses({
                     variant: "primary",
@@ -530,7 +751,7 @@ export function HomepageView({
                   {content.hero_secondary_label}
                 </Link>
               </div>
-              <dl className="mt-8 grid max-w-[29rem] grid-cols-3 gap-4 border-t border-border/80 pt-5">
+              <dl className="mt-8 grid max-w-[29rem] grid-cols-3 gap-4 border-t border-border/80 pt-5" data-hero-animate>
                 <div>
                   <dt className="font-mono text-[11px] uppercase tracking-wider text-muted">Projects</dt>
                   <dd className="mt-1 font-display text-sm font-semibold text-foreground">Open code</dd>
@@ -546,11 +767,11 @@ export function HomepageView({
               </dl>
             </div>
 
-            <div className="mx-auto flex w-full max-w-[26.5rem] flex-col items-center gap-5 lg:ml-auto">
+            <div className="mx-auto flex w-full max-w-[26.5rem] flex-col items-center gap-5 lg:ml-auto" data-hero-animate>
               <HeroEmblem />
               <aside
                 aria-label="How open-source contributions work"
-                className="w-full rounded-md border border-border bg-background p-5"
+                className="w-full rounded-md border border-border bg-background/95 p-5 backdrop-blur-sm"
               >
                 <div className="flex items-center justify-between gap-3 border-b border-border pb-3">
                   <div className="flex items-center gap-2">
@@ -559,51 +780,10 @@ export function HomepageView({
                   </div>
                   <Badge>OPEN SOURCE</Badge>
                 </div>
-                <ol className="mt-3.5 divide-y divide-border">
-                  <li className="flex gap-3 py-2.5 first:pt-0">
-                    <span className="mt-0.5 font-mono text-xs font-medium text-accent-fg">01</span>
-                    <div>
-                      <h2 className="text-sm font-semibold">Find something interesting</h2>
-                      <p className="mt-0.5 text-xs leading-5 text-muted">
-                        Browse club projects and choose a problem you want to understand.
-                      </p>
-                    </div>
-                  </li>
-                  <li className="flex gap-3 py-2.5">
-                    <span className="mt-0.5 font-mono text-xs font-medium text-muted">02</span>
-                    <div>
-                      <h2 className="text-sm font-semibold">Start with an issue</h2>
-                      <p className="mt-0.5 text-xs leading-5 text-muted">
-                        Read the project guidance and ask questions before you begin.
-                      </p>
-                    </div>
-                  </li>
-                  <li className="flex gap-3 py-2.5 last:pb-0">
-                    <span className="mt-0.5 font-mono text-xs font-medium text-muted">03</span>
-                    <div>
-                      <h2 className="text-sm font-semibold">Build, share and learn</h2>
-                      <p className="mt-0.5 text-xs leading-5 text-muted">
-                        Work in the open, get feedback and make the project better.
-                      </p>
-                    </div>
-                  </li>
-                </ol>
-                <div className="mt-4 border-t border-border pt-4">
-                  <Link
-                    className={buttonClasses({
-                      variant: "outline",
-                      size: "sm",
-                      className: "w-full justify-between",
-                    })}
-                    href="/contribute"
-                  >
-                    <span>See the contribution guide</span>
-                    <ArrowUpRight aria-hidden="true" className="size-4 text-accent-fg" />
-                  </Link>
-                </div>
+                <FirstContributionStepper />
               </aside>
             </div>
-          </div>
+          </HeroEntrance>
         </section>
 
         {content.sections

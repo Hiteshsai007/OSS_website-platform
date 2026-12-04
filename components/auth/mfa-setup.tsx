@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
+import Stepper, { Step } from "@/components/motion/Stepper";
 import { Alert } from "@/components/ui/alert";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ export function MfaSetup() {
   const [qrCode, setQrCode] = useState("");
   const [secret, setSecret] = useState("");
   const [code, setCode] = useState("");
+  const [mfaStep, setMfaStep] = useState(1);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -165,49 +167,89 @@ export function MfaSetup() {
       )}
 
       {factorState === "challenge" && (
-        <form className="space-y-5" onSubmit={verify}>
-          {qrCode && (
-            <div className="space-y-3 rounded-xl border border-border bg-background p-4">
-              <p className="font-mono text-xs uppercase tracking-widest text-accent-fg">
-                Step 1 · Scan QR code
-              </p>
-              <Image
-                alt="Authenticator enrollment QR code"
-                className="rounded-md bg-white p-2"
-                height={220}
-                src={
-                  qrCode.startsWith("data:")
-                    ? qrCode
-                    : `data:image/svg+xml;utf-8,${encodeURIComponent(qrCode)}`
-                }
-                unoptimized
-                width={220}
+        qrCode ? (
+          <Stepper
+            accentColor="#2da44e"
+            backButtonText="Back"
+            frame={false}
+            nextButtonText="Continue to verify"
+            onStepChange={(next) => setMfaStep(next)}
+            radius={12}
+            showFooter={mfaStep === 1}
+            step={mfaStep}
+            width="100%"
+          >
+            <Step title="Scan QR code">
+              <div className="space-y-3 rounded-xl border border-border bg-background p-4">
+                <p className="font-mono text-xs uppercase tracking-widest text-accent-fg">
+                  Step 1 · Scan QR code
+                </p>
+                <Image
+                  alt="Authenticator enrollment QR code"
+                  className="rounded-md bg-white p-2"
+                  height={220}
+                  src={
+                    qrCode.startsWith("data:")
+                      ? qrCode
+                      : `data:image/svg+xml;utf-8,${encodeURIComponent(qrCode)}`
+                  }
+                  unoptimized
+                  width={220}
+                />
+                <p className="text-sm text-muted">
+                  Scan the code or enter this setup key manually:
+                </p>
+                <code className="block break-all rounded-md border border-border bg-surface p-3 font-mono text-sm text-foreground">
+                  {secret}
+                </code>
+              </div>
+            </Step>
+            <Step title="Verify code">
+              <form className="space-y-5" onSubmit={verify}>
+                <Field htmlFor="mfa-code" label="Authenticator code" required>
+                  <Input
+                    autoComplete="one-time-code"
+                    className="font-mono text-base tracking-[0.3em]"
+                    id="mfa-code"
+                    inputMode="numeric"
+                    maxLength={6}
+                    pattern="[0-9]{6}"
+                    required
+                    value={code}
+                    onChange={(event) => setCode(event.target.value)}
+                  />
+                </Field>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button loading={busy} type="submit" variant="primary">
+                    {busy ? "Verifying..." : "Verify and enable MFA"}
+                  </Button>
+                  <Button onClick={() => setMfaStep(1)} type="button" variant="outline">
+                    Back to QR code
+                  </Button>
+                </div>
+              </form>
+            </Step>
+          </Stepper>
+        ) : (
+          <form className="space-y-5" onSubmit={verify}>
+            <Field htmlFor="mfa-code" label="Authenticator code" required>
+              <Input
+                autoComplete="one-time-code"
+                className="font-mono text-base tracking-[0.3em]"
+                id="mfa-code"
+                inputMode="numeric"
+                maxLength={6}
+                pattern="[0-9]{6}"
+                required
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
               />
-              <p className="text-sm text-muted">
-                Scan the code or enter this setup key manually:
-              </p>
-              <code className="block break-all rounded-md border border-border bg-surface p-3 font-mono text-sm text-foreground">
-                {secret}
-              </code>
-            </div>
-          )}
-          <Field htmlFor="mfa-code" label="Authenticator code" required>
-            <Input
-              autoComplete="one-time-code"
-              className="font-mono text-base tracking-[0.3em]"
-              id="mfa-code"
-              inputMode="numeric"
-              maxLength={6}
-              pattern="[0-9]{6}"
-              required
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-            />
-          </Field>
-          <Button loading={busy} type="submit" variant="primary">
-            {busy ? "Verifying..." : qrCode ? "Verify and enable MFA" : "Verify and continue"}
-          </Button>
-        </form>
+            </Field>
+            <Button loading={busy} type="submit" variant="primary">
+              {busy ? "Verifying..." : "Verify and continue"}
+            </Button>
+          </form>
+        )
       )}
 
       {message ? <Alert variant="error">{message}</Alert> : null}

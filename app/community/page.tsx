@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { BookOpen, MessagesSquare, ShieldCheck } from "lucide-react";
 import { PageShell } from "@/components/layout/page-shell";
-import { Card } from "@/components/ui/card";
+import MagicBento from "@/components/motion/MagicBento";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SectionHeader } from "@/components/ui/section-header";
 
@@ -38,14 +38,26 @@ export default function CommunityPage() {
             id="community-principles-heading"
             title="The community we are building"
           />
-          <div className="mt-5 grid gap-4 md:grid-cols-3">
-            {principles.map(({ icon: Icon, title, text }) => (
-              <Card className="bg-background" key={title}>
-                <Icon aria-hidden="true" className="size-5 text-accent-fg" />
-                <h3 className="mt-4 font-semibold">{title}</h3>
-                <p className="mt-2 text-sm leading-6 text-muted">{text}</p>
-              </Card>
-            ))}
+          <div className="mt-5">
+            <MagicBento
+              clickEffect
+              columns={3}
+              enableBorderGlow
+              enableSpotlight
+              gap={16}
+              glowColor="#56d364"
+              items={principles.map(({ icon: Icon, title, text }) => ({
+                id: title,
+                icon: <Icon aria-hidden="true" className="size-5 text-accent-fg" />,
+                label: "Community",
+                title,
+                description: text,
+              }))}
+              radius={12}
+              rowHeight={185}
+              spotlightRadius={280}
+              textAutoHide={false}
+            />
           </div>
         </section>
       </div>

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Award, GitPullRequest, ShieldCheck } from "lucide-react";
 import { PageShell } from "@/components/layout/page-shell";
-import { Card } from "@/components/ui/card";
+import MagicBento from "@/components/motion/MagicBento";
 import { EmptyState } from "@/components/ui/empty-state";
 
 export const metadata: Metadata = {
@@ -25,21 +25,37 @@ export default function AchievementsPage() {
           title="No achievements published yet"
         />
 
-        <section className="grid gap-4 md:grid-cols-2">
-          <Card className="bg-background">
-            <GitPullRequest aria-hidden="true" className="size-5 text-accent-fg" />
-            <h2 className="mt-4 font-semibold">Based on meaningful work</h2>
-            <p className="mt-2 text-sm leading-6 text-muted">
-              Recognition is intended to reflect verified project participation, not raw activity counts.
-            </p>
-          </Card>
-          <Card className="bg-background">
-            <ShieldCheck aria-hidden="true" className="size-5 text-accent-fg" />
-            <h2 className="mt-4 font-semibold">Transparent and respectful</h2>
-            <p className="mt-2 text-sm leading-6 text-muted">
-              Public recognition should be understandable and respect each contributor&apos;s visibility choices.
-            </p>
-          </Card>
+        <section>
+          <MagicBento
+            clickEffect
+            columns={2}
+            enableBorderGlow
+            enableSpotlight
+            gap={16}
+            glowColor="#56d364"
+            items={[
+              {
+                id: "meaningful-work",
+                icon: <GitPullRequest aria-hidden="true" className="size-5 text-accent-fg" />,
+                label: "Verification",
+                title: "Based on meaningful work",
+                description:
+                  "Recognition is intended to reflect verified project participation, not raw activity counts.",
+              },
+              {
+                id: "transparent-respectful",
+                icon: <ShieldCheck aria-hidden="true" className="size-5 text-accent-fg" />,
+                label: "Privacy",
+                title: "Transparent and respectful",
+                description:
+                  "Public recognition should be understandable and respect each contributor's visibility choices.",
+              },
+            ]}
+            radius={12}
+            rowHeight={175}
+            spotlightRadius={280}
+            textAutoHide={false}
+          />
         </section>
       </div>
     </PageShell>
