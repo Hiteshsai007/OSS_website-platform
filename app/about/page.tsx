@@ -102,7 +102,7 @@ export default function AboutPage() {
               Explore projects <ArrowRight aria-hidden="true" className="size-4" />
             </Link>
             <Link className={buttonClasses({ variant: "outline", size: "sm", className: "w-full justify-center" })} href="/join">
-              Join the community
+              Join the club
             </Link>
           </div>
         </Card>

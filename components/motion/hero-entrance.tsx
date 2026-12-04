@@ -14,6 +14,8 @@ export function HeroEntrance({ children, className }: { children: ReactNode; cla
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return undefined;
+    // Registering the positive preference means the tween only runs for
+    // `no-preference`; reduced-motion visitors never see the animation.
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined;
 
     let cancelled = false;

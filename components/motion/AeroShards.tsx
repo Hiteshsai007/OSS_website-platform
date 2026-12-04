@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useSyncExternalStore, type CSSProperties } from 'react';
 import { draw, frame, init, sampler, storage, surface, target, uniforms, type Draw } from 'vgpu';
+import { prepareShader } from '@vgpu/wgsl/prepare';
 import './AeroShards.css';
 
-type WgslShader = Parameters<typeof draw>[1]['shader'];
 type CompileSig = Parameters<Draw['compile']>[0];
 const ROOT = 'aero-shards';
 const CANVAS = 'aero-shards-canvas';
@@ -798,6 +798,16 @@ fn fs_main(@location(0) uv: vec2f, @builtin(position) pixel: vec4f) -> @location
 }
 `;
 
+const PREPARED_SHARD_SHADER = prepareShader(SHARD_SHADER);
+const PREPARED_LAYER_BLUR_SHADER = prepareShader(LAYER_BLUR_SHADER);
+const PREPARED_SHADOW_SHADER = prepareShader(SHADOW_SHADER);
+const PREPARED_COMPOSITE_SHADER = prepareShader(COMPOSITE_SHADER);
+const PREPARED_MARKER_SHADER = prepareShader(MARKER_SHADER);
+const PREPARED_PREFILTER_SHADER = prepareShader(PREFILTER_SHADER);
+const PREPARED_DOWNSAMPLE_SHADER = prepareShader(DOWNSAMPLE_SHADER);
+const PREPARED_BLUR_SHADER = prepareShader(BLUR_SHADER);
+const PREPARED_FINISH_SHADER = prepareShader(FINISH_SHADER);
+
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 const smoother = (x: number) => {
@@ -1463,7 +1473,7 @@ export default function AeroShards({
         solids.push(
           prepare(
             draw(instance, {
-              shader: SHARD_SHADER as unknown as WgslShader,
+              shader: PREPARED_SHARD_SHADER,
               entry: { fragment: 'fs_solid' },
               vertices: 6,
               cull: 'none',
@@ -1478,7 +1488,7 @@ export default function AeroShards({
         edges.push(
           prepare(
             draw(instance, {
-              shader: SHARD_SHADER as unknown as WgslShader,
+              shader: PREPARED_SHARD_SHADER,
               entry: { fragment: 'fs_edge' },
               vertices: 6,
               cull: 'none',
@@ -1494,7 +1504,7 @@ export default function AeroShards({
         shadows.push(
           prepare(
             draw(instance, {
-              shader: SHADOW_SHADER as unknown as WgslShader,
+              shader: PREPARED_SHADOW_SHADER,
               label: `aero-shards-shadow-${index}`,
               set: { source: group.layer, depthMap: group.layer.depth, shadeInfo: shades[index] }
             }),
@@ -1507,7 +1517,7 @@ export default function AeroShards({
       let markerData = new Float32Array(0);
       const markerDraw = prepare(
         draw(instance, {
-          shader: MARKER_SHADER as unknown as WgslShader,
+          shader: PREPARED_MARKER_SHADER,
           vertices: 6,
           cull: 'none',
           depth: false,
@@ -1556,7 +1566,7 @@ export default function AeroShards({
           verticalParams,
           down: prepare(
             draw(instance, {
-              shader: (index === 0 ? PREFILTER_SHADER : DOWNSAMPLE_SHADER) as unknown as WgslShader,
+              shader: index === 0 ? PREPARED_PREFILTER_SHADER : PREPARED_DOWNSAMPLE_SHADER,
               label: `aero-shards-down-${index}`,
               set: { source, linearSampler: linear, bloom: downParams }
             }),
@@ -1564,7 +1574,7 @@ export default function AeroShards({
           ),
           horizontal: prepare(
             draw(instance, {
-              shader: BLUR_SHADER as unknown as WgslShader,
+              shader: PREPARED_BLUR_SHADER,
               label: `aero-shards-blur-x-${index}`,
               set: { source: level.main, linearSampler: linear, bloom: horizontalParams }
             }),
@@ -1572,7 +1582,7 @@ export default function AeroShards({
           ),
           vertical: prepare(
             draw(instance, {
-              shader: BLUR_SHADER as unknown as WgslShader,
+              shader: PREPARED_BLUR_SHADER,
               label: `aero-shards-blur-y-${index}`,
               set: { source: level.spare, linearSampler: linear, bloom: verticalParams }
             }),
@@ -1583,7 +1593,7 @@ export default function AeroShards({
       const finishParams = uniforms(instance, { info: [0, 0, 0, 1], paper: [0, 0, 0, 0], mode: [0, 0, 0, 0] });
       const finish = prepare(
         draw(instance, {
-          shader: FINISH_SHADER as unknown as WgslShader,
+          shader: PREPARED_FINISH_SHADER,
           label: 'aero-shards-finish',
           set: {
             sceneTexture: scene,
@@ -1613,7 +1623,7 @@ export default function AeroShards({
           groups.map((group, index) => ({
             blurX: prepare(
               draw(instance, {
-                shader: LAYER_BLUR_SHADER as unknown as WgslShader,
+                shader: PREPARED_LAYER_BLUR_SHADER,
                 label: `aero-shards-depth-x-${level}-${index}`,
                 set: { source: group.shaded, linearSampler: linear, spreadInfo: spreadX[level] }
               }),
@@ -1621,7 +1631,7 @@ export default function AeroShards({
             ),
             blurY: prepare(
               draw(instance, {
-                shader: LAYER_BLUR_SHADER as unknown as WgslShader,
+                shader: PREPARED_LAYER_BLUR_SHADER,
                 label: `aero-shards-depth-y-${level}-${index}`,
                 set: { source: group.temp, linearSampler: linear, spreadInfo: spreadY[level] }
               }),
@@ -1629,7 +1639,7 @@ export default function AeroShards({
             ),
             sharp: prepare(
               draw(instance, {
-                shader: COMPOSITE_SHADER as unknown as WgslShader,
+                shader: PREPARED_COMPOSITE_SHADER,
                 label: `aero-shards-sharp-${level}-${index}`,
                 blend: 'premultiplied',
                 set: { source: group.shaded, linearSampler: linear, mixInfo: mixParams[level] }
@@ -1638,7 +1648,7 @@ export default function AeroShards({
             ),
             soft: prepare(
               draw(instance, {
-                shader: COMPOSITE_SHADER as unknown as WgslShader,
+                shader: PREPARED_COMPOSITE_SHADER,
                 label: `aero-shards-soft-${level}-${index}`,
                 blend: 'premultiplied',
                 set: { source: group.blurred, linearSampler: linear, mixInfo: mixParams[level] }

@@ -26,7 +26,7 @@ export function DevSetupBanner({
   issue: PublicSetupIssue | null | undefined;
   className?: string;
 }) {
-  if (!issue) return null;
+  if (process.env.NODE_ENV === "production" || !issue) return null;
 
   const { title, detail } = messages[issue];
   return (

@@ -22,7 +22,6 @@ import {
   Star,
   Trophy,
   Users,
-  type LucideIcon,
 } from "lucide-react";
 import { HideIfAuthHref } from "@/components/auth/guest-only";
 import { HeroEmblem } from "@/components/brand/brand-lockup";
@@ -162,32 +161,16 @@ function PublicInfoSection({
   description,
   href,
   linkLabel,
-  withLetterGlitch = false,
 }: {
-  icon?: LucideIcon;
   label: string;
   heading: string;
   description: string;
   href: string;
   linkLabel: string;
-  withLetterGlitch?: boolean;
 }) {
   return (
     <Reveal>
       <section className="relative overflow-hidden mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-10">
-        {withLetterGlitch ? (
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-            <LetterGlitch
-              baseOpacity={0.14}
-              centerFade={0.45}
-              clickEffect="tear"
-              edgeFade={0.08}
-              flow={0.5}
-              glitchAmount={0.5}
-              speed={1}
-            />
-          </div>
-        ) : null}
         <Card className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div className="max-w-3xl">
             <p className="font-mono text-xs font-medium uppercase tracking-wider text-muted">
@@ -320,17 +303,7 @@ export function HomepageView({
     github_activity: (
       <Reveal>
         <section className="relative overflow-hidden border-y border-border bg-surface">
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-            <LetterGlitch
-              baseOpacity={0.14}
-              centerFade={0.45}
-              clickEffect="tear"
-              edgeFade={0.08}
-              flow={0.5}
-              glitchAmount={0.5}
-              speed={1}
-            />
-          </div>
+          <MaskedGlitchBackdrop />
           <div className="relative z-10 mx-auto grid max-w-6xl gap-10 px-5 py-16 sm:px-8 md:grid-cols-[1fr_1.2fr] md:py-20">
             <div>
               <SectionHeader
@@ -529,17 +502,6 @@ export function HomepageView({
     pathways: (
       <Reveal>
         <section aria-labelledby="pathways-heading" className="relative overflow-hidden">
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-            <LetterGlitch
-              baseOpacity={0.14}
-              centerFade={0.45}
-              clickEffect="tear"
-              edgeFade={0.08}
-              flow={0.5}
-              glitchAmount={0.5}
-              speed={1}
-            />
-          </div>
           <div className="relative z-10 mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
             <SectionHeader
               description={content.pathways_description}
@@ -598,7 +560,6 @@ export function HomepageView({
         description={content.about_description}
         heading={content.about_heading}
         href="/about"
-        icon={BookOpen}
         label="About the club"
         linkLabel="Learn about the club"
       />
@@ -610,17 +571,7 @@ export function HomepageView({
           className="relative overflow-hidden"
           id="core-team"
         >
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-            <LetterGlitch
-              baseOpacity={0.14}
-              centerFade={0.45}
-              clickEffect="tear"
-              edgeFade={0.08}
-              flow={0.5}
-              glitchAmount={0.5}
-              speed={1}
-            />
-          </div>
+          <MaskedGlitchBackdrop />
           <div className="relative z-10 mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
             <SectionHeader
               actionHref="/team"
@@ -869,17 +820,7 @@ export function HomepageView({
     community: (
       <Reveal>
         <section className="relative overflow-hidden border-y border-border bg-surface">
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-            <LetterGlitch
-              baseOpacity={0.14}
-              centerFade={0.45}
-              clickEffect="tear"
-              edgeFade={0.08}
-              flow={0.5}
-              glitchAmount={0.5}
-              speed={1}
-            />
-          </div>
+          <MaskedGlitchBackdrop />
           <div className="relative z-10 mx-auto grid max-w-6xl gap-8 px-5 py-14 sm:px-8 md:grid-cols-[1fr_auto] md:items-center">
             <SectionHeader
               description={content.community_description}

@@ -45,7 +45,7 @@ export function SectionHeader({
           {title}
         </Heading>
         {description ? (
-          <p className="mt-2 max-w-[65ch] text-sm leading-6 text-muted">
+          <p className="mt-2 max-w-[65ch] text-base leading-7 text-muted">
             {description}
           </p>
         ) : null}
