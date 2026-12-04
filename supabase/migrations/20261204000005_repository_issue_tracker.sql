@@ -1020,11 +1020,11 @@ create or replace function public.enforce_project_repository_privacy_guard()
 returns trigger
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 begin
   -- Allow server/service_role and superuser migrations to set authoritative GitHub privacy metadata
-  if auth.uid() is null or auth.role() = 'service_role' then
+  if current_setting('role', true) is distinct from 'authenticated' then
     return new;
   end if;
 

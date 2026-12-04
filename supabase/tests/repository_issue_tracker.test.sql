@@ -323,8 +323,8 @@ select set_config(
 );
 
 select throws_ok(
-  $$insert into public.issue_reactions (issue_id, user_id, content)
-    values ('93000000-0000-0000-0000-000000000002', '90000000-0000-0000-0000-000000000003', '+1')$$,
+  $$insert into public.issue_reactions (target_type, issue_id, user_id, emoji)
+    values ('issue', '93000000-0000-0000-0000-000000000002', '90000000-0000-0000-0000-000000000003', '+1')$$,
   '42501',
   null,
   'outsider cannot insert reaction on confidential issue'
