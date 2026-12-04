@@ -71,12 +71,25 @@ AAL2-authenticated administrator processing on `/admin/privacy`.
   `provider_avatar_url` set to `NULL`; `github_accounts`: `username` replaced
   with `'deleted-<id-prefix>'`, `profile_url` set to
   `'https://github.com/deleted'`, `avatar_url` set to `NULL`).
-- Active privileges revoked: `leadership_assignments`, `user_permissions`,
-  `project_members` (`status = 'left'`), active/pending `memberships` (`status = 'revoked'`).
+- Active privileges revoked: `leadership_assignments` (guarded by the same
+  advisory lock as `revoke_leadership_role` so the sole active President cannot
+  be deleted without first assigning a replacement), `user_permissions`,
+  `project_members` (`status = 'left'`), and `memberships` (`status = 'revoked'`,
+  `grace_until = NULL`, including expired grace-period memberships).
+  `is_active_member()` also rejects `suspended` and `deleted` accounts.
+- Identity re-linking blocked: `BEFORE INSERT OR UPDATE` triggers on
+  `linked_accounts` and `github_accounts` prevent suspended or deleted accounts
+  from recreating active identity links.
 - Personal inbox cleared (`public.notifications` deleted) and open correction
   requests closed.
-- Remaining Supabase auth sessions revoked globally where the service role key
-  is configured.
+- Sessions & logins revoked atomically: `auth.refresh_tokens` and
+  `auth.sessions` for the user are deleted and `auth.users.banned_until` is set
+  inside `process_account_deletion_request('complete')`, synced with
+  `auth.admin.updateUserById(..., { ban_duration: '876000h' })` in the admin
+  server action.
+- Active manager verification: all privacy admin RPCs and manager read policies
+  require both `users.manage` at AAL2 MFA **and** an active (non-suspended,
+  non-deleted) manager profile.
 
 ### Preserved Institutional Records
 To maintain legal, academic, and governance integrity without disrupting other

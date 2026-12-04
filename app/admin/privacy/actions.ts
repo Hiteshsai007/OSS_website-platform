@@ -76,10 +76,18 @@ export async function processAccountDeletionRequestAction(
     throw error;
   }
 
+  let authSyncWarning = "";
   if (parsed.data.action === "complete" && targetUserId) {
     const secretClient = createSupabaseSecretClient();
-    if (secretClient?.auth?.admin?.signOut) {
-      await secretClient.auth.admin.signOut(targetUserId, "global").catch(() => undefined);
+    if (secretClient?.auth?.admin?.updateUserById) {
+      const { error: banError } = await secretClient.auth.admin.updateUserById(targetUserId, {
+        ban_duration: "876000h",
+      });
+      if (banError) {
+        console.error("Failed to sync auth ban state after account deletion:", banError);
+        authSyncWarning =
+          " Database sessions were revoked, but the Auth API ban sync reported an error—check server logs.";
+      }
     }
   }
 
@@ -87,7 +95,7 @@ export async function processAccountDeletionRequestAction(
   return {
     success:
       parsed.data.action === "complete"
-        ? "Account anonymized and marked deleted. Institutional records (certificates, audit logs, and shared histories) were preserved."
+        ? `Account anonymized, sessions revoked, and marked deleted. Institutional records (certificates, audit logs, and shared histories) were preserved.${authSyncWarning}`
         : "Account deletion request cancelled and account restored to active status.",
   };
 }

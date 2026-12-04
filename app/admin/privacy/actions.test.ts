@@ -29,7 +29,7 @@ describe("admin privacy actions", () => {
     vi.clearAllMocks();
   });
 
-  it("completes account deletion anonymization and revokes sessions using DB-resolved user_id", async () => {
+  it("completes account deletion anonymization and bans auth user via updateUserById using DB-resolved user_id", async () => {
     const rpcMock = vi.fn().mockResolvedValue({ error: null });
     const maybeSingleMock = vi.fn().mockResolvedValue({
       data: { user_id: "target-user-123" },
@@ -38,14 +38,14 @@ describe("admin privacy actions", () => {
     const eqMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
     const selectMock = vi.fn().mockReturnValue({ eq: eqMock });
     const fromMock = vi.fn().mockReturnValue({ select: selectMock });
-    const signOutMock = vi.fn().mockResolvedValue({ error: null });
+    const updateUserByIdMock = vi.fn().mockResolvedValue({ data: { user: {} }, error: null });
 
     requireUsersManagerMock.mockResolvedValue({
       rpc: rpcMock,
       from: fromMock,
     });
     createSupabaseSecretClientMock.mockReturnValue({
-      auth: { admin: { signOut: signOutMock } },
+      auth: { admin: { updateUserById: updateUserByIdMock } },
     });
 
     const formData = new FormData();
@@ -62,8 +62,44 @@ describe("admin privacy actions", () => {
       p_action: "complete",
       p_resolution_notes: "Verified identity and completed anonymization.",
     });
-    expect(signOutMock).toHaveBeenCalledWith("target-user-123", "global");
+    expect(updateUserByIdMock).toHaveBeenCalledWith("target-user-123", {
+      ban_duration: "876000h",
+    });
     expect(revalidatePathMock).toHaveBeenCalledWith("/admin/privacy");
+  });
+
+  it("surfaces a warning when Auth API ban sync returns an error", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const rpcMock = vi.fn().mockResolvedValue({ error: null });
+    const maybeSingleMock = vi.fn().mockResolvedValue({
+      data: { user_id: "target-user-123" },
+      error: null,
+    });
+    const eqMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const selectMock = vi.fn().mockReturnValue({ eq: eqMock });
+    const fromMock = vi.fn().mockReturnValue({ select: selectMock });
+    const updateUserByIdMock = vi.fn().mockResolvedValue({
+      data: { user: null },
+      error: { message: "Auth admin unavailable" },
+    });
+
+    requireUsersManagerMock.mockResolvedValue({
+      rpc: rpcMock,
+      from: fromMock,
+    });
+    createSupabaseSecretClientMock.mockReturnValue({
+      auth: { admin: { updateUserById: updateUserByIdMock } },
+    });
+
+    const formData = new FormData();
+    formData.set("requestId", "11111111-1111-4111-8111-111111111111");
+    formData.set("action", "complete");
+
+    const result = await processAccountDeletionRequestAction({}, formData);
+
+    expect(result.success).toContain("Auth API ban sync reported an error");
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 
   it("surfaces separation-of-duties RPC errors cleanly", async () => {

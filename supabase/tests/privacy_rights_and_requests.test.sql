@@ -1,6 +1,6 @@
 begin;
 
-select plan(42);
+select plan(52);
 
 -- 1. Verify function execute privileges.
 select ok(
@@ -28,22 +28,37 @@ select ok(
   'authenticated users cannot directly write to data_correction_requests outside RPCs'
 );
 
--- 2. Seed admin, member, second user, unverified user, and suspended user.
+-- 2. Seed admin, member, second user, unverified user, suspended manager, and sole president.
 insert into auth.users (id, email, email_confirmed_at)
 values
   ('89700000-0000-0000-0000-000000000001', 'privacy-admin@example.com', now()),
   ('89700000-0000-0000-0000-000000000002', 'privacy-member@example.com', now()),
   ('89700000-0000-0000-0000-000000000003', 'privacy-other@example.com', now()),
   ('89700000-0000-0000-0000-000000000004', 'privacy-unverified@example.com', null),
-  ('89700000-0000-0000-0000-000000000005', 'privacy-suspended@example.com', now())
+  ('89700000-0000-0000-0000-000000000005', 'privacy-suspended@example.com', now()),
+  ('89700000-0000-0000-0000-000000000006', 'privacy-president@example.com', now())
 on conflict (id) do nothing;
 
--- Grant users.manage permission to privacy-admin.
+-- Grant users.manage permission to privacy-admin AND suspended user 0005
+-- (to verify suspended managers are blocked at the DB layer even with AAL2).
 insert into public.user_permissions (user_id, permission_id, effect)
-select '89700000-0000-0000-0000-000000000001', id, 'grant'
-from public.permissions
-where key = 'users.manage'
+select u.id, p.id, 'grant'
+from (values
+  ('89700000-0000-0000-0000-000000000001'::uuid),
+  ('89700000-0000-0000-0000-000000000005'::uuid)
+) as u(id)
+cross join public.permissions p
+where p.key = 'users.manage'
 on conflict (user_id, permission_id) do update set revoked_at = null, effect = 'grant';
+
+-- Seed an active auth.sessions row for privacy-member to verify session revocation on deletion.
+insert into auth.sessions (id, user_id, created_at, updated_at)
+values (
+  '99700000-0000-0000-0000-000000000002',
+  '89700000-0000-0000-0000-000000000002',
+  now(),
+  now()
+);
 
 update public.profiles
 set display_name = 'Privacy Test Member',
@@ -100,10 +115,22 @@ values (
   now()
 );
 
-insert into public.memberships (user_id, status)
+insert into public.memberships (user_id, status, started_at, expires_at, grace_until)
 values
-  ('89700000-0000-0000-0000-000000000002', 'active'),
-  ('89700000-0000-0000-0000-000000000003', 'active');
+  (
+    '89700000-0000-0000-0000-000000000002',
+    'expired',
+    now() - interval '1 year',
+    now() - interval '1 day',
+    now() + interval '14 days'
+  ),
+  (
+    '89700000-0000-0000-0000-000000000003',
+    'active',
+    now() - interval '10 days',
+    now() + interval '1 year',
+    null
+  );
 
 insert into public.projects (
   id, slug, title, summary, category, status, visibility, source
@@ -414,6 +441,38 @@ select ok(
   'resolving a correction request notifies the requester'
 );
 
+-- Verify clearing reviewed_by (as ON DELETE SET NULL does if a reviewer is hard-deleted) succeeds on closed requests.
+select lives_ok(
+  $$update public.data_correction_requests
+    set reviewed_by = null
+    where user_id = '89700000-0000-0000-0000-000000000002'
+      and status = 'resolved'$$,
+  'clearing reviewed_by on a resolved correction request succeeds (ON DELETE SET NULL safe)'
+);
+
+-- Suspended manager with users.manage + AAL2 is still blocked from privacy admin queues & actions.
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"89700000-0000-0000-0000-000000000005","role":"authenticated","aal":"aal2"}',
+  true
+);
+
+select throws_ok(
+  $$select * from public.list_admin_account_deletion_requests()$$,
+  '42501',
+  'User-management permission with MFA is required',
+  'suspended managers are blocked from listing account deletion requests even with AAL2'
+);
+
+select throws_ok(
+  $$select * from public.list_admin_data_correction_requests()$$,
+  '42501',
+  'User-management permission with MFA is required',
+  'suspended managers are blocked from listing data correction requests even with AAL2'
+);
+reset role;
+
 -- 7. Account deletion cancel restores active status; completion anonymizes PII while preserving institutional records.
 set local role authenticated;
 select set_config(
@@ -538,10 +597,26 @@ select ok(
   'completed deletion disconnects and scrubs GitHub account username and profile URL'
 );
 
+select ok(
+  exists (
+    select 1
+    from public.memberships
+    where user_id = '89700000-0000-0000-0000-000000000002'
+      and status = 'revoked'
+      and grace_until is null
+  ),
+  'completed deletion revokes expired grace-period membership and clears grace_until'
+);
+
 select is(
-  (select status from public.memberships where user_id = '89700000-0000-0000-0000-000000000002'),
-  'revoked',
-  'completed deletion revokes active club membership'
+  (select count(*) from auth.sessions where user_id = '89700000-0000-0000-0000-000000000002'),
+  0::bigint,
+  'completed deletion revokes active auth.sessions rows atomically'
+);
+
+select ok(
+  (select banned_until > now() from auth.users where id = '89700000-0000-0000-0000-000000000002'),
+  'completed deletion bans the auth user from signing back in'
 );
 
 select is(
@@ -615,6 +690,80 @@ select ok(
       and account_status = 'deleted'
   ),
   'deleted accounts cannot undo anonymization or restore public visibility via direct profile updates'
+);
+
+-- Deleted account cannot recreate active identity links in linked_accounts or github_accounts.
+select throws_ok(
+  $$insert into public.linked_accounts (user_id, provider, provider_user_id, provider_username)
+    values ('89700000-0000-0000-0000-000000000002', 'google', 'g-restored-9702', 'restored')$$,
+  '42501',
+  'Identity links cannot be created or activated for suspended or deleted accounts',
+  'deleted accounts cannot recreate active linked_accounts rows'
+);
+
+select throws_ok(
+  $$insert into public.github_accounts (user_id, github_account_id, username, profile_url)
+    values ('89700000-0000-0000-0000-000000000002', 9702999, 'restored-gh', 'https://github.com/restored-gh')$$,
+  '42501',
+  'Identity links cannot be created or activated for suspended or deleted accounts',
+  'deleted accounts cannot recreate active github_accounts rows'
+);
+
+-- Deleted account is never considered an active member even with a valid token.
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"89700000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
+  true
+);
+
+select is(
+  public.is_active_member('89700000-0000-0000-0000-000000000002'),
+  false,
+  'is_active_member returns false for deleted accounts'
+);
+
+-- 8. Sole active President cannot be deleted without leadership handover.
+reset role;
+update public.leadership_assignments la
+set revoked_at = now()
+from public.roles r
+where r.id = la.role_id
+  and r.key = 'president'
+  and la.revoked_at is null;
+
+insert into public.leadership_assignments (user_id, role_id)
+select '89700000-0000-0000-0000-000000000006', id
+from public.roles
+where key = 'president';
+
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"89700000-0000-0000-0000-000000000006","role":"authenticated","aal":"aal1"}',
+  true
+);
+
+select lives_ok(
+  $$select public.request_account_deletion('Stepping down without handover')$$,
+  'sole president can submit a deletion request'
+);
+
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"89700000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
+  true
+);
+
+select throws_ok(
+  $$select public.process_account_deletion_request(
+      (select id from public.account_deletion_requests where user_id = '89700000-0000-0000-0000-000000000006' and status = 'pending'),
+      'complete',
+      'Attempt without replacement president'
+    )$$,
+  '22023',
+  'Assign another active President before completing deletion of the sole President',
+  'completing deletion of the sole active President is blocked until a replacement is assigned'
 );
 
 select * from finish();

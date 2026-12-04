@@ -24,9 +24,92 @@ on public.profiles for update to authenticated
 using (id = (select auth.uid()) and account_status not in ('suspended', 'deleted'))
 with check (id = (select auth.uid()) and account_status not in ('suspended', 'deleted'));
 
+-- Ensure is_active_member rejects suspended or deleted accounts even if a
+-- membership record was in an expired grace period.
+create or replace function public.is_active_member(target_user_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.memberships m
+    join public.profiles p on p.id = m.user_id
+    where target_user_id = (select auth.uid())
+      and m.user_id = target_user_id
+      and p.account_status not in ('suspended', 'deleted')
+      and (
+        (m.status = 'active' and coalesce(m.expires_at, 'infinity'::timestamptz) > now())
+        or (m.status = 'expired' and m.grace_until > now())
+      )
+  );
+$$;
+
+revoke execute on function public.is_active_member(uuid) from public;
+grant execute on function public.is_active_member(uuid) to anon, authenticated;
+
+-- Require both AAL2 users.manage permission AND an active (non-suspended,
+-- non-deleted) manager account for all privacy administration operations.
+create or replace function public.has_active_privacy_manager_permission()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select public.has_permission('users.manage')
+    and exists (
+      select 1
+      from public.profiles p
+      where p.id = (select auth.uid())
+        and p.account_status not in ('suspended', 'deleted')
+    );
+$$;
+
+revoke execute on function public.has_active_privacy_manager_permission() from public, anon;
+grant execute on function public.has_active_privacy_manager_permission() to authenticated;
+
+-- Prevent suspended or deleted accounts from recreating active identity links
+-- (e.g., via direct sync_github_account_identity / sync_google_account_identity calls).
+create or replace function public.guard_active_identity_link_account_status()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  acct_status text;
+begin
+  if new.disconnected_at is null then
+    select p.account_status into acct_status
+    from public.profiles p
+    where p.id = new.user_id;
+
+    if acct_status in ('suspended', 'deleted') then
+      raise exception 'Identity links cannot be created or activated for suspended or deleted accounts'
+        using errcode = '42501';
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists linked_accounts_guard_account_status on public.linked_accounts;
+create trigger linked_accounts_guard_account_status
+before insert or update on public.linked_accounts
+for each row execute function public.guard_active_identity_link_account_status();
+
+drop trigger if exists github_accounts_guard_account_status on public.github_accounts;
+create trigger github_accounts_guard_account_status
+before insert or update on public.github_accounts
+for each row execute function public.guard_active_identity_link_account_status();
+
 create policy account_deletion_manager_read
 on public.account_deletion_requests for select to authenticated
-using (public.has_permission('users.manage'));
+using (public.has_active_privacy_manager_permission());
 
 create table if not exists public.data_correction_requests (
   id uuid primary key default gen_random_uuid(),
@@ -48,7 +131,7 @@ create table if not exists public.data_correction_requests (
   updated_at timestamptz not null default now(),
   check (
     (status in ('pending', 'in_review') and resolved_at is null)
-    or (status in ('resolved', 'rejected') and resolved_at is not null and reviewed_by is not null)
+    or (status in ('resolved', 'rejected') and resolved_at is not null)
   )
 );
 
@@ -71,7 +154,7 @@ using ((select auth.uid()) = user_id);
 
 create policy data_correction_manager_read
 on public.data_correction_requests for select to authenticated
-using (public.has_permission('users.manage'));
+using (public.has_active_privacy_manager_permission());
 
 revoke all on public.data_correction_requests from anon, authenticated;
 grant select on public.data_correction_requests to authenticated;
@@ -535,7 +618,7 @@ declare
 begin
   if auth.role() is distinct from 'authenticated'
      or actor_id is null
-     or not public.has_permission('users.manage') then
+     or not public.has_active_privacy_manager_permission() then
     raise exception 'User-management permission with MFA is required'
       using errcode = '42501';
   end if;
@@ -634,7 +717,7 @@ declare
 begin
   if auth.role() is distinct from 'authenticated'
      or actor_id is null
-     or not public.has_permission('users.manage') then
+     or not public.has_active_privacy_manager_permission() then
     raise exception 'User-management permission with MFA is required'
       using errcode = '42501';
   end if;
@@ -703,6 +786,31 @@ begin
     return;
   end if;
 
+  -- Guard against removing the sole active President without an explicit
+  -- leadership handover, using the same advisory lock as revoke_leadership_role.
+  if exists (
+    select 1
+    from public.leadership_assignments la
+    join public.roles r on r.id = la.role_id
+    where la.user_id = req.user_id
+      and la.revoked_at is null
+      and r.key = 'president'
+  ) then
+    perform pg_advisory_xact_lock(hashtext('leadership:president')::bigint);
+    if not exists (
+      select 1
+      from public.leadership_assignments other_la
+      join public.roles r on r.id = other_la.role_id
+      where r.key = 'president'
+        and other_la.revoked_at is null
+        and other_la.user_id is not null
+        and other_la.user_id <> req.user_id
+    ) then
+      raise exception 'Assign another active President before completing deletion of the sole President'
+        using errcode = '22023';
+    end if;
+  end if;
+
   -- Complete anonymization while preserving required institutional records
   -- (certificates, immutable audit logs, membership/event/contribution histories,
   -- and other users' discussion threads).
@@ -753,9 +861,10 @@ begin
 
   update public.memberships
   set status = 'revoked',
+      grace_until = null,
       updated_at = now()
   where user_id = req.user_id
-    and status in ('pending', 'approved', 'active');
+    and status in ('pending', 'approved', 'active', 'expired');
 
   update public.data_correction_requests
   set status = 'rejected',
@@ -767,6 +876,18 @@ begin
 
   delete from public.notifications
   where user_id = req.user_id;
+
+  -- Revoke all active Supabase Auth sessions and refresh tokens and prevent
+  -- future logins at the database layer atomically with anonymization.
+  delete from auth.refresh_tokens
+  where user_id = req.user_id::text;
+
+  delete from auth.sessions
+  where user_id = req.user_id;
+
+  update auth.users
+  set banned_until = now() + interval '100 years'
+  where id = req.user_id;
 
   update public.account_deletion_requests
   set status = 'completed',
@@ -822,7 +943,7 @@ as $$
 begin
   if auth.role() is distinct from 'authenticated'
      or (select auth.uid()) is null
-     or not public.has_permission('users.manage') then
+     or not public.has_active_privacy_manager_permission() then
     raise exception 'User-management permission with MFA is required'
       using errcode = '42501';
   end if;
@@ -878,7 +999,7 @@ as $$
 begin
   if auth.role() is distinct from 'authenticated'
      or (select auth.uid()) is null
-     or not public.has_permission('users.manage') then
+     or not public.has_active_privacy_manager_permission() then
     raise exception 'User-management permission with MFA is required'
       using errcode = '42501';
   end if;
