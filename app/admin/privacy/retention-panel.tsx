@@ -111,9 +111,13 @@ function RetentionPolicyRow({ policy }: { policy: DataRetentionPolicyItem }) {
 }
 
 export function RetentionPanel({
+  loadError = null,
+  pendingStorageDeletions = 0,
   policies,
   recentRuns,
 }: {
+  loadError?: string | null;
+  pendingStorageDeletions?: number;
   policies: DataRetentionPolicyItem[];
   recentRuns: DataRetentionJobRunItem[];
 }) {
@@ -136,27 +140,48 @@ export function RetentionPanel({
           </p>
         </div>
 
-        <form action={runAction} className="flex flex-wrap items-center gap-2">
-          <button
-            className="rounded border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium text-foreground hover:border-foreground/40 disabled:opacity-50"
-            disabled={isRunning}
-            name="dryRun"
-            type="submit"
-            value="true"
-          >
-            {isRunning ? "Running…" : "Preview dry-run"}
-          </button>
-          <button
-            className="rounded border border-amber-500/50 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
-            disabled={isRunning}
-            name="dryRun"
-            type="submit"
-            value="false"
-          >
-            {isRunning ? "Running…" : "Execute retention job now"}
-          </button>
-        </form>
+        {!loadError ? (
+          <form action={runAction} className="flex flex-wrap items-center gap-2">
+            <button
+              className="rounded border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium text-foreground hover:border-foreground/40 disabled:opacity-50"
+              disabled={isRunning}
+              name="dryRun"
+              type="submit"
+              value="true"
+            >
+              {isRunning ? "Running…" : "Preview dry-run"}
+            </button>
+            <button
+              className="rounded border border-amber-500/50 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
+              disabled={isRunning}
+              name="dryRun"
+              type="submit"
+              value="false"
+            >
+              {isRunning ? "Running…" : "Execute retention job now"}
+            </button>
+          </form>
+        ) : null}
       </div>
+
+      {loadError ? (
+        <p
+          className="rounded border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200"
+          role="alert"
+        >
+          {loadError}
+        </p>
+      ) : null}
+
+      {!loadError && pendingStorageDeletions > 0 ? (
+        <p
+          className="rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+          role="status"
+        >
+          {pendingStorageDeletions} anonymized recruitment resume file(s) are queued for storage
+          removal and will be retried automatically on the next live retention run.
+        </p>
+      ) : null}
 
       {runState.error ? (
         <p className="rounded border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200" role="alert">
@@ -169,57 +194,61 @@ export function RetentionPanel({
         </p>
       ) : null}
 
-      <div className="space-y-3">
-        {policies.map((policy) => (
-          <RetentionPolicyRow key={policy.category} policy={policy} />
-        ))}
-      </div>
-
-      <div className="rounded-lg border border-border bg-surface p-4">
-        <h3 className="text-sm font-semibold text-foreground">Recent retention job executions</h3>
-        {recentRuns.length === 0 ? (
-          <p className="mt-2 text-xs text-muted">
-            No retention jobs have run yet. Run a dry-run preview above or enable the daily
-            scheduled GitHub Actions workflow.
-          </p>
-        ) : (
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-border text-[11px] uppercase text-muted">
-                <tr>
-                  <th className="py-2 pr-4">Executed</th>
-                  <th className="py-2 pr-4">Trigger</th>
-                  <th className="py-2 pr-4">Mode</th>
-                  <th className="py-2 pr-4">Records affected</th>
-                  <th className="py-2">Breakdown</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {recentRuns.map((run) => {
-                  const summaryParts = Object.entries(run.summary ?? {})
-                    .filter(([, details]) => details.affected > 0)
-                    .map(([cat, details]) => `${cat}: ${details.affected}`);
-                  return (
-                    <tr key={run.id}>
-                      <td className="py-2 pr-4 text-foreground">{formatDateTime(run.started_at)}</td>
-                      <td className="py-2 pr-4 font-mono text-muted">{run.trigger_source}</td>
-                      <td className="py-2 pr-4 text-foreground">
-                        {run.dry_run ? "Dry-run" : "Live"}
-                      </td>
-                      <td className="py-2 pr-4 font-semibold text-foreground">
-                        {run.total_affected}
-                      </td>
-                      <td className="py-2 text-muted">
-                        {summaryParts.length > 0 ? summaryParts.join(" · ") : "No eligible records"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+      {!loadError ? (
+        <>
+          <div className="space-y-3">
+            {policies.map((policy) => (
+              <RetentionPolicyRow key={policy.category} policy={policy} />
+            ))}
           </div>
-        )}
-      </div>
+
+          <div className="rounded-lg border border-border bg-surface p-4">
+            <h3 className="text-sm font-semibold text-foreground">Recent retention job executions</h3>
+            {recentRuns.length === 0 ? (
+              <p className="mt-2 text-xs text-muted">
+                No retention jobs have run yet. Run a dry-run preview above or enable the daily
+                scheduled GitHub Actions workflow.
+              </p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-border text-[11px] uppercase text-muted">
+                    <tr>
+                      <th className="py-2 pr-4">Executed</th>
+                      <th className="py-2 pr-4">Trigger</th>
+                      <th className="py-2 pr-4">Mode</th>
+                      <th className="py-2 pr-4">Records affected</th>
+                      <th className="py-2">Breakdown</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {recentRuns.map((run) => {
+                      const summaryParts = Object.entries(run.summary ?? {})
+                        .filter(([, details]) => details.affected > 0)
+                        .map(([cat, details]) => `${cat}: ${details.affected}`);
+                      return (
+                        <tr key={run.id}>
+                          <td className="py-2 pr-4 text-foreground">{formatDateTime(run.started_at)}</td>
+                          <td className="py-2 pr-4 font-mono text-muted">{run.trigger_source}</td>
+                          <td className="py-2 pr-4 text-foreground">
+                            {run.dry_run ? "Dry-run" : "Live"}
+                          </td>
+                          <td className="py-2 pr-4 font-semibold text-foreground">
+                            {run.total_affected}
+                          </td>
+                          <td className="py-2 text-muted">
+                            {summaryParts.length > 0 ? summaryParts.join(" · ") : "No eligible records"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      ) : null}
     </section>
   );
 }

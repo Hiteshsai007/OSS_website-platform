@@ -109,6 +109,9 @@ configurable retention windows (`public.data_retention_policies`) and an
 immutable job execution log (`public.data_retention_job_runs`), managed by
 active AAL2 administrators on `/admin/privacy` and executed daily by
 `.github/workflows/data-retention.yml` (`GET /api/cron/data-retention`).
+To enable scheduled daily execution, set repository variable
+`DATA_RETENTION_ENABLED=true`, configure `SITE_URL` (or
+`NEXT_PUBLIC_SITE_URL`), and configure the `CRON_SECRET` secret.
 
 | Category | Default Window | Action | Scope |
 |---|---|---|---|

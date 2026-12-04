@@ -19,7 +19,7 @@ describe("privacy-analytics", () => {
     ).toBeNull();
   });
 
-  it("resolves Plausible with default HTTPS script URL and supports self-hosted HTTPS overrides", () => {
+  it("resolves Plausible with manual-mode HTTPS script URL by default and supports self-hosted HTTPS overrides", () => {
     expect(
       getPrivacyAnalyticsConfig({
         NEXT_PUBLIC_PRIVACY_ANALYTICS_PROVIDER: "plausible",
@@ -28,19 +28,19 @@ describe("privacy-analytics", () => {
     ).toEqual({
       provider: "plausible",
       domain: "oss-svit.org",
-      scriptUrl: "https://plausible.io/js/script.js",
+      scriptUrl: "https://plausible.io/js/script.manual.js",
     });
 
     expect(
       getPrivacyAnalyticsConfig({
         NEXT_PUBLIC_PRIVACY_ANALYTICS_PROVIDER: "plausible",
         NEXT_PUBLIC_PLAUSIBLE_DOMAIN: "oss-svit.org",
-        NEXT_PUBLIC_PLAUSIBLE_SCRIPT_URL: "https://stats.oss-svit.org/js/script.js",
+        NEXT_PUBLIC_PLAUSIBLE_SCRIPT_URL: "https://stats.oss-svit.org/js/script.manual.js",
       }),
     ).toEqual({
       provider: "plausible",
       domain: "oss-svit.org",
-      scriptUrl: "https://stats.oss-svit.org/js/script.js",
+      scriptUrl: "https://stats.oss-svit.org/js/script.manual.js",
     });
   });
 
@@ -105,5 +105,7 @@ describe("privacy-analytics", () => {
     expect(isPrivacyAnalyticsAllowedPath("/login")).toBe(false);
     expect(isPrivacyAnalyticsAllowedPath("/register")).toBe(false);
     expect(isPrivacyAnalyticsAllowedPath("/reset-password")).toBe(false);
+    expect(isPrivacyAnalyticsAllowedPath("/membership/accept")).toBe(false);
+    expect(isPrivacyAnalyticsAllowedPath("/membership/accept/done")).toBe(false);
   });
 });

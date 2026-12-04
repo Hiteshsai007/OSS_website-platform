@@ -167,6 +167,13 @@ describe("admin privacy actions", () => {
     expect(invalidResult.error).toContain("at least 7 days");
     expect(rpcMock).not.toHaveBeenCalled();
 
+    const missingEnabledForm = new FormData();
+    missingEnabledForm.set("category", "read_notifications");
+    missingEnabledForm.set("retentionDays", "60");
+    const missingEnabledResult = await updateRetentionPolicyAction({}, missingEnabledForm);
+    expect(missingEnabledResult.error).toContain("enabled or disabled");
+    expect(rpcMock).not.toHaveBeenCalled();
+
     const validForm = new FormData();
     validForm.set("category", "read_notifications");
     validForm.set("retentionDays", "60");
@@ -178,6 +185,21 @@ describe("admin privacy actions", () => {
       p_retention_days: 60,
       p_enabled: false,
     });
+  });
+
+  it("rejects missing or invalid dryRun values without executing a live retention job", async () => {
+    const rpcMock = vi.fn();
+    requireUsersManagerMock.mockResolvedValue({ rpc: rpcMock });
+
+    const missingDryRun = new FormData();
+    const res1 = await runDataRetentionJobAction({}, missingDryRun);
+    expect(res1.error).toContain("explicit dry-run or live");
+
+    const invalidDryRun = new FormData();
+    invalidDryRun.set("dryRun", "yes");
+    const res2 = await runDataRetentionJobAction({}, invalidDryRun);
+    expect(res2.error).toContain("explicit dry-run or live");
+    expect(rpcMock).not.toHaveBeenCalled();
   });
 
   it("executes manual retention job, removes pending resumes, and acknowledges storage deletion", async () => {

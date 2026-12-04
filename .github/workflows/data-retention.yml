@@ -30,17 +30,13 @@ jobs:
       DRY_RUN: ${{ inputs.dry_run || 'false' }}
     steps:
       - name: Check deployment configuration
-        id: config
         run: |
           if [ -z "$SITE_URL" ] || [ -z "$CRON_SECRET" ]; then
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::SITE_URL or CRON_SECRET is not configured; data retention scheduling is idle."
-          else
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "::error::SITE_URL and CRON_SECRET must be configured when DATA_RETENTION_ENABLED is true or when running workflow_dispatch."
+            exit 1
           fi
 
       - name: Run data retention job
-        if: steps.config.outputs.enabled == 'true'
         run: |
           QUERY=""
           if [ "$DRY_RUN" = "true" ]; then

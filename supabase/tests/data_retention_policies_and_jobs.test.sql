@@ -1,6 +1,6 @@
 begin;
 
-select plan(36);
+select plan(37);
 
 -- 1. Verify privileges on retention tables and RPCs.
 select ok(
@@ -199,7 +199,7 @@ insert into public.recruitment_applications (
   id, cycle_id, applicant_id, applicant_name, applicant_email, applicant_type,
   student_id, branch, academic_year, semester, phone, github_url, linkedin_url,
   skills, interests, projects, experience, reason_for_joining, intended_contribution,
-  resume_path, preferred_team, availability, status, decided_by, decided_at
+  resume_path, preferred_team, availability, interview_details, status, decided_by, decided_at
 )
 values
   (
@@ -225,6 +225,7 @@ values
     '89800000-0000-0000-0000-000000000003/60800000-0000-0000-0000-000000000001/11111111-1111-4111-8111-111111111111.pdf',
     'Core Tech',
     '10 hrs/week',
+    'Call +91-9876543210 at 4pm Friday',
     'rejected',
     '89800000-0000-0000-0000-000000000001',
     now() - interval '400 days'
@@ -252,6 +253,7 @@ values
     null,
     'Core Tech',
     '12 hrs/week',
+    'Selected panel notes',
     'selected',
     '89800000-0000-0000-0000-000000000001',
     now() - interval '400 days'
@@ -411,13 +413,17 @@ select ok(
       and applicant_email like 'redacted-%@redacted.invalid'
       and student_id = 'REDACTED'
       and resume_path is null
+      and interview_details is null
+      and redacted_at is not null
   )
   and exists (
     select 1 from public.recruitment_applications
     where id = '61800000-0000-0000-0000-000000000002'
       and applicant_name = 'Selected Student'
+      and interview_details = 'Selected panel notes'
+      and redacted_at is null
   ),
-  'old rejected SVIT recruitment application is anonymized while selected application is preserved'
+  'old rejected SVIT recruitment application is anonymized including interview_details while selected application is preserved'
 );
 
 select ok(
@@ -458,6 +464,12 @@ select is(
   (select jsonb_array_length(public.execute_data_retention_job(false, 'manual_admin') -> 'pending_resume_paths')),
   1,
   'unconfirmed resume storage deletion stays queued for retry across runs'
+);
+
+select is(
+  (select (public.list_data_retention_overview() ->> 'pending_storage_deletions')::integer),
+  1,
+  'retention overview reports pending uncleaned storage deletions before acknowledgement'
 );
 
 select is(

@@ -138,14 +138,30 @@ export async function reviewDataCorrectionRequestAction(
   };
 }
 
+function parseStrictFormBoolean(formData: FormData, key: string): boolean | null {
+  const raw = formString(formData, key).trim();
+  if (raw === "true") {
+    return true;
+  }
+  if (raw === "false") {
+    return false;
+  }
+  return null;
+}
+
 export async function updateRetentionPolicyAction(
   _previousState: PrivacyAdminActionState,
   formData: FormData,
 ): Promise<PrivacyAdminActionState> {
+  const enabled = parseStrictFormBoolean(formData, "enabled");
+  if (enabled === null) {
+    return { error: "Select whether this retention policy is enabled or disabled." };
+  }
+
   const parsed = updateRetentionPolicySchema.safeParse({
     category: formString(formData, "category"),
     retentionDays: formString(formData, "retentionDays"),
-    enabled: formString(formData, "enabled") === "true",
+    enabled,
   });
 
   if (!parsed.success) {
@@ -179,8 +195,13 @@ export async function runDataRetentionJobAction(
   _previousState: PrivacyAdminActionState,
   formData: FormData,
 ): Promise<PrivacyAdminActionState> {
+  const dryRun = parseStrictFormBoolean(formData, "dryRun");
+  if (dryRun === null) {
+    return { error: "Select an explicit dry-run or live retention execution mode." };
+  }
+
   const parsed = runRetentionJobSchema.safeParse({
-    dryRun: formString(formData, "dryRun") === "true",
+    dryRun,
   });
 
   if (!parsed.success) {

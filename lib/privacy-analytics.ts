@@ -13,12 +13,12 @@ export type PrivacyAnalyticsConfig =
       scriptUrl: string;
     };
 
-const DEFAULT_PLAUSIBLE_SCRIPT_URL = "https://plausible.io/js/script.js";
+const DEFAULT_PLAUSIBLE_SCRIPT_URL = "https://plausible.io/js/script.manual.js";
 
 const DOMAIN_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
 const uuidSchema = z.string().uuid();
 
-const EXCLUDED_ROUTE_PREFIXES = [
+export const PRIVACY_ANALYTICS_EXCLUDED_PREFIXES = [
   "/admin",
   "/dashboard",
   "/auth",
@@ -27,7 +27,14 @@ const EXCLUDED_ROUTE_PREFIXES = [
   "/forgot-password",
   "/reset-password",
   "/verify-email",
+  "/membership/accept",
 ] as const;
+
+export function getPlausibleExcludeAttribute(): string {
+  return PRIVACY_ANALYTICS_EXCLUDED_PREFIXES.flatMap((prefix) => [prefix, `${prefix}/**`]).join(
+    ",",
+  );
+}
 
 function parseHttpsScriptUrl(raw: string | undefined): string | null {
   const normalized = normalizeEnvValue(raw);
@@ -108,7 +115,7 @@ export function isPrivacyAnalyticsAllowedPath(pathname: string | null | undefine
     return false;
   }
 
-  return !EXCLUDED_ROUTE_PREFIXES.some(
+  return !PRIVACY_ANALYTICS_EXCLUDED_PREFIXES.some(
     (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
   );
 }

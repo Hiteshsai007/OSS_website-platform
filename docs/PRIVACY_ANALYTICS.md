@@ -24,9 +24,15 @@ Implemented in `lib/privacy-analytics.ts` and `components/analytics/privacy-anal
    are explicitly set to valid non-placeholder values.
 2. **HTTPS-only script URLs:** Non-HTTPS (`http:`, `javascript:`, `data:`)
    script URLs are rejected at configuration time.
-3. **Excluded private routes:** Analytics scripts never load on `/dashboard/*`,
-   `/admin/*`, `/auth/*`, `/login`, `/register`, `/forgot-password`,
-   `/reset-password`, or `/verify-email`.
+3. **Excluded private routes & SPA event filtering:** Analytics scripts never
+   load on `/dashboard/*`, `/admin/*`, `/auth/*`, `/login`, `/register`,
+   `/forgot-password`, `/reset-password`, `/verify-email`, or
+   `/membership/accept`. In addition, automatic SPA collection is disabled
+   (`data-auto-track="false"`, `data-exclude-search="true"`, and
+   `data-exclude-hash="true"` for Umami; `script.manual.js` with `data-exclude`
+   for Plausible) and `<PrivacyAnalytics />` emits sanitized pathname-only
+   pageviews exclusively on eligible public routes so client-side navigation
+   never leaks private routes or query tokens.
 4. **Do Not Track (DNT) respected:** Browsers advertising `DNT: 1` (or `yes`)
    never load the analytics script, and Umami additionally receives
    `data-do-not-track="true"`.
@@ -38,12 +44,13 @@ Implemented in `lib/privacy-analytics.ts` and `components/analytics/privacy-anal
 ```bash
 NEXT_PUBLIC_PRIVACY_ANALYTICS_PROVIDER=plausible
 NEXT_PUBLIC_PLAUSIBLE_DOMAIN=oss-svit.org
-# Optional: override to use a club-hosted Plausible instance (must be HTTPS)
-NEXT_PUBLIC_PLAUSIBLE_SCRIPT_URL=https://stats.oss-svit.org/js/script.js
+# Optional: override to use a club-hosted Plausible instance (must be HTTPS;
+# use script.manual.js so SPA navigation stays filtered by PrivacyAnalytics)
+NEXT_PUBLIC_PLAUSIBLE_SCRIPT_URL=https://stats.oss-svit.org/js/script.manual.js
 ```
 
 When `NEXT_PUBLIC_PLAUSIBLE_SCRIPT_URL` is omitted, the loader defaults to
-`https://plausible.io/js/script.js`.
+`https://plausible.io/js/script.manual.js`.
 
 ### Option B: Umami (self-hosted or Umami Cloud)
 

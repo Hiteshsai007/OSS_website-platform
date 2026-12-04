@@ -434,6 +434,7 @@ begin
             reason_for_joining = '[Redacted under retention policy]',
             intended_contribution = '[Redacted under retention policy]',
             availability = '[Redacted]',
+            interview_details = null,
             redacted_at = run_started_at,
             updated_at = now()
         where status = 'rejected'
@@ -474,7 +475,7 @@ begin
     category_summary,
     total_count,
     run_started_at,
-    now()
+    clock_timestamp()
   )
   returning id into created_run_id;
 
@@ -611,6 +612,11 @@ begin
         ) r
       ),
       '[]'::jsonb
+    ),
+    'pending_storage_deletions', (
+      select count(*)::integer
+      from public.data_retention_storage_deletions
+      where deleted_at is null
     )
   );
 end;
