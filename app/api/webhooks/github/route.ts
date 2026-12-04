@@ -4,9 +4,11 @@ import {
   githubWebhookPayloadSchema,
   verifyGitHubWebhookSignature,
 } from "@/lib/github-webhooks";
+import { ingestRepositoryIssueWebhook } from "@/lib/github/sync-processor";
 
 const maxWebhookBodyBytes = 1_000_000;
 const githubActivityEvents = new Set(["issues", "pull_request", "pull_request_review"]);
+const repositoryTrackerEvents = new Set(["repository", "issues", "issue_comment", "label", "milestone"]);
 
 export async function POST(request: NextRequest) {
   const secret = process.env.GITHUB_APP_WEBHOOK_SECRET;
@@ -137,6 +139,14 @@ export async function POST(request: NextRequest) {
   if (clearFailureError) {
     console.error("Unable to clear GitHub webhook failure:", clearFailureError.message);
     return NextResponse.json({ error: "Unable to finalize webhook delivery." }, { status: 503 });
+  }
+
+  if (repositoryTrackerEvents.has(eventName) && typeof payload === "object" && payload !== null) {
+    await ingestRepositoryIssueWebhook(supabase, {
+      deliveryId,
+      eventName,
+      payload: payload as Record<string, unknown>,
+    });
   }
 
   return NextResponse.json({ received: true, duplicate: !data }, { status: 202 });

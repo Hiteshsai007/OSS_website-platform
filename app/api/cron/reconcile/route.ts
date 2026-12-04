@@ -6,6 +6,10 @@ import {
   GitHubReconciliationError,
   reconcileGitHubData,
 } from "@/lib/github-reconciliation";
+import {
+  processPendingGitHubSyncJobs,
+  reconcileProjectRepositoryIssues,
+} from "@/lib/github/sync-processor";
 
 export const maxDuration = 120;
 
@@ -82,6 +86,31 @@ export async function GET(request: NextRequest) {
       githubClient,
       forceValue === "1" ? null : state.last_success_at,
     );
+    // Share a hard remaining deadline across both queued writes and repository reconciliation
+    // so neither phase can exceed Vercel's maxDuration (120s) and leave claimed jobs stranded.
+    const handlerDeadlineMs = startedAt + (maxDuration - 15) * 1000;
+    const remainingBudgetMs = Math.max(0, handlerDeadlineMs - Date.now());
+    const [jobQueueSummary, trackerSyncSummary] =
+      remainingBudgetMs > 0
+        ? await Promise.all([
+            processPendingGitHubSyncJobs(supabase, 30, {
+              deadlineMs: handlerDeadlineMs,
+            }),
+            reconcileProjectRepositoryIssues(supabase, githubClient, {
+              sinceOverride: forceValue === "1" ? null : undefined,
+              budgetMs: Math.min(60_000, Math.max(0, remainingBudgetMs - 15_000)),
+            }),
+          ])
+        : [
+            { processed: 0, succeeded: 0, failed: 0 },
+            { repositoriesAttempted: 0, repositoriesSynced: 0, repositoriesFailed: 0, issuesUpserted: 0 },
+          ];
+    if (trackerSyncSummary.repositoriesAttempted > 0 && trackerSyncSummary.repositoriesSynced === 0) {
+      throw new GitHubReconciliationError(
+        "All repository tracker reconciliations failed during cron run.",
+        "tracker_sync_failed",
+      );
+    }
     const finishedAt = Date.now();
     const { error: finishError } = await supabase
       .from("github_sync_state")
@@ -101,9 +130,16 @@ export async function GET(request: NextRequest) {
     }
 
     return NextResponse.json({
-      completed: true,
+      completed: trackerSyncSummary.repositoriesFailed === 0,
       repositoryCount: result.repositoryCount,
       workItemCount: result.workItemCount,
+      trackerRepositoriesAttempted: trackerSyncSummary.repositoriesAttempted,
+      trackerRepositoriesSynced: trackerSyncSummary.repositoriesSynced,
+      trackerRepositoriesFailed: trackerSyncSummary.repositoriesFailed,
+      trackerIssuesUpserted: trackerSyncSummary.issuesUpserted,
+      syncJobsProcessed: jobQueueSummary.processed,
+      syncJobsSucceeded: jobQueueSummary.succeeded,
+      syncJobsFailed: jobQueueSummary.failed,
       durationMs: finishedAt - startedAt,
       rateLimitRemaining: result.rateLimitRemaining,
       rateLimitResetAt: result.rateLimitResetAt,
