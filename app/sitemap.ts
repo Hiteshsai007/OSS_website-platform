@@ -5,6 +5,7 @@ const publicRoutes = [
   "/about",
   "/projects",
   "/events",
+  "/search",
   "/contribute",
   "/team",
   "/community",

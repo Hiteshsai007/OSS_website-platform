@@ -16,6 +16,7 @@ export const primaryNavLinks = [
 ] as const;
 
 export const moreNavLinks = [
+  ["Search", "/search"],
   ["Community", "/community"],
   ["Core team", "/team"],
   ["Achievements", "/achievements"],

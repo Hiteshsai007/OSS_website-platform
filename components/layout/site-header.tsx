@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Search } from "lucide-react";
 import { BrandLockup } from "@/components/brand/brand-lockup";
 import { HeaderAuthActions } from "@/components/layout/header-auth-actions";
 import {
@@ -44,6 +45,14 @@ export function SiteHeader() {
           <DesktopNavigation />
 
           <div className="flex items-center gap-2">
+            <Link
+              aria-label="Search platform"
+              className="inline-flex size-10 items-center justify-center rounded-md border border-border bg-surface text-muted transition-colors duration-150 hover:border-foreground/40 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              href="/search"
+              title="Search"
+            >
+              <Search aria-hidden="true" className="size-4" />
+            </Link>
             <ThemeToggle className="hidden sm:inline-flex" />
             <HeaderAuthActions variant="desktop" />
             <MobileNavigation />

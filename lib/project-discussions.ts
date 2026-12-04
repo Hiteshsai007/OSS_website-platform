@@ -28,6 +28,7 @@ export type ProjectDiscussionData = {
   viewerId: string;
   channels: ProjectDiscussionChannel[];
   posts: ProjectDiscussionPost[];
+  focusedPostId: string | null;
   mentions: ProjectDiscussionMention[];
   history: ProjectDiscussionHistory[];
   members: ProjectMember[];
@@ -44,6 +45,7 @@ function throwQueryError(operation: string, error: { message: string } | null): 
 export async function getProjectDiscussionData(
   projectId: string,
   channelSlug?: string,
+  focusPostId?: string,
 ): Promise<ProjectDiscussionData | null> {
   const supabase = await createSupabaseServerClient();
   if (!supabase) {
@@ -78,6 +80,7 @@ export async function getProjectDiscussionData(
       viewerId: userData.user.id,
       channels: [],
       posts: [],
+      focusedPostId: null,
       mentions: [],
       history: [],
       members: [],
@@ -123,7 +126,32 @@ export async function getProjectDiscussionData(
     : { data: [], error: null, count: 0 };
   throwQueryError("load project discussion messages", postResult.error);
 
-  const posts = z.array(projectDiscussionPostRowSchema).parse(postResult.data ?? []).reverse();
+  let posts = z.array(projectDiscussionPostRowSchema).parse(postResult.data ?? []).reverse();
+  const validFocusPostId = focusPostId && z.string().uuid().safeParse(focusPostId).success
+    ? focusPostId
+    : null;
+  let resolvedFocusedPostId: string | null = validFocusPostId && posts.some((post) => post.id === validFocusPostId)
+    ? validFocusPostId
+    : null;
+
+  if (validFocusPostId && !resolvedFocusedPostId && channelIds.length > 0) {
+    const focusedPostResult = await supabase
+      .from("project_discussion_posts")
+      .select("id, channel_id, author_id, body_markdown, created_at, updated_at, edited_at")
+      .eq("id", validFocusPostId)
+      .in("channel_id", channelIds)
+      .maybeSingle();
+    throwQueryError("load linked project discussion message", focusedPostResult.error);
+
+    if (focusedPostResult.data) {
+      const focusedPost = projectDiscussionPostRowSchema.parse(focusedPostResult.data);
+      posts = [focusedPost, ...posts].sort((a, b) =>
+        a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id),
+      );
+      resolvedFocusedPostId = focusedPost.id;
+    }
+  }
+
   const postIds = posts.map((post) => post.id);
 
   const [mentionResult, historyResult] = postIds.length > 0
@@ -174,6 +202,7 @@ export async function getProjectDiscussionData(
     viewerId: userData.user.id,
     channels,
     posts,
+    focusedPostId: resolvedFocusedPostId,
     mentions,
     history,
     members,

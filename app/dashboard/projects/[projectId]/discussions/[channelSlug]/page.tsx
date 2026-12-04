@@ -18,6 +18,7 @@ type ProjectDiscussionPageProps = {
   params: Promise<{ projectId: string; channelSlug: string }>;
   searchParams: Promise<{
     error?: string | string[];
+    post?: string | string[];
     posted?: string | string[];
     updated?: string | string[];
   }>;
@@ -42,7 +43,8 @@ export default async function ProjectDiscussionPage({
   if (!z.string().uuid().safeParse(projectId).success) notFound();
 
   await requireVerifiedUser();
-  const data = await getProjectDiscussionData(projectId, channelSlug);
+  const requestedPostId = first(query.post);
+  const data = await getProjectDiscussionData(projectId, channelSlug, requestedPostId);
   if (!data) notFound();
 
   const activeChannel = data.channels.find((channel) => channel.slug === channelSlug);
@@ -206,12 +208,27 @@ export default async function ProjectDiscussionPage({
                 );
                 const editAction = editProjectDiscussionMessageAction.bind(null, projectId, channelSlug);
 
+                const isFocused = data.focusedPostId === post.id;
+
                 return (
                   <li id={`post-${post.id}`} key={post.id}>
-                    <article className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+                    <article
+                      className={`rounded-xl border bg-[var(--surface)] p-5 ${
+                        isFocused
+                          ? "border-[#56d364] ring-1 ring-[#56d364]/40"
+                          : "border-[var(--border)]"
+                      }`}
+                    >
                       <header className="flex flex-wrap items-start justify-between gap-3">
                         <div>
-                          <h3 className="font-semibold">{authorName}</h3>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="font-semibold">{authorName}</h3>
+                            {isFocused ? (
+                              <span className="rounded border border-[#56d364]/50 bg-[#1f6f3a]/30 px-2 py-0.5 text-xs font-medium text-[#56d364]">
+                                Linked message
+                              </span>
+                            ) : null}
+                          </div>
                           <time className="mt-1 block text-xs text-[var(--muted)]" dateTime={post.created_at}>
                             {displayDate(post.created_at)}
                           </time>
