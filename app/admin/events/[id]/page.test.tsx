@@ -30,7 +30,8 @@ it("shows pending registration rows for the edited event, even when a profile is
     data: [{ id: adaId, display_name: "Ada" }],
     error: null,
   });
-  const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
+  const range = vi.fn().mockResolvedValue({ data: [], error: null });
+  const rpc = vi.fn().mockReturnValue({ range });
   const db = {
     rpc,
     from: (table: string) => ({
@@ -66,6 +67,7 @@ it("shows pending registration rows for the edited event, even when a profile is
   expect(rpc).toHaveBeenCalledWith("list_event_registration_status_history", {
     target_event_id: eventId,
   });
+  expect(range).toHaveBeenCalledWith(0, 999);
   expect(queue.getByText("2 registrations awaiting approval")).toBeInTheDocument();
   expect(queue.getByRole("button", { name: "Approve registration for Ada" })).toBeEnabled();
   expect(queue.getByRole("button", { name: "Approve registration for attendee" })).toBeEnabled();

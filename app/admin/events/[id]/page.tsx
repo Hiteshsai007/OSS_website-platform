@@ -61,7 +61,7 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
     display_name: z.string().nullable(),
   })).parse(profileData ?? []);
   const profileNames = new Map(profiles.map((profile) => [profile.id, profile.display_name]));
-  const [templateResult, certificateResult, historyResult, registrationHistoryResult] = await Promise.all([
+  const [templateResult, certificateResult, historyResult, registrationStatusHistory] = await Promise.all([
     supabase
       .from("certificate_templates")
       .select("id, event_id, title, issuer_name, signatory_name, signatory_title, accent_color, eligibility_conditions, created_at, updated_at")
@@ -77,9 +77,7 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
       .select("id, certificate_id, event_id, action, actor_id, reason, created_at")
       .eq("event_id", event.id)
       .order("created_at", { ascending: false }),
-    supabase.rpc("list_event_registration_status_history", {
-      target_event_id: event.id,
-    }),
+    loadEventRegistrationStatusHistory(supabase, event.id),
   ]);
 
   if (templateResult.error) {
@@ -91,18 +89,12 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
   if (historyResult.error) {
     throw new Error(`Unable to load certificate history: ${historyResult.error.message}`);
   }
-  if (registrationHistoryResult.error) {
-    throw new Error(`Unable to load registration status history: ${registrationHistoryResult.error.message}`);
-  }
 
   const template = templateResult.data
     ? certificateTemplateSchema.parse(templateResult.data)
     : null;
   const certificates = z.array(certificateSchema).parse(certificateResult.data ?? []);
   const certificateHistory = z.array(certificateHistorySchema).parse(historyResult.data ?? []);
-  const registrationStatusHistory = z
-    .array(eventRegistrationStatusHistorySchema)
-    .parse(registrationHistoryResult.data ?? []);
   const registrationRows = registrations.map((registration) => ({
     id: registration.id,
     displayName: profileNames.get(registration.user_id) ?? null,
@@ -156,6 +148,37 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
       />
     </main>
   );
+}
+
+const REGISTRATION_HISTORY_PAGE_SIZE = 1000;
+
+async function loadEventRegistrationStatusHistory(
+  supabase: Awaited<ReturnType<typeof requireEventManager>>,
+  eventId: string,
+) {
+  const history: z.infer<typeof eventRegistrationStatusHistorySchema>[] = [];
+  let offset = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .rpc("list_event_registration_status_history", {
+        target_event_id: eventId,
+      })
+      .range(offset, offset + REGISTRATION_HISTORY_PAGE_SIZE - 1);
+
+    if (error) {
+      throw new Error(`Unable to load registration status history: ${error.message}`);
+    }
+
+    const page = z.array(eventRegistrationStatusHistorySchema).parse(data ?? []);
+    history.push(...page);
+    if (page.length < REGISTRATION_HISTORY_PAGE_SIZE) {
+      break;
+    }
+    offset += REGISTRATION_HISTORY_PAGE_SIZE;
+  }
+
+  return history;
 }
 
 function getCertificateEligibilityReason({

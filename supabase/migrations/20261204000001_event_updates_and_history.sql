@@ -36,9 +36,26 @@ grant select on public.event_registration_status_history to authenticated;
 create or replace function public.prevent_event_registration_status_history_update()
 returns trigger
 language plpgsql
+security definer
 set search_path = ''
 as $$
 begin
+  if new.id is not distinct from old.id
+     and new.registration_id is not distinct from old.registration_id
+     and new.event_id is not distinct from old.event_id
+     and new.from_status is not distinct from old.from_status
+     and new.to_status is not distinct from old.to_status
+     and new.created_at is not distinct from old.created_at
+     and old.actor_id is not null
+     and new.actor_id is null
+     and not exists (
+       select 1
+       from auth.users u
+       where u.id = old.actor_id
+     ) then
+    return new;
+  end if;
+
   raise exception 'Event registration status history is append-only'
     using errcode = '42501';
 end;

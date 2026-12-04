@@ -1,6 +1,6 @@
 begin;
 
-select plan(27);
+select plan(29);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -157,6 +157,15 @@ select throws_ok(
   '42501',
   'Event registration status history is append-only',
   'status history rows cannot be updated after creation'
+);
+
+select throws_ok(
+  $$update public.event_registration_status_history
+    set actor_id = null
+    where registration_id = '32500000-0000-0000-0000-000000000006'$$,
+  '42501',
+  'Event registration status history is append-only',
+  'actor_id cannot be cleared while the actor account still exists'
 );
 
 -- 8: Initial status history row on registration insert
@@ -487,6 +496,20 @@ select is(
      )),
   8::bigint,
   'editing an already-cancelled event sends no additional notifications'
+);
+
+-- 29: Deleting an organizer account succeeds and clears actor_id while retaining history
+delete from auth.users
+where id = '89500000-0000-0000-0000-000000000001';
+
+select is(
+  (select count(*)
+   from public.event_registration_status_history
+   where registration_id = '32500000-0000-0000-0000-000000000006'
+     and from_status in ('approved', 'attended')
+     and actor_id is null),
+  2::bigint,
+  'deleting an organizer clears actor_id via ON DELETE SET NULL while preserving history rows'
 );
 
 select * from finish();
