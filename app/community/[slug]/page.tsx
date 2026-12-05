@@ -7,6 +7,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { VerificationBadges } from "@/components/ui/verification-badges";
 import { PageHeader } from "@/components/ui/page-header";
 import { getCommunityChannelView } from "@/lib/community/discussions";
 
@@ -171,10 +172,20 @@ export default async function CommunityChannelPage({
                     </Link>
                   </h3>
 
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--muted-foreground)]">
-                    <span>
-                      By {post.author?.displayName ?? "Former Member"}
-                      {post.author?.username ? ` (@${post.author.username})` : ""}
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[var(--muted-foreground)]">
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      <span>
+                        By {post.author?.displayName ?? "Former Member"}
+                        {post.author?.username ? ` (@${post.author.username})` : ""}
+                      </span>
+                      {post.author ? (
+                        <VerificationBadges
+                          githubUsername={post.author.githubUsername}
+                          githubVerified={Boolean(post.author.githubVerified)}
+                          membershipBadge={post.author.membershipBadge ?? "none"}
+                          size="sm"
+                        />
+                      ) : null}
                     </span>
                     <span>{new Date(post.createdAt).toLocaleDateString()}</span>
                     <span>

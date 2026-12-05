@@ -12,6 +12,7 @@ import {
   type Project,
   type ProjectStatus,
 } from "@/lib/project-schema";
+import { publicMembershipBadges } from "@/lib/verification-badges";
 
 export {
   projectRowSchema,
@@ -42,8 +43,19 @@ const publicProjectMaintainerSchema = z.object({
   role: z.enum(["lead", "maintainer"]),
 });
 
+const publicProjectContributorSchema = z.object({
+  user_id: z.string().uuid(),
+  display_name: z.string().trim().min(1),
+  username: z.string().nullable(),
+  role: z.enum(["lead", "maintainer", "contributor"]),
+  github_verified: z.boolean(),
+  github_username: z.string().nullable(),
+  membership_badge: z.enum(publicMembershipBadges),
+});
+
 export type ProjectMembership = z.infer<typeof projectMembershipSchema>;
 export type PublicProjectMaintainer = z.infer<typeof publicProjectMaintainerSchema>;
+export type PublicProjectContributor = z.infer<typeof publicProjectContributorSchema>;
 
 export const projectColumns = [
   "id",
@@ -328,6 +340,20 @@ export async function listPublicProjectMaintainers(projectId: string): Promise<P
 
   throwQueryError("load public project maintainers", error);
   return z.array(publicProjectMaintainerSchema).parse(data ?? []);
+}
+
+export async function listPublicProjectContributors(
+  projectId: string,
+): Promise<PublicProjectContributor[]> {
+  const supabase = await getSupabaseClient();
+  const { data, error } = await supabase.rpc("list_public_project_contributors", {
+    target_project_id: projectId,
+  });
+
+  if (error) {
+    throwQueryError("load public project contributors", error);
+  }
+  return z.array(publicProjectContributorSchema).parse(data ?? []);
 }
 
 export async function listProjectGithubWorkItems(

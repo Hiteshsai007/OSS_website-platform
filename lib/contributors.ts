@@ -6,6 +6,10 @@ import {
   throwSupabaseQueryError,
   type PublicSetupIssue,
 } from "@/lib/supabase/public-fallback";
+import {
+  loadPublicVerificationBadgesMap,
+  publicMembershipBadges,
+} from "@/lib/verification-badges";
 
 export type ProfileReportCategory =
   | "impersonation"
@@ -84,6 +88,7 @@ export const visibleContributorSchema = z.object({
   github_profile_url: z.string().nullable().optional().default(null),
   github_verified_at: z.string().nullable().optional().default(null),
   is_active_club_member: z.boolean().optional().default(false),
+  membership_badge: z.enum(publicMembershipBadges).optional(),
   designations: z.array(contributorDesignationSchema).optional().default([]),
   projects: z.array(contributorProjectSchema).optional().default([]),
   certificates: z.array(contributorCertificateSchema).optional().default([]),
@@ -128,7 +133,16 @@ export async function getVisibleContributorById(
 
       throwSupabaseQueryError("load contributor profile", error);
       const row = Array.isArray(data) ? data[0] : data;
-      return row ? visibleContributorSchema.parse(row) : null;
+      if (!row) return null;
+      const parsed = visibleContributorSchema.parse(row);
+      const badgeMap = await loadPublicVerificationBadgesMap(supabase, [parsed.id]);
+      const badges = badgeMap.get(parsed.id);
+      return {
+        ...parsed,
+        membership_badge:
+          badges?.membershipBadge ??
+          (parsed.is_active_club_member ? "member" : "none"),
+      };
     },
   });
 }
