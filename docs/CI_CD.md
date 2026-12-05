@@ -886,14 +886,16 @@ high-traffic route changes, complete these additional release gates alongside CI
      `ALTER COLUMN ... TYPE`) requiring expand-and-contract sign-off.
    - Follow [`docs/MIGRATION_ROLLBACK.md`](./MIGRATION_ROLLBACK.md) for staging
      rollback rehearsal and pre-release snapshot verification.
-2. **Scale Indexes & Event Registration Contention Verification:**
+2. **Scale Indexes, Lock Guard & Event Capacity Invariants:**
    - CI automatically runs `supabase/tests/scale_capacity_and_indexes.test.sql`
-     (verifying hot-path GIN/composite indexes and zero-oversubscription event
-     registration & waitlisting) plus `scripts/load-test/config.test.ts`.
-3. **Smoke-Level Load & Concurrency Verification:**
+     (verifying hot-path GIN/composite indexes, the `FOR UPDATE` row lock inside
+     `register_for_event`, and deterministic zero-oversubscription seat/waitlist
+     accounting) plus `scripts/load-test/config.test.ts`.
+3. **Smoke-Level & Overlapping Multi-Connection Load Verification:**
    - Against the staging deployment, execute the k6 smoke profile
      (`k6 run -e BASE_URL="$STAGING_URL" -e PROFILE=smoke scripts/load-test/k6-platform-load.js`)
      and verify all latency and error-rate SLOs pass.
    - Before major scale milestones, run the full 5,000-user / 500-concurrent-VU
-     suite documented in [`docs/PERFORMANCE_AND_LOAD_TESTING.md`](./PERFORMANCE_AND_LOAD_TESTING.md).
+     suite (including overlapping multi-connection `event_registration_contention`
+     against `register_for_event`) documented in [`docs/PERFORMANCE_AND_LOAD_TESTING.md`](./PERFORMANCE_AND_LOAD_TESTING.md).
 

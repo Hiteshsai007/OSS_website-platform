@@ -194,7 +194,7 @@ const DESTRUCTIVE_PATTERNS: Array<{
       "Stop reading/writing the column in app code in release N, then drop it in release N+1.",
   },
   {
-    regex: /\btruncate\s+table?\b/i,
+    regex: /\btruncate\s+(?:table\s+)?/i,
     label: "TRUNCATE",
     guidance:
       "Avoid TRUNCATE in production migrations; prefer targeted batched deletes with rollback backup.",

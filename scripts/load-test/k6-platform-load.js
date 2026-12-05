@@ -1,15 +1,16 @@
 /**
  * OSS Club Platform — k6 Load & Concurrency Validation Suite (PRD 35.5 / Issue #84)
  *
- * Targets all 5 PRD 35.5 benchmark areas:
- *   1. Homepage & project directory (/, /projects)
- *   2. Global full-text search (/search)
- *   3. Authenticated member dashboard (/dashboard, /dashboard/contributions, /api/auth/me)
- *   4. Concurrent event registrations (transactional capacity & waitlist contention)
- *   5. GitHub webhook/sync health & background job throughput
+ * Targets all 5 PRD 35.5 benchmark areas simultaneously at peak concurrency:
+ *   1. Homepage & project directory (/, /projects)                               — 200 VUs
+ *   2. Global full-text search (/search)                                         — 120 VUs
+ *   3. Authenticated member dashboard (/dashboard/contributions, /api/auth/me)   — 100 VUs
+ *   4. Concurrent event registrations (register_for_event RPC contention)        —  50 VUs
+ *   5. GitHub webhook/sync health & background job throughput                    —  30 VUs
+ *                                                                         Total  = 500 VUs
  *
  * Usage:
- *   # Quick smoke validation (25 VUs, ~45s)
+ *   # Quick smoke validation (25 VUs, ~40s; works without staging credentials)
  *   k6 run -e BASE_URL=http://127.0.0.1:3000 -e PROFILE=smoke scripts/load-test/k6-platform-load.js
  *
  *   # Full PRD initial scale validation (500 concurrent VUs against 5,000-user seeded staging DB)
@@ -33,22 +34,22 @@ import { Counter, Rate, Trend } from "k6/metrics";
 const BASE_URL = (__ENV.BASE_URL || "http://127.0.0.1:3000").replace(/\/+$/, "");
 const PROFILE = (__ENV.PROFILE || "smoke").toLowerCase();
 const SUPABASE_URL = (__ENV.SUPABASE_URL || "").replace(/\/+$/, "");
-const SUPABASE_ANON_KEY = __ENV.SUPABASE_ANON_KEY || "";
+const pubAnonKey = __ENV.SUPABASE_ANON_KEY || "";
 const EVENT_CONTENTION_ID =
   __ENV.EVENT_CONTENTION_ID || "99200000-0000-4000-8000-000000000001";
-const TEST_SESSION_COOKIE = __ENV.TEST_SESSION_COOKIE || "";
-const GITHUB_WEBHOOK_SECRET = __ENV.GITHUB_WEBHOOK_SECRET || "";
-const CRON_SECRET = __ENV.CRON_SECRET || "";
+const sessionCookie = __ENV.TEST_SESSION_COOKIE || "";
+const webhookKey = __ENV.GITHUB_WEBHOOK_SECRET || "";
+const cronKey = __ENV.CRON_SECRET || "";
 
-let TEST_ACCESS_TOKENS = [];
+let vuJwts = [];
 if (__ENV.TEST_ACCESS_TOKENS_JSON) {
   try {
     const parsed = JSON.parse(__ENV.TEST_ACCESS_TOKENS_JSON);
     if (Array.isArray(parsed)) {
-      TEST_ACCESS_TOKENS = parsed.filter((t) => typeof t === "string" && t.length > 0);
+      vuJwts = parsed.filter((item) => typeof item === "string" && item.length > 0);
     }
   } catch {
-    TEST_ACCESS_TOKENS = [];
+    vuJwts = [];
   }
 }
 
@@ -63,8 +64,13 @@ const non5xxRate = new Rate("oss_non_5xx_rate");
 
 const isPrdScale = PROFILE === "prd_scale";
 
-// PRD Scale = 500 concurrent VUs total across all 5 scenarios:
-//   200 homepage/projects + 120 search + 100 member dashboard + 50 event contention + 30 sync/webhooks = 500 VUs
+// Expected-status matchers so intentional 401 (unauthenticated smoke guard) and
+// controlled 4xx event-capacity rejections do not trigger false http_req_failed spikes.
+const expectedAnonGuard = http.expectedStatuses(200, 401);
+const expectedEventRegStatuses = http.expectedStatuses(200, 400, 403, 409);
+
+// Synchronized 500-VU steady plateau across all 5 scenarios in `prd_scale` mode:
+//   1m ramp -> 3m steady state at exact 500 simultaneous VUs (200+120+100+50+30) -> 30s ramp down
 export const options = {
   scenarios: {
     homepage_and_projects: {
@@ -116,17 +122,36 @@ export const options = {
           ],
     },
     event_registration_contention: {
-      executor: "per-vu-iterations",
+      executor: "ramping-vus",
       exec: "eventRegistrationContention",
-      vus: isPrdScale ? 50 : 3,
-      iterations: 2,
-      maxDuration: isPrdScale ? "3m" : "30s",
+      startVUs: isPrdScale ? 5 : 1,
+      stages: isPrdScale
+        ? [
+            { duration: "1m", target: 50 },
+            { duration: "3m", target: 50 },
+            { duration: "30s", target: 0 },
+          ]
+        : [
+            { duration: "10s", target: 3 },
+            { duration: "20s", target: 3 },
+            { duration: "10s", target: 0 },
+          ],
     },
     github_sync_and_jobs: {
-      executor: "constant-vus",
+      executor: "ramping-vus",
       exec: "githubSyncAndJobs",
-      vus: isPrdScale ? 30 : 2,
-      duration: isPrdScale ? "4m" : "30s",
+      startVUs: isPrdScale ? 5 : 1,
+      stages: isPrdScale
+        ? [
+            { duration: "1m", target: 30 },
+            { duration: "3m", target: 30 },
+            { duration: "30s", target: 0 },
+          ]
+        : [
+            { duration: "10s", target: 2 },
+            { duration: "20s", target: 2 },
+            { duration: "10s", target: 0 },
+          ],
     },
   },
   thresholds: {
@@ -140,6 +165,23 @@ export const options = {
     oss_sync_and_jobs_ms: ["p(95)<1000"],
   },
 };
+
+export function setup() {
+  // In full PRD-scale runs, never silently fall back to unauthenticated public routes.
+  if (isPrdScale) {
+    const missing = [];
+    if (!sessionCookie) missing.push("TEST_SESSION_COOKIE");
+    if (!SUPABASE_URL) missing.push("SUPABASE_URL");
+    if (!pubAnonKey) missing.push("SUPABASE_ANON_KEY");
+    if (vuJwts.length === 0) missing.push("TEST_ACCESS_TOKENS_JSON");
+    if (missing.length > 0) {
+      throw new Error(
+        `PROFILE=prd_scale requires authenticated staging credentials to exercise dashboard and event contention scenarios. Missing: ${missing.join(", ")}`,
+      );
+    }
+  }
+  return { profile: PROFILE };
+}
 
 const SEARCH_QUERIES = [
   "open source",
@@ -185,21 +227,23 @@ export function globalSearch() {
 }
 
 export function memberDashboard() {
-  if (!TEST_SESSION_COOKIE) {
+  if (!sessionCookie) {
     skippedAuthChecks.add(1);
     const publicCheck = http.get(`${BASE_URL}/api/auth/me`, {
+      responseCallback: expectedAnonGuard,
       tags: { scenario: "member_dashboard_anon_guard" },
     });
     dashboardTrend.add(publicCheck.timings.duration);
     non5xxRate.add(publicCheck.status < 500);
     check(publicCheck, {
-      "auth me unauthenticated returns 401/200 without 5xx": (r) => r.status < 500,
+      "auth me unauthenticated returns 401/200 without 5xx": (r) =>
+        r.status === 200 || r.status === 401,
     });
     sleep(0.5);
     return;
   }
 
-  const headers = { Cookie: TEST_SESSION_COOKIE };
+  const headers = { Cookie: sessionCookie };
   const meRes = http.get(`${BASE_URL}/api/auth/me`, {
     headers,
     tags: { scenario: "member_dashboard_me" },
@@ -224,7 +268,7 @@ export function memberDashboard() {
 }
 
 export function eventRegistrationContention() {
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY || TEST_ACCESS_TOKENS.length === 0) {
+  if (!SUPABASE_URL || !pubAnonKey || vuJwts.length === 0) {
     skippedAuthChecks.add(1);
     const eventsRes = http.get(`${BASE_URL}/events`, {
       tags: { scenario: "events_public_fallback" },
@@ -234,20 +278,22 @@ export function eventRegistrationContention() {
     check(eventsRes, {
       "events page status 200": (r) => r.status === 200,
     });
-    sleep(0.25);
+    sleep(0.5);
     return;
   }
 
-  const token = TEST_ACCESS_TOKENS[(__VU - 1) % TEST_ACCESS_TOKENS.length];
+  const vuJwt = vuJwts[(__VU - 1 + __ITER) % vuJwts.length];
+  const reqHeaders = {
+    "Content-Type": "application/json",
+    apikey: pubAnonKey,
+    Authorization: `Bearer ${vuJwt}`,
+  };
   const res = http.post(
     `${SUPABASE_URL}/rest/v1/rpc/register_for_event`,
     JSON.stringify({ target_event_id: EVENT_CONTENTION_ID }),
     {
-      headers: {
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
+      headers: reqHeaders,
+      responseCallback: expectedEventRegStatuses,
       tags: { scenario: "event_registration_rpc" },
     },
   );
@@ -261,7 +307,7 @@ export function eventRegistrationContention() {
       r.status === 200 || (r.status >= 400 && r.status < 500),
   });
 
-  sleep(0.2);
+  sleep(0.5);
 }
 
 export function githubSyncAndJobs() {
@@ -274,10 +320,10 @@ export function githubSyncAndJobs() {
     "sync health responds without 5xx": (r) => r.status < 500,
   });
 
-  if (GITHUB_WEBHOOK_SECRET) {
+  if (webhookKey) {
     const deliveryId = `loadtest-ping-${__VU}-${__ITER}-${Date.now()}`;
     const payload = JSON.stringify({ zen: "Keep it logically awesome.", hook_id: 1 });
-    const sig = `sha256=${crypto.hmac("sha256", GITHUB_WEBHOOK_SECRET, payload, "hex")}`;
+    const sig = `sha256=${crypto.hmac("sha256", webhookKey, payload, "hex")}`;
     const whRes = http.post(`${BASE_URL}/api/webhooks/github`, payload, {
       headers: {
         "Content-Type": "application/json",
@@ -294,9 +340,9 @@ export function githubSyncAndJobs() {
     });
   }
 
-  if (CRON_SECRET && __VU === 1 && __ITER === 0) {
+  if (cronKey && __VU === 1 && __ITER === 0) {
     const cronRes = http.get(`${BASE_URL}/api/cron/recalculate-scores`, {
-      headers: { Authorization: `Bearer ${CRON_SECRET}` },
+      headers: { Authorization: `Bearer ${cronKey}` },
       tags: { scenario: "cron_recalculate_scores" },
     });
     syncJobsTrend.add(cronRes.timings.duration);

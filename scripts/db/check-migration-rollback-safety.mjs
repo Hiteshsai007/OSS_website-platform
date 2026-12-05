@@ -33,7 +33,7 @@ const DESTRUCTIVE_RULES = [
     guidance: "Remove column reads/writes in release N before dropping in release N+1.",
   },
   {
-    regex: /\btruncate\s+table?\b/i,
+    regex: /\btruncate\s+(?:table\s+)?/i,
     label: "TRUNCATE",
     guidance: "Avoid TRUNCATE in production migrations; use targeted batched deletes.",
   },

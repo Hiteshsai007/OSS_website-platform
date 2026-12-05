@@ -86,10 +86,10 @@ describe("PRD scale load-testing profiles & SLO evaluator", () => {
   it("detects destructive DDL patterns for migration rollback review and confirms linear migration timestamps", () => {
     const findings = analyzeMigrationSqlForRollbackRisk(
       "20261205000001_example.sql",
-      "-- DROP TABLE ignored in comment\nALTER TABLE public.foo DROP COLUMN old_col;",
+      "-- DROP TABLE ignored in comment\nALTER TABLE public.foo DROP COLUMN old_col;\nTRUNCATE public.events;",
     );
-    expect(findings).toHaveLength(1);
-    expect(findings[0]?.pattern).toBe("DROP COLUMN");
+    expect(findings).toHaveLength(2);
+    expect(findings.map((f) => f.pattern)).toEqual(["DROP COLUMN", "TRUNCATE"]);
 
     const migrationsDir = path.resolve(process.cwd(), "supabase/migrations");
     const files = readdirSync(migrationsDir)

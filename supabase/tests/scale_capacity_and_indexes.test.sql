@@ -1,6 +1,6 @@
 begin;
 
-select plan(15);
+select plan(16);
 
 -- 1-6. Verify critical PRD 35.5 scale indexes exist across hot query paths
 select has_index(
@@ -31,6 +31,12 @@ select has_index(
 select has_index(
   'public', 'profiles', 'profiles_search_document_idx',
   'GIN full-text search index exists on profiles'
+);
+
+-- 7. Verify register_for_event serializes concurrent registrations via FOR UPDATE row lock
+select ok(
+  pg_get_functiondef('public.register_for_event(uuid)'::regprocedure) ~* 'from public\.events[\s\S]*for update',
+  'register_for_event acquires a FOR UPDATE row lock on public.events to serialize concurrent registrations'
 );
 
 -- Seed 12 verified users to test transactional capacity & waitlist integrity
