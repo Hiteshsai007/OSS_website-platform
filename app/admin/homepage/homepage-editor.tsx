@@ -1,13 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
+import { formatEventDate } from "@/lib/event-schema";
 import { homepageSectionKeys, type HomepageContent } from "@/lib/homepage-content-schema";
 import { saveHomepageContentAction, type HomepageActionState } from "./actions";
 
 const initialState: HomepageActionState = {};
 
 const contentFields: Array<{
-  name: Exclude<keyof HomepageContent, "sections">;
+  name: Exclude<keyof HomepageContent, "sections" | "featured_event_ids">;
   label: string;
   section: string;
   multiline?: boolean;
@@ -73,14 +75,44 @@ const sectionLabels = {
 
 const fieldClassName = "mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm";
 
-export function HomepageEditor({ content }: { content: HomepageContent }) {
+export type HomepageEditorEventOption = {
+  id: string;
+  title: string;
+  slug: string;
+  startsAt: string;
+};
+
+export function HomepageEditor({
+  content,
+  availableEvents = [],
+  previewHref = null,
+}: {
+  content: HomepageContent;
+  availableEvents?: HomepageEditorEventOption[];
+  previewHref?: string | null;
+}) {
   const [state, formAction, pending] = useActionState(saveHomepageContentAction, initialState);
+  const featuredEventIdSet = new Set(
+    (content.featured_event_ids ?? []).map((id) => id.toLowerCase()),
+  );
 
   return (
     <form action={formAction} className="mt-8 space-y-8">
       <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
-        <h2 className="text-xl font-semibold">Section visibility and order</h2>
-        <p className="mt-2 text-sm text-[var(--muted)]">Disabled sections are hidden from visitors. Set a unique position from 1 to {homepageSectionKeys.length}.</p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-semibold">Section visibility and order</h2>
+            <p className="mt-2 text-sm text-[var(--muted)]">Disabled sections are hidden from visitors. Set a unique position from 1 to {homepageSectionKeys.length}.</p>
+          </div>
+          {previewHref ? (
+            <Link
+              className="rounded-md border border-[var(--border)] px-3 py-1.5 text-xs font-semibold text-[#56d364] hover:border-[#56d364]/60"
+              href={previewHref}
+            >
+              Preview loaded revision
+            </Link>
+          ) : null}
+        </div>
         <div className="mt-5 grid gap-3 md:grid-cols-2">
           {[...content.sections].sort((a, b) => a.order - b.order).map((section) => (
             <div className="flex items-center gap-4 rounded-lg border border-[var(--border)] p-3" key={section.key}>
@@ -109,6 +141,57 @@ export function HomepageEditor({ content }: { content: HomepageContent }) {
             </div>
           ))}
         </div>
+      </section>
+
+      <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-semibold">Featured upcoming events</h2>
+            <p className="mt-2 text-sm text-[var(--muted)]">
+              Select up to 6 published upcoming events to highlight first in the homepage Upcoming Events section. Projects can be featured from{" "}
+              <Link className="font-medium text-[#56d364] hover:underline" href="/admin/projects">
+                Project administration
+              </Link>
+              .
+            </p>
+          </div>
+          <Link
+            className="text-xs font-semibold text-[#56d364] hover:underline"
+            href="/admin/events"
+          >
+            Manage events
+          </Link>
+        </div>
+        {availableEvents.length === 0 ? (
+          <p className="mt-4 rounded-lg border border-dashed border-[var(--border)] px-4 py-5 text-sm text-[var(--muted)]">
+            No published upcoming events are available to feature yet. Once an event is published, you can pin it here.
+          </p>
+        ) : (
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            {availableEvents.map((event) => (
+              <label
+                className="flex items-start gap-3 rounded-lg border border-[var(--border)] p-3 text-sm"
+                key={event.id}
+              >
+                <input
+                  className="mt-0.5 size-4 accent-[#56d364]"
+                  defaultChecked={featuredEventIdSet.has(event.id.toLowerCase())}
+                  name="featured_event_ids"
+                  type="checkbox"
+                  value={event.id}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium text-[var(--foreground)]">
+                    {event.title}
+                  </span>
+                  <span className="mt-0.5 block font-mono text-xs text-[var(--muted)]">
+                    {formatEventDate(event.startsAt)} · /events/{event.slug}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
       </section>
 
       {Array.from(new Set(contentFields.map(({ section }) => section))).map((section) => (

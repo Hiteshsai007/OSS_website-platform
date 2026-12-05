@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { HomepageEditor } from "@/app/admin/homepage/homepage-editor";
 import { requireHomepageManager } from "@/lib/auth/require-homepage-manager";
+import { listPublishedEvents } from "@/lib/events";
 import {
   homepageContentSchema,
   parsedDefaultHomepageContent,
@@ -37,7 +38,11 @@ export default async function AdminHomepagePage({
 }) {
   const params = await searchParams;
   const supabase = await requireHomepageManager();
-  const { data: versionRows, error: versionError } = await supabase.rpc("list_homepage_content_versions");
+  const [{ data: versionRows, error: versionError }, availableEvents] =
+    await Promise.all([
+      supabase.rpc("list_homepage_content_versions"),
+      listPublishedEvents(),
+    ]);
   if (versionError) {
     throw new Error(`Unable to load homepage revisions: ${versionError.message}`);
   }
@@ -84,7 +89,16 @@ export default async function AdminHomepagePage({
         </p>
       ) : null}
 
-      <HomepageEditor content={content} />
+      <HomepageEditor
+        availableEvents={availableEvents.map((event) => ({
+          id: event.id,
+          title: event.title,
+          slug: event.slug,
+          startsAt: event.starts_at,
+        }))}
+        content={content}
+        previewHref={sourceId ? `/admin/homepage/preview/${sourceId}` : null}
+      />
 
       <section className="mt-12">
         <h2 className="text-2xl font-semibold">Revision history</h2>
