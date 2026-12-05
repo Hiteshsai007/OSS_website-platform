@@ -6,6 +6,7 @@ import {
   BarChart3,
   CheckCircle2,
   GitBranch,
+  GitPullRequest,
   KanbanSquare,
   ListChecks,
   Map as MapIcon,
@@ -22,6 +23,7 @@ import type { RepositoryWorkspaceContext } from "@/lib/issues/repository-service
 export type WorkspaceTabKey =
   | "overview"
   | "issues"
+  | "pulls"
   | "new"
   | "board"
   | "roadmap"
@@ -41,6 +43,7 @@ export function RepositoryWorkspaceShell({
   const navItems: Array<{ key: WorkspaceTabKey; label: string; href: string; icon: typeof ListChecks }> = [
     { key: "overview", label: "Overview", href: baseHref, icon: GitBranch },
     { key: "issues", label: "Issues", href: `${baseHref}/issues`, icon: ListChecks },
+    { key: "pulls", label: "Pull Requests", href: `${baseHref}/pulls`, icon: GitPullRequest },
     { key: "board", label: "Board", href: `${baseHref}/board`, icon: KanbanSquare },
     { key: "roadmap", label: "Roadmap", href: `${baseHref}/roadmap`, icon: MapIcon },
     { key: "reports", label: "Reports", href: `${baseHref}/reports`, icon: BarChart3 },
@@ -91,7 +94,7 @@ export function RepositoryWorkspaceShell({
                           ? "border-accent-fg/60 bg-accent/10 text-accent-fg"
                           : "border-border bg-surface text-muted hover:text-foreground",
                       )}
-                      href={`/projects/${workspace.project.slug}/repositories/${repo.slug}/issues`}
+                      href={`/projects/${workspace.project.slug}/repositories/${repo.slug}/${activeTab === "pulls" ? "pulls" : "issues"}`}
                       key={repo.id}
                     >
                       {repo.name}

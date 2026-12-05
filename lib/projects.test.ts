@@ -7,6 +7,7 @@ import {
   type Project,
 } from "./projects";
 import * as publicIssuesModule from "@/lib/github/public-issues";
+import * as supabaseServer from "@/lib/supabase/server";
 
 const sampleProject: Project = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -200,4 +201,38 @@ describe("project discovery filters", () => {
 
     prSpy.mockRestore();
   });
+  it.each(["issue", "pull_request"] as const)(
+    "uses the selected repository sync timestamp for %s fallback errors",
+    async (itemType) => {
+      const query = {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        order: vi.fn().mockReturnThis(),
+        limit: vi.fn().mockResolvedValue({ data: [], error: null }),
+      };
+      const client = { from: vi.fn().mockReturnValue(query) };
+      const serverSpy = vi.spyOn(supabaseServer, "createSupabaseServerClient")
+        .mockResolvedValue(client as unknown as Awaited<ReturnType<typeof supabaseServer.createSupabaseServerClient>>);
+      const prSpy = vi.spyOn(publicIssuesModule, "fetchPublicGitHubPullRequests")
+        .mockResolvedValue({ ok: false, complete: false, rateLimited: false, fetchedAt: "2026-12-04T00:00:00Z", pullRequests: [] });
+      const issueSpy = vi.spyOn(publicIssuesModule, "fetchPublicGitHubRepoSnapshot")
+        .mockResolvedValue({ ok: false, complete: false, rateLimited: false, fetchedAt: "2026-12-04T00:00:00Z", repo: null, issues: [], labels: [], milestones: [] });
+      try {
+        const project = { ...sampleProject, github_repository_id: 123, github_synced_at: "2026-12-01T00:00:00Z" };
+        const options = { githubRepositoryId: 456, repositoryUrl: "https://github.com/OSS-SVIT/secondary" };
+        const unsynced = await listProjectGithubActivity(project, itemType, { ...options, githubLastSyncedAt: null });
+        expect(unsynced.error).toMatch(/Could not load/);
+        expect(unsynced.source).toBe("github_api");
+        const synced = await listProjectGithubActivity(project, itemType, { ...options, githubLastSyncedAt: "2026-12-02T00:00:00Z" });
+        expect(synced).toMatchObject({ error: null, source: "database" });
+        const defaulted = await listProjectGithubActivity(project, itemType, options);
+        expect(defaulted).toMatchObject({ error: null, source: "database" });
+      } finally {
+        serverSpy.mockRestore();
+        prSpy.mockRestore();
+        issueSpy.mockRestore();
+      }
+    },
+  );
+
 });
