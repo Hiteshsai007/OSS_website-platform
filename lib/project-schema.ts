@@ -41,3 +41,54 @@ export type ProjectStatus = (typeof projectStatuses)[number];
 export function projectStatusLabel(status: ProjectStatus): string {
   return status.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
+
+export const projectGithubWorkItemSchema = z.object({
+  github_item_id: z.number().safe().int().positive(),
+  item_number: z.number().int().positive(),
+  item_type: z.enum(["issue", "pull_request"]),
+  title: z.string(),
+  html_url: z.string().url(),
+  state: z.enum(["open", "closed"]),
+  author_login: z.string().nullable(),
+  labels: z.array(z.string()),
+  is_draft: z.boolean().nullable(),
+  is_merged: z.boolean(),
+  merged_at: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export type ProjectGithubWorkItem = z.infer<typeof projectGithubWorkItemSchema>;
+export type ProjectGithubWorkItemType = ProjectGithubWorkItem["item_type"];
+export type ProjectPullRequestStatus = "open" | "merged" | "closed";
+
+export function getProjectPullRequestStatus(
+  item: Pick<ProjectGithubWorkItem, "state" | "is_merged" | "merged_at">,
+): ProjectPullRequestStatus {
+  if (item.is_merged || item.merged_at !== null) {
+    return "merged";
+  }
+  return item.state === "open" ? "open" : "closed";
+}
+
+export function normalizeGitHubRepoUrl(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (
+      parsed.protocol !== "https:" ||
+      (parsed.hostname !== "github.com" && parsed.hostname !== "www.github.com")
+    ) {
+      return null;
+    }
+    const parts = parsed.pathname
+      .replace(/\.git$/i, "")
+      .split("/")
+      .map((segment) => segment.trim())
+      .filter(Boolean);
+    if (parts.length < 2) return null;
+    return `https://github.com/${parts[0]}/${parts[1]}`;
+  } catch {
+    return null;
+  }
+}

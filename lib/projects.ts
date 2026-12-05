@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { fetchPublicGitHubRepoSnapshot, parseGitHubRepositoryUrl } from "@/lib/github/public-issues";
+import {
+  fetchPublicGitHubPullRequests,
+  fetchPublicGitHubRepoSnapshot,
+  parseGitHubRepositoryUrl,
+} from "@/lib/github/public-issues";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   runPublicSupabaseQuery,
@@ -7,18 +11,26 @@ import {
   type PublicSetupIssue,
 } from "@/lib/supabase/public-fallback";
 import {
+  projectGithubWorkItemSchema,
   projectRowSchema,
   projectStatuses,
   type Project,
+  type ProjectGithubWorkItem,
+  type ProjectGithubWorkItemType,
   type ProjectStatus,
 } from "@/lib/project-schema";
 import { publicMembershipBadges } from "@/lib/verification-badges";
 
 export {
+  getProjectPullRequestStatus,
+  projectGithubWorkItemSchema,
   projectRowSchema,
   projectStatuses,
   projectStatusLabel,
   type Project,
+  type ProjectGithubWorkItem,
+  type ProjectGithubWorkItemType,
+  type ProjectPullRequestStatus,
   type ProjectStatus,
 } from "@/lib/project-schema";
 
@@ -84,20 +96,12 @@ export const projectColumns = [
   "updated_at",
 ].join(",");
 
-const projectGithubWorkItemSchema = z.object({
-  github_item_id: z.number().safe().int().positive(),
-  item_number: z.number().int().positive(),
-  item_type: z.enum(["issue", "pull_request"]),
-  title: z.string(),
-  html_url: z.string().url(),
-  author_login: z.string().nullable(),
-  labels: z.array(z.string()),
-  is_draft: z.boolean().nullable(),
-  updated_at: z.string(),
-});
-
-export type ProjectGithubWorkItem = z.infer<typeof projectGithubWorkItemSchema>;
-export type ProjectGithubWorkItemType = ProjectGithubWorkItem["item_type"];
+export type ProjectActivityResult = {
+  items: ProjectGithubWorkItem[];
+  error: string | null;
+  rateLimited: boolean;
+  source: "database" | "github_api" | "none";
+};
 
 export type ProjectStatusFilter = ProjectStatus | "all" | "current";
 
@@ -356,49 +360,229 @@ export async function listPublicProjectContributors(
   return z.array(publicProjectContributorSchema).parse(data ?? []);
 }
 
-export async function listProjectGithubWorkItems(
+const githubWorkItemColumns = [
+  "github_item_id",
+  "item_number",
+  "item_type",
+  "title",
+  "html_url",
+  "state",
+  "author_login",
+  "labels",
+  "is_draft",
+  "is_merged",
+  "merged_at",
+  "created_at",
+  "updated_at",
+].join(",");
+
+export async function listProjectGithubActivity(
   project: Project,
   itemType: ProjectGithubWorkItemType,
-): Promise<ProjectGithubWorkItem[]> {
-  if (project.github_repository_id !== null) {
-    const supabase = await getSupabaseClient();
-    const { data, error } = await supabase
-      .from("github_work_items")
-      .select("github_item_id,item_number,item_type,title,html_url,author_login,labels,is_draft,updated_at")
-      .eq("github_repository_id", project.github_repository_id)
-      .eq("item_type", itemType)
-      .eq("state", "open")
-      .eq("is_deleted", false)
-      .order("updated_at", { ascending: false })
-      .limit(12);
+  options?: { fallbackRepoFullName?: string | null; limit?: number },
+): Promise<ProjectActivityResult> {
+  const issueLimit = options?.limit ?? 12;
+  const prPerStateLimit = options?.limit ?? 50;
+  let dbQuerySucceeded = false;
+  let dbErrorMessage: string | null = null;
 
-    if (!error && data && data.length > 0) {
-      return z.array(projectGithubWorkItemSchema).parse(data);
+  if (project.github_repository_id !== null) {
+    try {
+      const supabase = await getSupabaseClient();
+      if (itemType === "issue") {
+        const { data, error } = await supabase
+          .from("github_work_items")
+          .select(githubWorkItemColumns)
+          .eq("github_repository_id", project.github_repository_id)
+          .eq("item_type", "issue")
+          .eq("state", "open")
+          .eq("is_deleted", false)
+          .order("updated_at", { ascending: false })
+          .limit(issueLimit);
+
+        if (!error) {
+          dbQuerySucceeded = true;
+          if (data && data.length > 0) {
+            return {
+              items: z.array(projectGithubWorkItemSchema).parse(data),
+              error: null,
+              rateLimited: false,
+              source: "database",
+            };
+          }
+        } else {
+          dbErrorMessage = "Could not load synced issues from the database.";
+        }
+      } else {
+        // Fetch open and closed/merged PRs separately so recently updated closed/merged PRs
+        // cannot push older open PRs out of the result window.
+        const [openResult, closedResult] = await Promise.all([
+          supabase
+            .from("github_work_items")
+            .select(githubWorkItemColumns)
+            .eq("github_repository_id", project.github_repository_id)
+            .eq("item_type", "pull_request")
+            .eq("state", "open")
+            .eq("is_deleted", false)
+            .order("updated_at", { ascending: false })
+            .limit(prPerStateLimit),
+          supabase
+            .from("github_work_items")
+            .select(githubWorkItemColumns)
+            .eq("github_repository_id", project.github_repository_id)
+            .eq("item_type", "pull_request")
+            .eq("state", "closed")
+            .eq("is_deleted", false)
+            .order("updated_at", { ascending: false })
+            .limit(prPerStateLimit),
+        ]);
+
+        if (!openResult.error && !closedResult.error) {
+          dbQuerySucceeded = true;
+          const combined = [
+            ...z.array(projectGithubWorkItemSchema).parse(openResult.data ?? []),
+            ...z.array(projectGithubWorkItemSchema).parse(closedResult.data ?? []),
+          ].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+
+          if (combined.length > 0) {
+            return {
+              items: combined,
+              error: null,
+              rateLimited: false,
+              source: "database",
+            };
+          }
+        } else {
+          dbErrorMessage = "Could not load synced pull requests from the database.";
+        }
+      }
+    } catch {
+      dbErrorMessage =
+        itemType === "pull_request"
+          ? "Could not load synced pull requests right now."
+          : "Could not load synced issues right now.";
     }
   }
 
-  if (itemType === "issue" && project.repository_url) {
-    const parsedRepo = parseGitHubRepositoryUrl(project.repository_url);
-    if (parsedRepo) {
-      const snapshot = await fetchPublicGitHubRepoSnapshot(parsedRepo.fullName);
-      return snapshot.issues
+  const parsedRepo = parseGitHubRepositoryUrl(project.repository_url);
+  const repoFullName = parsedRepo?.fullName ?? options?.fallbackRepoFullName ?? null;
+
+  // Never query unauthenticated public GitHub endpoints for non-public projects.
+  if (!repoFullName || project.visibility !== "public") {
+    return {
+      items: [],
+      error: dbErrorMessage,
+      rateLimited: false,
+      source: project.github_repository_id !== null ? "database" : "none",
+    };
+  }
+
+  if (itemType === "issue") {
+    const snapshot = await fetchPublicGitHubRepoSnapshot(repoFullName);
+    if (!snapshot.ok) {
+      if (dbQuerySucceeded && project.github_synced_at !== null && !snapshot.rateLimited) {
+        return {
+          items: [],
+          error: null,
+          rateLimited: false,
+          source: "database",
+        };
+      }
+      return {
+        items: [],
+        error: snapshot.rateLimited
+          ? "GitHub API rate limit reached while loading issues. Please try again shortly or view them directly on GitHub."
+          : "Could not load issues from GitHub right now.",
+        rateLimited: snapshot.rateLimited,
+        source: "github_api",
+      };
+    }
+
+    return {
+      items: snapshot.issues
         .filter((issue) => issue.state === "open")
-        .slice(0, 12)
+        .slice(0, issueLimit)
         .map((issue) => ({
           github_item_id: issue.id,
           item_number: issue.number,
           item_type: "issue" as const,
           title: issue.title,
           html_url: issue.html_url,
+          state: issue.state,
           author_login: issue.user?.login ?? null,
           labels: (issue.labels ?? []).map((lbl) => lbl.name),
           is_draft: false,
+          is_merged: false,
+          merged_at: null,
+          created_at: issue.created_at,
           updated_at: issue.updated_at,
-        }));
-    }
+        })),
+      error: null,
+      rateLimited: false,
+      source: "github_api",
+    };
   }
 
-  return [];
+  const prSnapshot = await fetchPublicGitHubPullRequests(repoFullName);
+  if (!prSnapshot.ok) {
+    if (dbQuerySucceeded && project.github_synced_at !== null && !prSnapshot.rateLimited) {
+      return {
+        items: [],
+        error: null,
+        rateLimited: false,
+        source: "database",
+      };
+    }
+    return {
+      items: [],
+      error: prSnapshot.rateLimited
+        ? "GitHub API rate limit reached while loading pull requests. Please try again shortly or view them directly on GitHub."
+        : "Could not load pull requests from GitHub right now.",
+      rateLimited: prSnapshot.rateLimited,
+      source: "github_api",
+    };
+  }
+
+  // Keep open PRs and closed/merged PRs balanced so recently updated closed/merged PRs
+  // do not hide older open pull requests.
+  const openPulls = prSnapshot.pullRequests
+    .filter((pr) => pr.state === "open")
+    .slice(0, prPerStateLimit);
+  const closedPulls = prSnapshot.pullRequests
+    .filter((pr) => pr.state !== "open")
+    .slice(0, prPerStateLimit);
+  const balancedPulls = [...openPulls, ...closedPulls].sort(
+    (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at),
+  );
+
+  return {
+    items: balancedPulls.map((pr) => ({
+      github_item_id: pr.id,
+      item_number: pr.number,
+      item_type: "pull_request" as const,
+      title: pr.title,
+      html_url: pr.html_url,
+      state: pr.state,
+      author_login: pr.user?.login ?? null,
+      labels: (pr.labels ?? []).map((lbl) => lbl.name),
+      is_draft: Boolean(pr.draft),
+      is_merged: Boolean(pr.merged_at),
+      merged_at: pr.merged_at ?? null,
+      created_at: pr.created_at,
+      updated_at: pr.updated_at,
+    })),
+    error: null,
+    rateLimited: false,
+    source: "github_api",
+  };
+}
+
+export async function listProjectGithubWorkItems(
+  project: Project,
+  itemType: ProjectGithubWorkItemType,
+): Promise<ProjectGithubWorkItem[]> {
+  const result = await listProjectGithubActivity(project, itemType);
+  return result.items;
 }
 
 export async function getProjectById(id: string): Promise<Project | null> {
