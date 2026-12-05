@@ -28,7 +28,7 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
     redirect(redirectTo);
   }
 
-  const registrationPolicy = await getPublicRegistrationPolicy();
+  const registrationPolicyResult = await getPublicRegistrationPolicy();
 
   return (
     <AuthCard
@@ -36,12 +36,25 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
       eyebrow="New account"
       title="Create an account"
     >
-      {registrationPolicy.enabled ? (
+      {!registrationPolicyResult.ok ? (
+        <div className="space-y-4">
+          <Alert title="Registration temporarily unavailable" variant="error">
+            {registrationPolicyResult.error}
+          </Alert>
+          <p className="text-sm text-muted">
+            Already have an account?{" "}
+            <Link className="font-semibold text-accent-fg underline" href="/login">
+              Sign in instead
+            </Link>
+            .
+          </p>
+        </div>
+      ) : registrationPolicyResult.policy.enabled ? (
         <AuthForm mode="register" redirectTo={redirectTo} />
       ) : (
         <div className="space-y-4">
           <Alert title="Registration paused" variant="warning">
-            {registrationPolicy.disabled_message}
+            {registrationPolicyResult.policy.disabled_message}
           </Alert>
           <p className="text-sm text-muted">
             Already have an account?{" "}

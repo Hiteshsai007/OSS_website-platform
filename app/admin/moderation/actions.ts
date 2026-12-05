@@ -22,7 +22,7 @@ export async function upsertCommunityChannelAction(input: {
   description: string;
   visibility: "public" | "registered" | "members";
   channelKind: "discussion" | "qa";
-  editWindowMinutes: number;
+  editWindowMinutes?: number | null;
   isLocked: boolean;
   isArchived: boolean;
   displayOrder: number;
@@ -43,7 +43,7 @@ export async function upsertCommunityChannelAction(input: {
     p_description: parsed.data.description,
     p_visibility: parsed.data.visibility,
     p_channel_kind: parsed.data.channelKind,
-    p_edit_window_minutes: parsed.data.editWindowMinutes,
+    p_edit_window_minutes: parsed.data.editWindowMinutes ?? null,
     p_is_locked: parsed.data.isLocked,
     p_is_archived: parsed.data.isArchived,
     p_display_order: parsed.data.displayOrder,

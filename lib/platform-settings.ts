@@ -150,13 +150,63 @@ export async function getPublicPlatformSettings(
   }
 }
 
+export type PublicRegistrationPolicyResult =
+  | { ok: true; policy: PublicRegistrationPolicy }
+  | { ok: false; error: string };
+
 export async function getPublicRegistrationPolicy(
   providedClient?: SupabaseClient | null,
-): Promise<PublicRegistrationPolicy> {
-  const fallback = DEFAULT_PLATFORM_SETTINGS["operations.public_registration"];
-  const bundle = await getPublicPlatformSettings(providedClient);
-  const parsed = publicRegistrationPolicySchema.safeParse(bundle.publicRegistration);
-  return parsed.success ? parsed.data : fallback;
+): Promise<PublicRegistrationPolicyResult> {
+  const supabase = providedClient ?? (await createSupabaseServerClient());
+  if (!supabase || typeof supabase.rpc !== "function") {
+    return {
+      ok: false,
+      error: "Unable to verify public registration policy. Please try again shortly.",
+    };
+  }
+
+  try {
+    const { data, error } = await supabase.rpc("get_public_platform_settings");
+    if (error || !Array.isArray(data)) {
+      return {
+        ok: false,
+        error: "Unable to verify public registration policy. Please try again shortly.",
+      };
+    }
+
+    const parsedRows = z.array(publicSettingRowSchema).safeParse(data);
+    if (!parsedRows.success) {
+      return {
+        ok: false,
+        error: "Unable to verify public registration policy. Please try again shortly.",
+      };
+    }
+
+    const row = parsedRows.data.find(
+      (item) => item.key === "operations.public_registration",
+    );
+    if (!row) {
+      return {
+        ok: false,
+        error: "Public registration policy is missing. Please contact club administrators.",
+      };
+    }
+
+    const parsed = publicRegistrationPolicySchema.safeParse(row.value);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        error: "Public registration policy is invalid. Please contact club administrators.",
+      };
+    }
+
+    return { ok: true, policy: parsed.data };
+  } catch {
+    return {
+      ok: false,
+      error: "Unable to verify public registration policy. Please try again shortly.",
+    };
+  }
 }
 
 export async function getAdaptiveCaptchaPolicy(): Promise<AdaptiveCaptchaPolicy> {

@@ -61,8 +61,15 @@ export async function POST(request: NextRequest) {
   });
   if (blocked) return blocked;
 
-  const registrationPolicy = await getPublicRegistrationPolicy(supabase);
-  if (!registrationPolicy.enabled) {
+  const registrationPolicyResult = await getPublicRegistrationPolicy(supabase);
+  if (!registrationPolicyResult.ok) {
+    return apiError(
+      "REGISTRATION_POLICY_UNAVAILABLE",
+      registrationPolicyResult.error,
+      503,
+    );
+  }
+  if (!registrationPolicyResult.policy.enabled) {
     await recordSecurityAudit({
       supabase: createSupabaseSecretClient() ?? supabase,
       actorId: null,
@@ -71,7 +78,11 @@ export async function POST(request: NextRequest) {
       targetId: "operations.public_registration",
       metadata: { ip },
     });
-    return apiError("REGISTRATION_DISABLED", registrationPolicy.disabled_message, 403);
+    return apiError(
+      "REGISTRATION_DISABLED",
+      registrationPolicyResult.policy.disabled_message,
+      403,
+    );
   }
 
   const nextPath = getSafeReturnPath(validated.data.redirectPath ?? null, request.nextUrl.origin);

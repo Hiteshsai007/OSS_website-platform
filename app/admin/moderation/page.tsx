@@ -5,6 +5,7 @@ import { ModerationAdminClient } from "@/app/admin/moderation/moderation-admin-c
 import { PageHeader } from "@/components/ui/page-header";
 import { requireCommunityModerator } from "@/lib/auth/require-community-moderator";
 import { getModerationConsoleData } from "@/lib/community/discussions";
+import { getPublicPlatformSettings } from "@/lib/platform-settings";
 
 export const instant = false;
 
@@ -36,11 +37,14 @@ export default async function AdminModerationPage({
       ? params.tab
       : "reports";
 
-  const data = await getModerationConsoleData({
-    reportsPage: parsePage(params.reportsPage),
-    appealsPage: parsePage(params.appealsPage),
-    actionsPage: parsePage(params.actionsPage),
-  });
+  const [data, platformSettings] = await Promise.all([
+    getModerationConsoleData({
+      reportsPage: parsePage(params.reportsPage),
+      appealsPage: parsePage(params.appealsPage),
+      actionsPage: parsePage(params.actionsPage),
+    }),
+    getPublicPlatformSettings(),
+  ]);
 
   return (
     <main className="mx-auto max-w-6xl px-5 py-10 sm:px-8">
@@ -70,6 +74,10 @@ export default async function AdminModerationPage({
           appeals={data.appeals}
           appealsPagination={data.appealsPagination}
           channels={data.channels}
+          defaultEditWindowMinutes={
+            platformSettings.communityEditWindow.default_minutes
+          }
+          editWindowCapActive={platformSettings.communityEditWindow.apply_as_cap}
         />
       </div>
     </main>

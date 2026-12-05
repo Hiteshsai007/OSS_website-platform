@@ -3,12 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   createSupabaseServerClientMock,
+  createSupabaseSecretClientMock,
   verifyTurnstileTokenMock,
   consumeSharedRateLimitMock,
   recordSecurityAuditMock,
   getVerifiedAccountContextMock,
 } = vi.hoisted(() => ({
   createSupabaseServerClientMock: vi.fn(),
+  createSupabaseSecretClientMock: vi.fn(),
   verifyTurnstileTokenMock: vi.fn(),
   consumeSharedRateLimitMock: vi.fn(),
   recordSecurityAuditMock: vi.fn(),
@@ -25,6 +27,10 @@ vi.mock("next/server", async () => {
 
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: createSupabaseServerClientMock,
+}));
+
+vi.mock("@/lib/supabase/secret", () => ({
+  createSupabaseSecretClient: createSupabaseSecretClientMock,
 }));
 
 vi.mock("@/lib/security/turnstile", () => ({
@@ -69,6 +75,7 @@ function jsonRequest(url: string, body: unknown) {
 describe("auth API routes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    createSupabaseSecretClientMock.mockReturnValue(null);
     verifyTurnstileTokenMock.mockResolvedValue({ valid: true, skipped: true });
     consumeSharedRateLimitMock.mockResolvedValue({ allowed: true, remaining: 4, retryAfterSeconds: 0 });
     recordSecurityAuditMock.mockResolvedValue(undefined);
@@ -112,6 +119,21 @@ describe("auth API routes", () => {
 
   it("returns uniform 201 envelope for register without leaking duplicates", async () => {
     createSupabaseServerClientMock.mockResolvedValue({
+      rpc: vi.fn().mockResolvedValue({
+        data: [
+          {
+            key: "operations.public_registration",
+            category: "operations",
+            value: {
+              enabled: true,
+              disabled_message: "Public registration is paused.",
+            },
+            version: 1,
+            updated_at: "2026-12-04T10:00:00.000Z",
+          },
+        ],
+        error: null,
+      }),
       auth: {
         signUp: vi.fn().mockResolvedValue({
           data: { user: { id: "u-1" }, session: null },
@@ -132,6 +154,95 @@ describe("auth API routes", () => {
     const json = await res.json();
     expect(json.success).toBe(true);
     expect(json.data.registered).toBe(true);
+  });
+
+  it("fails closed with 503 REGISTRATION_POLICY_UNAVAILABLE when registration policy RPC errors", async () => {
+    const signUp = vi.fn();
+    createSupabaseServerClientMock.mockResolvedValue({
+      rpc: vi.fn().mockResolvedValue({
+        data: null,
+        error: { message: "Database temporarily unavailable" },
+      }),
+      auth: { signUp },
+    });
+
+    const res = await registerPost(
+      jsonRequest("http://localhost:3000/api/auth/register", {
+        displayName: "Tarun N",
+        email: "tarun@svit.edu.in",
+        password: "Password123",
+      }),
+    );
+
+    expect(res.status).toBe(503);
+    const json = await res.json();
+    expect(json.success).toBe(false);
+    expect(json.error.code).toBe("REGISTRATION_POLICY_UNAVAILABLE");
+    expect(signUp).not.toHaveBeenCalled();
+  });
+
+  it("uses dedicated adaptive CAPTCHA observation window (window_minutes * 60) in enforceProtection", async () => {
+    createSupabaseSecretClientMock.mockReturnValue({
+      rpc: vi.fn().mockResolvedValue({
+        data: { mode: "adaptive", failure_threshold: 3, window_minutes: 120 },
+        error: null,
+      }),
+    });
+    createSupabaseServerClientMock.mockResolvedValue({
+      rpc: vi.fn().mockResolvedValue({
+        data: [
+          {
+            key: "operations.public_registration",
+            category: "operations",
+            value: {
+              enabled: true,
+              disabled_message: "Paused.",
+            },
+            version: 1,
+            updated_at: "2026-12-04T10:00:00.000Z",
+          },
+        ],
+        error: null,
+      }),
+      auth: {
+        signUp: vi.fn().mockResolvedValue({
+          data: { user: { id: "u-adaptive" }, session: null },
+          error: null,
+        }),
+      },
+    });
+    consumeSharedRateLimitMock.mockImplementation(
+      async (args: { scope: string }) => {
+        if (args.scope === "adaptive_captcha:ip") {
+          return { allowed: true, remaining: 0, retryAfterSeconds: 0 };
+        }
+        return { allowed: true, remaining: 4, retryAfterSeconds: 0 };
+      },
+    );
+    verifyTurnstileTokenMock.mockResolvedValue({
+      valid: false,
+      reason: "Adaptive CAPTCHA challenge required.",
+    });
+
+    const res = await registerPost(
+      jsonRequest("http://localhost:3000/api/auth/register", {
+        displayName: "Tarun N",
+        email: "tarun@svit.edu.in",
+        password: "Password123",
+      }),
+    );
+
+    expect(consumeSharedRateLimitMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scope: "adaptive_captcha:ip",
+        maxAttempts: 3,
+        windowSeconds: 7200,
+        lockSeconds: 0,
+      }),
+    );
+    expect(res.status).toBe(400);
+    const json = await res.json();
+    expect(json.error.code).toBe("BOT_VERIFICATION_FAILED");
   });
 
   it("blocks registration with 403 REGISTRATION_DISABLED when paused in platform settings", async () => {

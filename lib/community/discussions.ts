@@ -1,4 +1,15 @@
+import { getPublicPlatformSettings } from "@/lib/platform-settings";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import type { CommunityEditWindowPolicy } from "@/lib/validation/platform-settings";
+
+export function resolveEffectiveEditWindowMinutes(
+  channelEditWindowMinutes: number,
+  policy: CommunityEditWindowPolicy,
+): number {
+  return policy.apply_as_cap
+    ? Math.min(channelEditWindowMinutes, policy.default_minutes)
+    : channelEditWindowMinutes;
+}
 
 export type ChannelVisibility = "public" | "registered" | "members";
 export type ChannelKind = "discussion" | "qa";
@@ -290,23 +301,25 @@ export async function listCommunityDirectory(): Promise<{
     data: { user },
   } = await supabase.auth.getUser();
 
-  const [channelsRes, postsRes, modRes, activeMuteExpiresAt] = await Promise.all([
-    supabase
-      .from("community_channels")
-      .select(
-        "id, slug, title, description, visibility, channel_kind, edit_window_minutes, is_locked, is_archived, display_order",
-      )
-      .order("display_order", { ascending: true })
-      .order("title", { ascending: true }),
-    supabase
-      .from("community_posts")
-      .select("channel_id")
-      .eq("moderation_status", "visible"),
-    user
-      ? supabase.rpc("can_moderate_community_mfa")
-      : Promise.resolve({ data: false }),
-    user ? getActiveMuteExpiresAt(supabase, user.id, nowMs) : Promise.resolve(null),
-  ]);
+  const [channelsRes, postsRes, modRes, activeMuteExpiresAt, platformSettings] =
+    await Promise.all([
+      supabase
+        .from("community_channels")
+        .select(
+          "id, slug, title, description, visibility, channel_kind, edit_window_minutes, is_locked, is_archived, display_order",
+        )
+        .order("display_order", { ascending: true })
+        .order("title", { ascending: true }),
+      supabase
+        .from("community_posts")
+        .select("channel_id")
+        .eq("moderation_status", "visible"),
+      user
+        ? supabase.rpc("can_moderate_community_mfa")
+        : Promise.resolve({ data: false }),
+      user ? getActiveMuteExpiresAt(supabase, user.id, nowMs) : Promise.resolve(null),
+      getPublicPlatformSettings(supabase),
+    ]);
 
   const counts = new Map<string, number>();
   for (const row of postsRes.data ?? []) {
@@ -321,7 +334,10 @@ export async function listCommunityDirectory(): Promise<{
     description: row.description as string,
     visibility: row.visibility as ChannelVisibility,
     channelKind: row.channel_kind as ChannelKind,
-    editWindowMinutes: row.edit_window_minutes as number,
+    editWindowMinutes: resolveEffectiveEditWindowMinutes(
+      row.edit_window_minutes as number,
+      platformSettings.communityEditWindow,
+    ),
     isLocked: Boolean(row.is_locked),
     isArchived: Boolean(row.is_archived),
     displayOrder: row.display_order as number,
@@ -375,27 +391,29 @@ export async function getCommunityChannelView(
     return null;
   }
 
-  const [postsRes, canPostRes, modRes, activeMuteExpiresAt] = await Promise.all([
-    supabase
-      .from("community_posts")
-      .select(
-        "id, channel_id, author_id, post_type, title, body_markdown, is_pinned, is_locked, accepted_comment_id, moderation_status, edited_at, created_at, updated_at",
-        { count: "exact" },
-      )
-      .eq("channel_id", channelRow.id)
-      .order("is_pinned", { ascending: false })
-      .order("created_at", { ascending: false })
-      .range(from, to),
-    user
-      ? supabase.rpc("can_post_in_community_channel", {
-          p_channel_id: channelRow.id,
-        })
-      : Promise.resolve({ data: false }),
-    user
-      ? supabase.rpc("can_moderate_community_mfa")
-      : Promise.resolve({ data: false }),
-    user ? getActiveMuteExpiresAt(supabase, user.id, nowMs) : Promise.resolve(null),
-  ]);
+  const [postsRes, canPostRes, modRes, activeMuteExpiresAt, platformSettings] =
+    await Promise.all([
+      supabase
+        .from("community_posts")
+        .select(
+          "id, channel_id, author_id, post_type, title, body_markdown, is_pinned, is_locked, accepted_comment_id, moderation_status, edited_at, created_at, updated_at",
+          { count: "exact" },
+        )
+        .eq("channel_id", channelRow.id)
+        .order("is_pinned", { ascending: false })
+        .order("created_at", { ascending: false })
+        .range(from, to),
+      user
+        ? supabase.rpc("can_post_in_community_channel", {
+            p_channel_id: channelRow.id,
+          })
+        : Promise.resolve({ data: false }),
+      user
+        ? supabase.rpc("can_moderate_community_mfa")
+        : Promise.resolve({ data: false }),
+      user ? getActiveMuteExpiresAt(supabase, user.id, nowMs) : Promise.resolve(null),
+      getPublicPlatformSettings(supabase),
+    ]);
 
   const rawPosts = postsRes.data ?? [];
   const totalCount = postsRes.count ?? rawPosts.length;
@@ -453,7 +471,10 @@ export async function getCommunityChannelView(
       description: channelRow.description as string,
       visibility: channelRow.visibility as ChannelVisibility,
       channelKind: channelRow.channel_kind as ChannelKind,
-      editWindowMinutes: channelRow.edit_window_minutes as number,
+      editWindowMinutes: resolveEffectiveEditWindowMinutes(
+        channelRow.edit_window_minutes as number,
+        platformSettings.communityEditWindow,
+      ),
       isLocked: Boolean(channelRow.is_locked),
       isArchived: Boolean(channelRow.is_archived),
       displayOrder: channelRow.display_order as number,
@@ -553,33 +574,42 @@ export async function getCommunityThreadView(
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
 
-  const [commentsRes, historyRes, canPostRes, modRes, activeMuteExpiresAt] =
-    await Promise.all([
-      supabase
-        .from("community_comments")
-        .select(
-          "id, post_id, parent_comment_id, author_id, body_markdown, moderation_status, edited_at, created_at, updated_at",
-          { count: "exact" },
-        )
-        .eq("post_id", postRow.id)
-        .order("created_at", { ascending: true })
-        .order("id", { ascending: true })
-        .range(from, to),
-      supabase
-        .from("community_edit_history")
-        .select("id, target_type, target_id, previous_title, previous_body_markdown, edited_at")
-        .eq("post_id", postRow.id)
-        .order("edited_at", { ascending: false }),
-      user
-        ? supabase.rpc("can_post_in_community_channel", {
-            p_channel_id: channelRow.id,
-          })
-        : Promise.resolve({ data: false }),
-      user
-        ? supabase.rpc("can_moderate_community_mfa")
-        : Promise.resolve({ data: false }),
-      user ? getActiveMuteExpiresAt(supabase, user.id, nowMs) : Promise.resolve(null),
-    ]);
+  const [
+    commentsRes,
+    historyRes,
+    canPostRes,
+    modRes,
+    activeMuteExpiresAt,
+    platformSettings,
+  ] = await Promise.all([
+    supabase
+      .from("community_comments")
+      .select(
+        "id, post_id, parent_comment_id, author_id, body_markdown, moderation_status, edited_at, created_at, updated_at",
+        { count: "exact" },
+      )
+      .eq("post_id", postRow.id)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+    supabase
+      .from("community_edit_history")
+      .select(
+        "id, target_type, target_id, previous_title, previous_body_markdown, edited_at",
+      )
+      .eq("post_id", postRow.id)
+      .order("edited_at", { ascending: false }),
+    user
+      ? supabase.rpc("can_post_in_community_channel", {
+          p_channel_id: channelRow.id,
+        })
+      : Promise.resolve({ data: false }),
+    user
+      ? supabase.rpc("can_moderate_community_mfa")
+      : Promise.resolve({ data: false }),
+    user ? getActiveMuteExpiresAt(supabase, user.id, nowMs) : Promise.resolve(null),
+    getPublicPlatformSettings(supabase),
+  ]);
 
   const rawComments = commentsRes.data ?? [];
   const authorIds: string[] = [];
@@ -593,7 +623,10 @@ export async function getCommunityThreadView(
   }
   const authors = await loadAuthorMap(supabase, authorIds);
 
-  const editWindowMinutes = channelRow.edit_window_minutes as number;
+  const editWindowMinutes = resolveEffectiveEditWindowMinutes(
+    channelRow.edit_window_minutes as number,
+    platformSettings.communityEditWindow,
+  );
   const canPost = Boolean(canPostRes.data);
   const isModerator = Boolean(modRes.data);
   const viewerId = user?.id ?? null;

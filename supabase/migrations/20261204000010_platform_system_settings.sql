@@ -716,7 +716,7 @@ grant execute on function public.update_platform_setting(text, jsonb, integer, t
 -- =====================================================================
 -- 6. Wire live DB consumers: Community edit window policy (PRD 12.3)
 -- =====================================================================
-create or replace function public.save_community_channel(
+create or replace function public.upsert_community_channel(
   p_channel_id uuid,
   p_slug text,
   p_title text,
@@ -822,8 +822,8 @@ begin
 end;
 $$;
 
-revoke all on function public.save_community_channel(uuid, text, text, text, text, text, integer, boolean, boolean, integer) from public, anon;
-grant execute on function public.save_community_channel(uuid, text, text, text, text, text, integer, boolean, boolean, integer) to authenticated;
+revoke all on function public.upsert_community_channel(uuid, text, text, text, text, text, integer, boolean, boolean, integer) from public, anon;
+grant execute on function public.upsert_community_channel(uuid, text, text, text, text, text, integer, boolean, boolean, integer) to authenticated;
 
 create or replace function public.edit_community_post(
   p_post_id uuid,
@@ -1065,6 +1065,7 @@ declare
   revoked_dates timestamptz[] := '{}'::timestamptz[];
   restored_dates timestamptz[] := '{}'::timestamptz[];
   inserted_dates timestamptz[] := '{}'::timestamptz[];
+  reweighted_dates timestamptz[] := '{}'::timestamptz[];
   affected_dates timestamptz[] := '{}'::timestamptz[];
   all_time_snapshot_id uuid;
   monthly_snapshot_id uuid;
@@ -1557,10 +1558,71 @@ begin
   into inserted_events, inserted_dates
   from inserted;
 
+  -- Re-apply active scoring.weights and scoring.daily_caps across ALL non-revoked events so
+  -- newly published snapshots stay 100% consistent with the displayed methodology while
+  -- previously superseded historical snapshots remain immutable.
+  with active_events as (
+    select
+      cse.id,
+      cse.occurred_at,
+      cse.points_base as current_base,
+      cse.points_awarded as current_awarded,
+      cse.cap_reason as current_cap_reason,
+      case cse.source_type
+        when 'merged_pr' then w_merged_pr
+        when 'pr_review' then w_pr_review
+        when 'approved_contribution_request' then w_contrib_req
+        when 'completed_project_task' then w_task
+        when 'event_attendance' then w_event_att
+        when 'event_certificate' then w_event_cert
+        else cse.points_base
+      end as target_base,
+      case cse.source_type
+        when 'merged_pr' then c_merged_pr
+        when 'pr_review' then c_pr_review
+        when 'approved_contribution_request' then c_contrib_req
+        when 'completed_project_task' then c_task
+        when 'event_attendance' then c_event_att
+        when 'event_certificate' then c_event_cert
+        else 1
+      end as target_daily_cap,
+      row_number() over (
+        partition by cse.user_id, cse.source_type, date_trunc('day', cse.occurred_at at time zone 'UTC')
+        order by cse.occurred_at asc, cse.source_ref asc
+      ) as day_ordinal
+    from public.contribution_score_events cse
+    where coalesce(cse.cap_reason, '') <> 'source_revoked'
+  ),
+  desired as (
+    select
+      ae.id,
+      ae.occurred_at,
+      ae.target_base,
+      case when ae.day_ordinal <= ae.target_daily_cap then ae.target_base else 0 end as target_awarded,
+      case when ae.day_ordinal <= ae.target_daily_cap then null else 'daily_category_cap' end as target_cap_reason
+    from active_events ae
+    where ae.current_base is distinct from ae.target_base
+      or ae.current_awarded is distinct from (case when ae.day_ordinal <= ae.target_daily_cap then ae.target_base else 0 end)
+      or ae.current_cap_reason is distinct from (case when ae.day_ordinal <= ae.target_daily_cap then null else 'daily_category_cap' end)
+  ),
+  reweighted as (
+    update public.contribution_score_events cse
+    set points_base = d.target_base,
+        points_awarded = d.target_awarded,
+        cap_reason = d.target_cap_reason
+    from desired d
+    where cse.id = d.id
+    returning cse.occurred_at
+  )
+  select coalesce(array_agg(occurred_at), '{}'::timestamptz[])
+  into reweighted_dates
+  from reweighted;
+
   affected_dates :=
     coalesce(revoked_dates, '{}'::timestamptz[])
     || coalesce(restored_dates, '{}'::timestamptz[])
-    || coalesce(inserted_dates, '{}'::timestamptz[]);
+    || coalesce(inserted_dates, '{}'::timestamptz[])
+    || coalesce(reweighted_dates, '{}'::timestamptz[]);
 
   for period_rec in
     with target_periods as (
@@ -1833,3 +1895,102 @@ $$;
 
 revoke all on function public.recalculate_contribution_scores_and_snapshots(timestamptz, text) from public, anon;
 grant execute on function public.recalculate_contribution_scores_and_snapshots(timestamptz, text) to authenticated, service_role;
+
+-- =====================================================================
+-- 8. Database-level enforcement of public registration pause & audit allowlist
+-- =====================================================================
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  initial_name text;
+  reg_policy jsonb;
+begin
+  reg_policy := public.internal_get_system_setting('operations.public_registration');
+  if coalesce((reg_policy ->> 'enabled')::boolean, true) = false then
+    raise exception '%', coalesce(
+      nullif(btrim(reg_policy ->> 'disabled_message'), ''),
+      'Public account registration is temporarily paused by club administrators.'
+    ) using errcode = '42501';
+  end if;
+
+  initial_name := coalesce(
+    nullif(btrim(new.raw_user_meta_data ->> 'display_name'), ''),
+    nullif(btrim(new.raw_user_meta_data ->> 'full_name'), ''),
+    split_part(new.email, '@', 1)
+  );
+
+  insert into public.profiles (id, display_name)
+  values (new.id, initial_name)
+  on conflict (id) do nothing;
+
+  return new;
+end;
+$$;
+
+create or replace function public.record_auth_audit_event(
+  p_action text,
+  p_target_type text default 'auth',
+  p_target_id text default null,
+  p_metadata jsonb default '{}'::jsonb,
+  p_actor_id uuid default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  actor_id uuid := coalesce((select auth.uid()), p_actor_id);
+  safe_action text := btrim(coalesce(p_action, ''));
+  safe_metadata jsonb := coalesce(p_metadata, '{}'::jsonb);
+begin
+  if safe_action not in (
+    'auth.login',
+    'auth.login_failed',
+    'auth.register',
+    'auth.register.blocked_by_platform_setting',
+    'auth.logout',
+    'auth.logout_all',
+    'auth.password_reset_requested',
+    'auth.password_updated',
+    'auth.email_change_requested',
+    'auth.verification_resent',
+    'identity.linked',
+    'identity.disconnected',
+    'identity.github_replaced',
+    'mfa.enrolled',
+    'mfa.verified',
+    'mfa.unenrolled',
+    'account.deletion_requested',
+    'account.deletion_completed',
+    'account.deletion_cancelled',
+    'privacy.data_exported',
+    'privacy.correction_requested',
+    'privacy.correction_reviewed',
+    'privacy.retention_policy_updated',
+    'privacy.retention_job_executed'
+  ) then
+    raise exception 'Unsupported audit action' using errcode = '22023';
+  end if;
+
+  if octet_length(safe_metadata::text) > 4096 then
+    safe_metadata := jsonb_build_object('truncated', true);
+  end if;
+
+  insert into public.audit_logs (actor_id, action, target_type, target_id, metadata)
+  values (
+    actor_id,
+    safe_action,
+    left(coalesce(btrim(p_target_type), 'auth'), 60),
+    left(nullif(btrim(coalesce(p_target_id, '')), ''), 120),
+    safe_metadata
+  );
+end;
+$$;
+
+revoke execute on function public.record_auth_audit_event(text, text, text, jsonb, uuid) from public, anon, authenticated;
+grant execute on function public.record_auth_audit_event(text, text, text, jsonb, uuid) to service_role;

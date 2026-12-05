@@ -209,8 +209,6 @@ export async function enforceProtection({
   }
 
   const limitClient = createSupabaseSecretClient() ?? supabase ?? null;
-  let evaluatedRules = 0;
-  let maxAttemptsUsed = 0;
 
   for (const rule of rateLimits) {
     // Do not collapse requests lacking client IP headers into a single shared global bucket.
@@ -218,7 +216,6 @@ export async function enforceProtection({
       continue;
     }
 
-    evaluatedRules += 1;
     const result = await consumeSharedRateLimit({
       supabase: limitClient,
       scope: rule.scope,
@@ -227,10 +224,6 @@ export async function enforceProtection({
       windowSeconds: rule.windowSeconds,
       lockSeconds: rule.lockSeconds,
     });
-    const attemptsUsed = Math.max(1, rule.maxAttempts - result.remaining);
-    if (attemptsUsed > maxAttemptsUsed) {
-      maxAttemptsUsed = attemptsUsed;
-    }
     if (!result.allowed) {
       return apiError(
         "RATE_LIMITED",
@@ -243,10 +236,29 @@ export async function enforceProtection({
 
   if (captchaPolicy.mode === "adaptive") {
     const hasToken = Boolean(turnstileToken && turnstileToken.trim().length > 0);
-    const shouldVerify =
-      hasToken ||
-      evaluatedRules === 0 ||
-      maxAttemptsUsed >= captchaPolicy.failure_threshold;
+    let shouldVerify = hasToken || remoteIp === "unknown";
+
+    if (!shouldVerify) {
+      const observationWindowSeconds = captchaPolicy.window_minutes * 60;
+      const adaptiveBucket = await consumeSharedRateLimit({
+        supabase: limitClient,
+        scope: "adaptive_captcha:ip",
+        identifier: remoteIp,
+        maxAttempts: captchaPolicy.failure_threshold,
+        windowSeconds: observationWindowSeconds,
+        lockSeconds: 0,
+      });
+      const observedAttempts = Math.max(
+        1,
+        captchaPolicy.failure_threshold - adaptiveBucket.remaining,
+      );
+      if (
+        !adaptiveBucket.allowed ||
+        observedAttempts >= captchaPolicy.failure_threshold
+      ) {
+        shouldVerify = true;
+      }
+    }
 
     if (shouldVerify) {
       const captcha = await verifyTurnstileToken({

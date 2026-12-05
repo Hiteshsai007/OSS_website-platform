@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { resolveEffectiveEditWindowMinutes } from "@/lib/community/discussions";
+import { communityChannelSchema } from "@/lib/validation/community";
 import {
   DEFAULT_PLATFORM_SETTINGS,
   updatePlatformSettingBaseSchema,
@@ -84,5 +86,44 @@ describe("platform settings validation", () => {
       changeReason: "fix",
     });
     expect(shortReason.success).toBe(false);
+  });
+
+  it("computes effective community edit window respecting apply_as_cap", () => {
+    expect(
+      resolveEffectiveEditWindowMinutes(60, {
+        default_minutes: 10,
+        apply_as_cap: true,
+      }),
+    ).toBe(10);
+    expect(
+      resolveEffectiveEditWindowMinutes(60, {
+        default_minutes: 10,
+        apply_as_cap: false,
+      }),
+    ).toBe(60);
+    expect(
+      resolveEffectiveEditWindowMinutes(15, {
+        default_minutes: 30,
+        apply_as_cap: true,
+      }),
+    ).toBe(15);
+  });
+
+  it("allows omitting editWindowMinutes in communityChannelSchema to inherit platform default", () => {
+    const parsed = communityChannelSchema.safeParse({
+      slug: "new-channel",
+      title: "New Channel",
+      description: "Inherits default edit window",
+      visibility: "public",
+      channelKind: "discussion",
+      editWindowMinutes: null,
+      isLocked: false,
+      isArchived: false,
+      displayOrder: 0,
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.editWindowMinutes).toBeUndefined();
+    }
   });
 });

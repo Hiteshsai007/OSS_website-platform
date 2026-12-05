@@ -1,6 +1,6 @@
 begin;
 
-select plan(32);
+select plan(38);
 
 -- =====================================================================
 -- Seed test users (UUID prefix 77000000-...)
@@ -323,7 +323,7 @@ select is(
 -- Creating a new channel with NULL edit_window_minutes inherits configured default (10 min)
 select set_config(
   'test.settings_ch_id',
-  public.save_community_channel(
+  public.upsert_community_channel(
     null,
     'settings-policy-test',
     'Settings Policy Channel',
@@ -443,6 +443,120 @@ select is(
   ),
   25,
   '32. Recalculation applies updated scoring.weights (25 pts) and scoring.daily_caps (1/day cap)'
+);
+
+-- =====================================================================
+-- 33-34. Re-applying updated scoring policy to ALREADY-scored events
+-- =====================================================================
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"77000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
+  true
+);
+select is(
+  (select version from public.update_platform_setting(
+    'scoring.weights',
+    '{"merged_pr":40,"pr_review":15,"approved_contribution_request":20,"completed_project_task":12,"event_attendance":14,"event_certificate":18}'::jsonb,
+    2,
+    'Adjust attendance weight to 14 points mid-semester'
+  )),
+  3,
+  '33. President lowers event_attendance weight to 14'
+);
+
+select is(
+  (select version from public.update_platform_setting(
+    'scoring.daily_caps',
+    '{"merged_pr":3,"pr_review":5,"approved_contribution_request":3,"completed_project_task":4,"event_attendance":2,"event_certificate":2}'::jsonb,
+    2,
+    'Raise event_attendance daily cap back to 2 per day'
+  )),
+  3,
+  '34. President raises event_attendance daily cap to 2'
+);
+
+reset role;
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select public.recalculate_contribution_scores_and_snapshots(now(), 'scheduled_cron');
+
+reset role;
+select is(
+  (
+    select coalesce(sum(points_awarded), 0)::integer
+    from public.contribution_score_events
+    where user_id = '77000000-0000-0000-0000-000000000004'
+      and source_type = 'event_attendance'
+  ),
+  28,
+  '35. Recalculation re-applies updated weights (14) and daily cap (2/day = 28 pts) to already-scored events'
+);
+
+-- =====================================================================
+-- 36. upsert_community_channel inherits community.edit_window_policy default when null
+-- =====================================================================
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"77000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
+  true
+);
+select set_config(
+  'test.default_window_channel_id',
+  public.upsert_community_channel(
+    null,
+    'settings-default-window-ch',
+    'Default Window Channel',
+    'Inherits configured default window when null.',
+    'public',
+    'discussion',
+    null,
+    false,
+    false,
+    10
+  )::text,
+  true
+);
+
+select is(
+  (
+    select c.edit_window_minutes
+    from public.community_channels c
+    where c.id = current_setting('test.default_window_channel_id')::uuid
+  ),
+  10,
+  '36. upsert_community_channel inherits platform community.edit_window_policy default_minutes (10) when null'
+);
+
+-- =====================================================================
+-- 37-38. Database-level signup pause blocks direct auth.users insert & audit allowlist accepts blocked event
+-- =====================================================================
+reset role;
+select lives_ok(
+  $$select public.record_auth_audit_event('auth.register.blocked_by_platform_setting', 'system_setting', 'operations.public_registration', '{"source":"test"}'::jsonb, null)$$,
+  '37. record_auth_audit_event accepts auth.register.blocked_by_platform_setting'
+);
+
+select throws_ok(
+  $$
+    insert into auth.users (
+      id, email, encrypted_password,
+      email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+    ) values (
+      '77000000-0000-0000-0000-000000000099',
+      'blocked.direct.signup@svit.edu.in',
+      'encrypted',
+      now(),
+      '{}'::jsonb,
+      '{"display_name":"Blocked Direct Signup"}'::jsonb,
+      now(),
+      now()
+    )
+  $$,
+  '42501',
+  null,
+  '38. Direct auth.users insert is rejected by handle_new_user when operations.public_registration is paused'
 );
 
 select * from finish();

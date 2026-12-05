@@ -69,11 +69,15 @@ export const communityChannelSchema = z.object({
     .default(""),
   visibility: z.enum(COMMUNITY_CHANNEL_VISIBILITIES),
   channelKind: z.enum(COMMUNITY_CHANNEL_KINDS),
-  editWindowMinutes: z.coerce
-    .number()
-    .int()
-    .min(5, "Edit window must be at least 5 minutes.")
-    .max(10080, "Edit window cannot exceed 7 days (10,080 minutes)."),
+  editWindowMinutes: z.preprocess(
+    (val) => (val === "" || val === null || val === undefined ? undefined : val),
+    z.coerce
+      .number()
+      .int()
+      .min(5, "Edit window must be at least 5 minutes.")
+      .max(10080, "Edit window cannot exceed 7 days (10,080 minutes).")
+      .optional(),
+  ),
   isLocked: z.boolean().default(false),
   isArchived: z.boolean().default(false),
   displayOrder: z.coerce.number().int().min(0).max(9999).default(0),
