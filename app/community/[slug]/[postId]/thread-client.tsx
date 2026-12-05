@@ -200,12 +200,17 @@ export function CommunityThreadClient({ view }: { view: CommunityThreadView }) {
   } | null>(null);
 
   const topLevelComments = comments.filter((c) => c.parentCommentId === null);
+  const topLevelIds = new Set(topLevelComments.map((c) => c.id));
   const repliesByParent = new Map<string, CommunityCommentRecord[]>();
+  const orphanedRepliesByParent = new Map<string, CommunityCommentRecord[]>();
   for (const cm of comments) {
     if (cm.parentCommentId) {
-      const list = repliesByParent.get(cm.parentCommentId) ?? [];
+      const targetMap = topLevelIds.has(cm.parentCommentId)
+        ? repliesByParent
+        : orphanedRepliesByParent;
+      const list = targetMap.get(cm.parentCommentId) ?? [];
       list.push(cm);
-      repliesByParent.set(cm.parentCommentId, list);
+      targetMap.set(cm.parentCommentId, list);
     }
   }
 
@@ -600,10 +605,10 @@ export function CommunityThreadClient({ view }: { view: CommunityThreadView }) {
       <section className="space-y-4" aria-label="Replies">
         <h2 className="text-base font-semibold text-[var(--foreground)]">
           {post.postType === "question" ? "Answers & Discussion" : "Replies"} (
-          {comments.length})
+          {view.commentsPagination.totalCount})
         </h2>
 
-        {topLevelComments.length === 0 ? (
+        {topLevelComments.length === 0 && orphanedRepliesByParent.size === 0 ? (
           <Card className="text-sm text-[var(--muted-foreground)]">
             No replies yet. Be the first to contribute.
           </Card>
@@ -617,6 +622,16 @@ export function CommunityThreadClient({ view }: { view: CommunityThreadView }) {
                 )}
               </div>
             ))}
+            {Array.from(orphanedRepliesByParent.entries()).map(
+              ([missingParentId, orphanReplies]) => (
+                <div key={missingParentId} className="space-y-2">
+                  <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--background)] px-4 py-3 text-xs italic text-[var(--muted-foreground)]">
+                    Parent comment is unavailable or on an earlier page.
+                  </div>
+                  {orphanReplies.map((reply) => renderCommentCard(reply, true))}
+                </div>
+              ),
+            )}
           </div>
         )}
 

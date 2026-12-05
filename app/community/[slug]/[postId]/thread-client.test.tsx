@@ -74,6 +74,12 @@ const baseView: CommunityThreadView = {
       editHistory: [],
     },
   ],
+  commentsPagination: {
+    page: 1,
+    pageSize: 50,
+    totalCount: 1,
+    totalPages: 1,
+  },
   viewerId: "user-author",
   canPost: true,
   canAcceptAnswer: true,
@@ -130,5 +136,36 @@ describe("CommunityThreadClient", () => {
         details: "This reply contains spam promotion links.",
       });
     });
+  });
+
+  it("still renders visible replies whose parent comment was hidden or removed", () => {
+    const viewWithOrphan: CommunityThreadView = {
+      ...baseView,
+      comments: [
+        {
+          id: "44444444-4444-4444-8444-444444444444",
+          postId: baseView.post.id,
+          parentCommentId: "99999999-9999-4999-8999-999999999999",
+          author: { id: "user-author", displayName: "Ada Lovelace", username: "ada" },
+          bodyMarkdown: "Visible follow-up reply under a moderated parent.",
+          moderationStatus: "visible",
+          editedAt: null,
+          createdAt: "2026-12-04T10:25:00Z",
+          updatedAt: "2026-12-04T10:25:00Z",
+          canEdit: true,
+          editHistory: [],
+        },
+      ],
+    };
+
+    render(<CommunityThreadClient view={viewWithOrphan} />);
+
+    expect(
+      screen.getByText(/parent comment is unavailable or on an earlier page/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Visible follow-up reply under a moderated parent."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^edit$/i })).toBeInTheDocument();
   });
 });

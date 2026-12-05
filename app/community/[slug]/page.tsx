@@ -10,25 +10,43 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { getCommunityChannelView } from "@/lib/community/discussions";
 
+export const instant = false;
+
 export const metadata: Metadata = {
   title: "Community Channel",
 };
 
 export default async function CommunityChannelPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ page?: string }>;
 }) {
   await connection();
-  const { slug } = await params;
-  const view = await getCommunityChannelView(slug);
+  const [{ slug }, { page: pageParam }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
+  const parsedPage = Number.parseInt(pageParam ?? "1", 10);
+  const view = await getCommunityChannelView(
+    slug,
+    Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1,
+  );
 
   if (!view) {
     notFound();
   }
 
-  const { channel, posts, viewerId, canPost, isModerator, activeMuteExpiresAt } =
-    view;
+  const {
+    channel,
+    posts,
+    pagination,
+    viewerId,
+    canPost,
+    isModerator,
+    activeMuteExpiresAt,
+  } = view;
 
   return (
     <main className="mx-auto max-w-6xl px-5 py-10 sm:px-8">
@@ -103,9 +121,16 @@ export default async function CommunityChannelPage({
         ) : null}
 
         <section className="space-y-3" aria-label="Channel threads">
-          <h2 className="text-base font-semibold text-[var(--foreground)]">
-            Threads ({posts.length})
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-[var(--foreground)]">
+              Threads ({pagination.totalCount})
+            </h2>
+            {pagination.totalPages > 1 ? (
+              <span className="text-xs text-[var(--muted-foreground)]">
+                Page {pagination.page} of {pagination.totalPages}
+              </span>
+            ) : null}
+          </div>
 
           {posts.length === 0 ? (
             <EmptyState
@@ -162,6 +187,34 @@ export default async function CommunityChannelPage({
               ))}
             </div>
           )}
+
+          {pagination.totalPages > 1 ? (
+            <nav
+              aria-label="Channel thread pagination"
+              className="flex items-center justify-between pt-4 text-sm"
+            >
+              {pagination.page > 1 ? (
+                <Link
+                  href={`/community/${channel.slug}?page=${pagination.page - 1}`}
+                  className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 font-medium hover:bg-[var(--surface-hover)]"
+                >
+                  ← Previous page
+                </Link>
+              ) : (
+                <span />
+              )}
+              {pagination.page < pagination.totalPages ? (
+                <Link
+                  href={`/community/${channel.slug}?page=${pagination.page + 1}`}
+                  className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 font-medium hover:bg-[var(--surface-hover)]"
+                >
+                  Next page →
+                </Link>
+              ) : (
+                <span />
+              )}
+            </nav>
+          ) : null}
         </section>
       </div>
     </main>

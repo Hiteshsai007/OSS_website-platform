@@ -1,6 +1,6 @@
 begin;
 
-select plan(43);
+select plan(48);
 
 -- Seed test users:
 -- 1: Moderator A (president -> has community.moderate)
@@ -49,7 +49,9 @@ insert into auth.users (
   );
 
 insert into public.memberships (user_id, status, started_at)
-values ('56000000-0000-0000-0000-000000000003', 'active', now());
+values
+  ('56000000-0000-0000-0000-000000000003', 'active', now()),
+  ('56000000-0000-0000-0000-000000000002', 'active', now());
 
 insert into public.leadership_assignments (user_id, role_id)
 select '56000000-0000-0000-0000-000000000001', id
@@ -61,15 +63,12 @@ select '56000000-0000-0000-0000-000000000002', id
 from public.roles
 where key = 'vice_president';
 
--- Temp table to hold created IDs across role switches
-create temporary table test_ids (
-  key text primary key,
-  val uuid not null
+-- Capture seeded members-only channel UUID in a transaction-local custom GUC (readable by all roles)
+select set_config(
+  'test.members_channel_id',
+  (select id::text from public.community_channels where slug = 'members-lounge'),
+  true
 );
-grant select, insert on table test_ids to anon, authenticated;
-
-insert into test_ids (key, val)
-select 'members_channel_id', id from public.community_channels where slug = 'members-lounge';
 
 -- =========================================================================
 -- 1. Channel visibility & column privilege security
@@ -139,7 +138,7 @@ select is(
 
 select throws_ok(
   $$select public.create_community_post(
-      (select val from test_ids where key = 'members_channel_id'),
+      current_setting('test.members_channel_id')::uuid,
       'discussion',
       'Unauthorized member post',
       'Trying to bypass membership restriction'
@@ -162,17 +161,52 @@ select ok(
 );
 
 select lives_ok(
-  $$insert into test_ids (key, val)
-    values (
-      'member_post_id',
+  $$select set_config(
+      'test.member_post_id',
       public.create_community_post(
         (select id from public.community_channels where slug = 'members-lounge'),
         'discussion',
         'Members planning thread',
-        'Hello active members!'
-      )
+        repeat('Long discussion context. ', 200) || 'Tail evidence marker beyond 4000 chars.',
+        array['56000000-0000-0000-0000-000000000002'::uuid]
+      )::text,
+      true
     )$$,
-  '12. Active club member can create a post in members-only channel'
+  '12. Active club member can create a post in members-only channel mentioning another active member'
+);
+
+-- Verify mentioning ANOTHER active member in a members-only channel actually delivers a notification
+reset role;
+select ok(
+  exists(
+    select 1
+    from public.notifications
+    where user_id = '56000000-0000-0000-0000-000000000002'
+      and category = 'community'
+      and body ilike '%Members planning thread%'
+  ),
+  '12b. Mentioning another active member in a members-only channel delivers notification'
+);
+
+-- Verify >15 mentions is rejected server-side
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"56000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
+  true
+);
+
+select throws_ok(
+  $$select public.create_community_post(
+      (select id from public.community_channels where slug = 'welcome'),
+      'discussion',
+      'Mention flood attempt',
+      'Trying to mention 16 users',
+      array(select gen_random_uuid() from generate_series(1, 16))
+    )$$,
+  '22023',
+  null,
+  '12c. Passing more than 15 mention recipients is rejected server-side'
 );
 
 -- Verify non-member still cannot read the members-only post
@@ -183,7 +217,7 @@ select set_config(
 );
 
 select is(
-  (select count(*)::integer from public.community_posts where id = (select val from test_ids where key = 'member_post_id')),
+  (select count(*)::integer from public.community_posts where id = current_setting('test.member_post_id')::uuid),
   0,
   '13. Non-member cannot read posts from members-only channels'
 );
@@ -192,22 +226,22 @@ select is(
 -- 2. Q&A question, @mentions, notifications, threaded comments, edit history & window
 -- =========================================================================
 select lives_ok(
-  $$insert into test_ids (key, val)
-    values (
-      'qa_post_id',
+  $$select set_config(
+      'test.qa_post_id',
       public.create_community_post(
         (select id from public.community_channels where slug = 'help-qa'),
         'discussion',
         'How do I rebase cleanly in Git?',
         'Asking @clubmember for best practices on interactive rebase.',
         array['56000000-0000-0000-0000-000000000003'::uuid]
-      )
+      )::text,
+      true
     )$$,
   '14. Registered user can post a Q&A question with @mention'
 );
 
 select is(
-  (select post_type from public.community_posts where id = (select val from test_ids where key = 'qa_post_id')),
+  (select post_type from public.community_posts where id = current_setting('test.qa_post_id')::uuid),
   'question',
   '15. Q&A channels enforce question post_type automatically'
 );
@@ -235,7 +269,7 @@ select set_config(
 
 select lives_ok(
   $$select public.edit_community_post(
-      (select val from test_ids where key = 'qa_post_id'),
+      current_setting('test.qa_post_id')::uuid,
       'How do I rebase cleanly in Git without losing commits?',
       'Updated question body with context.',
       '{}'::uuid[]
@@ -244,7 +278,7 @@ select lives_ok(
 );
 
 select is(
-  (select count(*)::integer from public.community_edit_history where target_id = (select val from test_ids where key = 'qa_post_id')),
+  (select count(*)::integer from public.community_edit_history where target_id = current_setting('test.qa_post_id')::uuid),
   1,
   '18. Post edit records prior revision in community_edit_history'
 );
@@ -257,37 +291,37 @@ select set_config(
 );
 
 select lives_ok(
-  $$insert into test_ids (key, val)
-    values (
-      'qa_answer_id',
+  $$select set_config(
+      'test.qa_answer_id',
       public.create_community_comment(
-        (select val from test_ids where key = 'qa_post_id'),
+        current_setting('test.qa_post_id')::uuid,
         null,
         'Run `git fetch origin` then `git rebase origin/main` and use `git reflog` if needed.',
         '{}'::uuid[]
-      )
+      )::text,
+      true
     )$$,
   '19. Member can post a top-level Q&A answer'
 );
 
 select lives_ok(
-  $$insert into test_ids (key, val)
-    values (
-      'nested_reply_id',
+  $$select set_config(
+      'test.nested_reply_id',
       public.create_community_comment(
-        (select val from test_ids where key = 'qa_post_id'),
-        (select val from test_ids where key = 'qa_answer_id'),
+        current_setting('test.qa_post_id')::uuid,
+        current_setting('test.qa_answer_id')::uuid,
         'Thanks, reflog is a lifesaver!',
         '{}'::uuid[]
-      )
+      )::text,
+      true
     )$$,
   '20. Second-level threaded reply succeeds'
 );
 
 select throws_ok(
   $$select public.create_community_comment(
-      (select val from test_ids where key = 'qa_post_id'),
-      (select val from test_ids where key = 'nested_reply_id'),
+      current_setting('test.qa_post_id')::uuid,
+      current_setting('test.nested_reply_id')::uuid,
       'Trying 3rd level nesting',
       '{}'::uuid[]
     )$$,
@@ -299,8 +333,8 @@ select throws_ok(
 -- Non-author cannot accept answer; question author CAN accept answer
 select throws_ok(
   $$select public.accept_community_qa_answer(
-      (select val from test_ids where key = 'qa_post_id'),
-      (select val from test_ids where key = 'qa_answer_id')
+      current_setting('test.qa_post_id')::uuid,
+      current_setting('test.qa_answer_id')::uuid
     )$$,
   '42501',
   null,
@@ -315,8 +349,8 @@ select set_config(
 
 select lives_ok(
   $$select public.accept_community_qa_answer(
-      (select val from test_ids where key = 'qa_post_id'),
-      (select val from test_ids where key = 'qa_answer_id')
+      current_setting('test.qa_post_id')::uuid,
+      current_setting('test.qa_answer_id')::uuid
     )$$,
   '23. Question author can accept a Q&A answer'
 );
@@ -325,7 +359,7 @@ select lives_ok(
 reset role;
 update public.community_posts
 set created_at = now() - interval '3 hours'
-where id = (select val from test_ids where key = 'qa_post_id');
+where id = current_setting('test.qa_post_id')::uuid;
 
 set local role authenticated;
 select set_config(
@@ -336,7 +370,7 @@ select set_config(
 
 select throws_ok(
   $$select public.edit_community_post(
-      (select val from test_ids where key = 'qa_post_id'),
+      current_setting('test.qa_post_id')::uuid,
       'Late edit attempt',
       'Trying to edit after window closed',
       '{}'::uuid[]
@@ -353,7 +387,7 @@ select throws_ok(
 select throws_ok(
   $$select public.submit_community_report(
       'post',
-      (select val from test_ids where key = 'qa_post_id'),
+      current_setting('test.qa_post_id')::uuid,
       'spam',
       'Trying to report my own post should fail'
     )$$,
@@ -370,15 +404,15 @@ select set_config(
 );
 
 select lives_ok(
-  $$insert into test_ids (key, val)
-    values (
-      'report_id',
+  $$select set_config(
+      'test.report_id',
       public.submit_community_report(
         'post',
-        (select val from test_ids where key = 'qa_post_id'),
+        current_setting('test.qa_post_id')::uuid,
         'misinformation',
         'Contains inaccurate command advice that could confuse newcomers.'
-      )
+      )::text,
+      true
     )$$,
   '26. Verified community member can submit a private report'
 );
@@ -386,7 +420,7 @@ select lives_ok(
 select throws_ok(
   $$select public.submit_community_report(
       'post',
-      (select val from test_ids where key = 'qa_post_id'),
+      current_setting('test.qa_post_id')::uuid,
       'spam',
       'Duplicate open report against same target should fail'
     )$$,
@@ -397,7 +431,7 @@ select throws_ok(
 
 -- Reporter sees their own report, reported author sees ZERO reports
 select is(
-  (select count(*)::integer from public.community_reports where id = (select val from test_ids where key = 'report_id')),
+  (select count(*)::integer from public.community_reports where id = current_setting('test.report_id')::uuid),
   1,
   '28. Reporter can view the status of their own submitted report'
 );
@@ -434,11 +468,11 @@ select set_config(
 select throws_ok(
   $$select public.apply_community_moderation_action(
       'post',
-      (select val from test_ids where key = 'qa_post_id'),
+      current_setting('test.qa_post_id')::uuid,
       'hide_content',
       'Needs MFA check',
       'Hidden pending review',
-      (select val from test_ids where key = 'report_id'),
+      current_setting('test.report_id')::uuid,
       null
     )$$,
   '42501',
@@ -459,27 +493,26 @@ select ok(
 );
 
 select lives_ok(
-  $$insert into test_ids (key, val)
-    values (
-      'hide_action_id',
+  $$select set_config(
+      'test.hide_action_id',
       public.apply_community_moderation_action(
         'post',
-        (select val from test_ids where key = 'qa_post_id'),
+        current_setting('test.qa_post_id')::uuid,
         'hide_content',
         'Verified technical inaccuracy reported by community.',
         'Your post was temporarily hidden while we verify the guidance. You may submit an appeal.',
-        (select val from test_ids where key = 'report_id'),
+        current_setting('test.report_id')::uuid,
         null
-      )
+      )::text,
+      true
     )$$,
   '33. AAL2 moderator can hide reported content and resolve linked report'
 );
 
 -- Also apply a 24-hour mute to test posting restriction + overturn lift
 select lives_ok(
-  $$insert into test_ids (key, val)
-    values (
-      'mute_action_id',
+  $$select set_config(
+      'test.mute_action_id',
       public.apply_community_moderation_action(
         'user',
         '56000000-0000-0000-0000-000000000004',
@@ -488,7 +521,8 @@ select lives_ok(
         'Your posting access is muted for 24 hours. You may appeal this decision.',
         null,
         24
-      )
+      )::text,
+      true
     )$$,
   '34. AAL2 moderator can issue a time-bounded community mute'
 );
@@ -498,7 +532,7 @@ set local role anon;
 select set_config('request.jwt.claims', '{}', true);
 
 select is(
-  (select count(*)::integer from public.community_posts where id = (select val from test_ids where key = 'qa_post_id')),
+  (select count(*)::integer from public.community_posts where id = current_setting('test.qa_post_id')::uuid),
   0,
   '35. Hidden post is no longer visible to anonymous visitors'
 );
@@ -527,31 +561,31 @@ select ok(
   exists(
     select 1
     from public.community_moderation_actions
-    where id = (select val from test_ids where key = 'hide_action_id')
+    where id = current_setting('test.hide_action_id')::uuid
   ),
   '37. Affected user can read their own moderation notice'
 );
 
 select lives_ok(
-  $$insert into test_ids (key, val)
-    values (
-      'hide_appeal_id',
+  $$select set_config(
+      'test.hide_appeal_id',
       public.submit_community_appeal(
-        (select val from test_ids where key = 'hide_action_id'),
+        current_setting('test.hide_action_id')::uuid,
         'The post was asking a genuine question and did not give harmful advice.'
-      )
+      )::text,
+      true
     )$$,
   '38. Affected user can submit an appeal against a moderation action'
 );
 
 select lives_ok(
-  $$insert into test_ids (key, val)
-    values (
-      'mute_appeal_id',
+  $$select set_config(
+      'test.mute_appeal_id',
       public.submit_community_appeal(
-        (select val from test_ids where key = 'mute_action_id'),
+        current_setting('test.mute_action_id')::uuid,
         'Requesting independent review of the 24-hour posting mute.'
-      )
+      )::text,
+      true
     )$$,
   '39. Affected user can submit an appeal against a mute restriction'
 );
@@ -568,7 +602,7 @@ select set_config(
 
 select throws_ok(
   $$select public.review_community_appeal(
-      (select val from test_ids where key = 'hide_appeal_id'),
+      current_setting('test.hide_appeal_id')::uuid,
       'upheld',
       'Original moderator trying to review own decision'
     )$$,
@@ -586,12 +620,12 @@ select set_config(
 
 select lives_ok(
   $$select public.review_community_appeal(
-      (select val from test_ids where key = 'hide_appeal_id'),
+      current_setting('test.hide_appeal_id')::uuid,
       'overturned',
       'Independent review confirmed the question was asked in good faith; post restored.'
     ),
     public.review_community_appeal(
-      (select val from test_ids where key = 'mute_appeal_id'),
+      current_setting('test.mute_appeal_id')::uuid,
       'overturned',
       'Independent review lifted the temporary mute.'
     )$$,
@@ -601,7 +635,7 @@ select lives_ok(
 -- Verify post is visible again, mute is lifted, and hard-deleting original moderator does not violate constraints
 reset role;
 select ok(
-  (select moderation_status = 'visible' from public.community_posts where id = (select val from test_ids where key = 'qa_post_id'))
+  (select moderation_status = 'visible' from public.community_posts where id = current_setting('test.qa_post_id')::uuid)
   and not exists(
     select 1
     from public.community_user_restrictions
@@ -609,6 +643,128 @@ select ok(
       and status = 'active'
   ),
   '42. Overturned appeals restore hidden content to visible and lift active user mute'
+);
+
+-- Verify suspended question author cannot modify accepted Q&A answer on their own visible question
+update public.profiles
+set account_status = 'suspended'
+where id = '56000000-0000-0000-0000-000000000004';
+
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"56000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
+  true
+);
+
+select throws_ok(
+  $$select public.accept_community_qa_answer(
+      current_setting('test.qa_post_id')::uuid,
+      null
+    )$$,
+  '42501',
+  null,
+  '42a. Suspended question author cannot modify accepted Q&A answer'
+);
+
+reset role;
+update public.profiles
+set account_status = 'active'
+where id = '56000000-0000-0000-0000-000000000004';
+
+-- Verify report captures FULL >4000-char body AND overturning an older hide appeal does NOT undo a newer removal!
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"56000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
+  true
+);
+
+select set_config(
+  'test.long_report_id',
+  public.submit_community_report(
+    'post',
+    current_setting('test.member_post_id')::uuid,
+    'other',
+    'Testing full evidence capture beyond 4000 characters.'
+  )::text,
+  true
+);
+
+select ok(
+  (
+    select (evidence_snapshot->>'body_markdown') like '%Tail evidence marker beyond 4000 chars.%'
+    from public.list_community_reports_for_moderation(50, 0)
+    where id = current_setting('test.long_report_id')::uuid
+  ),
+  '42b. Report evidence_snapshot preserves full post body past 4,000 characters'
+);
+
+-- Hide member_post -> author appeals hide -> Mod A removes member_post -> Mod B overturns OLDER hide -> post MUST stay removed!
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"56000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
+  true
+);
+select set_config(
+  'test.older_hide_id',
+  public.apply_community_moderation_action(
+    'post',
+    current_setting('test.member_post_id')::uuid,
+    'hide_content',
+    'Initial hide action',
+    'Hidden temporarily pending review.',
+    null,
+    null
+  )::text,
+  true
+);
+
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"56000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
+  true
+);
+select set_config(
+  'test.older_hide_appeal_id',
+  public.submit_community_appeal(
+    current_setting('test.older_hide_id')::uuid,
+    'Appealing the initial hide action before subsequent removal.'
+  )::text,
+  true
+);
+
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"56000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
+  true
+);
+select public.apply_community_moderation_action(
+  'post',
+  current_setting('test.member_post_id')::uuid,
+  'remove_content',
+  'Subsequent independent removal for policy violation.',
+  'Your post has been removed for a separate policy violation.',
+  null,
+  null
+);
+
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"56000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
+  true
+);
+select public.review_community_appeal(
+  current_setting('test.older_hide_appeal_id')::uuid,
+  'overturned',
+  'Overturning earlier hide action only.'
+);
+
+reset role;
+select is(
+  (select moderation_status from public.community_posts where id = current_setting('test.member_post_id')::uuid),
+  'removed',
+  '42c. Overturning an older hide appeal does not undo a newer independent removal action'
 );
 
 select lives_ok(

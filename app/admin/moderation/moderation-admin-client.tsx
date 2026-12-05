@@ -21,27 +21,78 @@ import type {
   ModeratorActionHistoryItem,
   ModeratorAppealItem,
   ModeratorReportItem,
+  PaginationMeta,
   ReportStatus,
 } from "@/lib/community/discussions";
 
 type TabId = "reports" | "appeals" | "history" | "channels";
 
+function QueuePagination({
+  meta,
+  paramName,
+  tab,
+}: {
+  meta?: PaginationMeta;
+  paramName: string;
+  tab: TabId;
+}) {
+  if (!meta || meta.totalPages <= 1) return null;
+  return (
+    <nav
+      aria-label={`${tab} pagination`}
+      className="flex items-center justify-between pt-2 text-sm"
+    >
+      {meta.page > 1 ? (
+        <Link
+          href={`/admin/moderation?tab=${tab}&${paramName}=${meta.page - 1}`}
+          className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 font-medium hover:bg-[var(--surface-hover)]"
+        >
+          ← Previous
+        </Link>
+      ) : (
+        <span />
+      )}
+      <span className="text-xs text-[var(--muted-foreground)]">
+        Page {meta.page} of {meta.totalPages} ({meta.totalCount} total)
+      </span>
+      {meta.page < meta.totalPages ? (
+        <Link
+          href={`/admin/moderation?tab=${tab}&${paramName}=${meta.page + 1}`}
+          className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 font-medium hover:bg-[var(--surface-hover)]"
+        >
+          Next →
+        </Link>
+      ) : (
+        <span />
+      )}
+    </nav>
+  );
+}
+
 export function ModerationAdminClient({
+  initialTab = "reports",
   mfaVerified,
   reports,
+  reportsPagination,
   actions,
+  actionsPagination,
   appeals,
+  appealsPagination,
   channels,
 }: {
+  initialTab?: TabId;
   mfaVerified: boolean;
   reports: ModeratorReportItem[];
+  reportsPagination?: PaginationMeta;
   actions: ModeratorActionHistoryItem[];
+  actionsPagination?: PaginationMeta;
   appeals: ModeratorAppealItem[];
+  appealsPagination?: PaginationMeta;
   channels: CommunityChannelSummary[];
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [activeTab, setActiveTab] = useState<TabId>("reports");
+  const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const [banner, setBanner] = useState<{ ok: boolean; message: string } | null>(
     null,
   );
@@ -514,6 +565,11 @@ export function ModerationAdminClient({
               </Card>
             ))
           )}
+          <QueuePagination
+            meta={reportsPagination}
+            paramName="reportsPage"
+            tab="reports"
+          />
         </div>
       ) : null}
 
@@ -643,6 +699,11 @@ export function ModerationAdminClient({
               </Card>
             ))
           )}
+          <QueuePagination
+            meta={appealsPagination}
+            paramName="appealsPage"
+            tab="appeals"
+          />
         </div>
       ) : null}
 
@@ -687,6 +748,11 @@ export function ModerationAdminClient({
               </Card>
             ))
           )}
+          <QueuePagination
+            meta={actionsPagination}
+            paramName="actionsPage"
+            tab="history"
+          />
         </div>
       ) : null}
 

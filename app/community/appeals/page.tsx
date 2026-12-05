@@ -6,6 +6,8 @@ import { PageHeader } from "@/components/ui/page-header";
 import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
 import { getUserModerationCenter } from "@/lib/community/discussions";
 
+export const instant = false;
+
 export const metadata: Metadata = {
   title: "Moderation Notices & Appeals",
 };

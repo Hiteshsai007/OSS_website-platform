@@ -161,6 +161,8 @@ create table public.community_posts (
   moderation_reason text check (moderation_reason is null or char_length(moderation_reason) <= 1000),
   moderated_by uuid references auth.users(id) on delete set null,
   moderated_at timestamptz,
+  active_moderation_action_id uuid,
+  active_lock_action_id uuid,
   edited_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -216,6 +218,7 @@ create table public.community_comments (
   moderation_reason text check (moderation_reason is null or char_length(moderation_reason) <= 1000),
   moderated_by uuid references auth.users(id) on delete set null,
   moderated_at timestamptz,
+  active_moderation_action_id uuid,
   edited_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -424,6 +427,24 @@ grant select (
 ) on public.community_moderation_actions to authenticated;
 grant select, insert, update, delete on public.community_moderation_actions to service_role;
 
+alter table public.community_posts
+  add constraint community_posts_active_moderation_action_fkey
+  foreign key (active_moderation_action_id)
+  references public.community_moderation_actions(id)
+  on delete set null;
+
+alter table public.community_posts
+  add constraint community_posts_active_lock_action_fkey
+  foreign key (active_lock_action_id)
+  references public.community_moderation_actions(id)
+  on delete set null;
+
+alter table public.community_comments
+  add constraint community_comments_active_moderation_action_fkey
+  foreign key (active_moderation_action_id)
+  references public.community_moderation_actions(id)
+  on delete set null;
+
 -- 8. Active community posting restrictions (e.g. time-bounded community mutes)
 create table public.community_user_restrictions (
   id uuid primary key default gen_random_uuid(),
@@ -573,6 +594,11 @@ declare
   existing_ids uuid[];
   new_ids uuid[];
 begin
+  if coalesce(array_length(p_mention_user_ids, 1), 0) > 15 then
+    raise exception 'At most 15 users may be mentioned in a single post or reply'
+      using errcode = '22023';
+  end if;
+
   select coalesce(array_agg(distinct u.id), '{}'::uuid[])
   into eligible_ids
   from unnest(coalesce(p_mention_user_ids, '{}'::uuid[])) as m(uid)
@@ -582,7 +608,15 @@ begin
     and pr.account_status = 'active'
     and (
       p_channel_visibility <> 'members'
-      or public.is_active_member(u.id)
+      or exists (
+        select 1
+        from public.memberships mb
+        where mb.user_id = u.id
+          and (
+            (mb.status = 'active' and coalesce(mb.expires_at, 'infinity'::timestamptz) > now())
+            or (mb.status = 'expired' and mb.grace_until > now())
+          )
+      )
     );
 
   select coalesce(array_agg(cm.mentioned_user_id), '{}'::uuid[])
@@ -1124,8 +1158,19 @@ begin
     raise exception 'Only Q&A questions support accepted answers' using errcode = '22023';
   end if;
 
-  if post_row.author_id is distinct from actor_id
-     and not public.can_moderate_community_mfa() then
+  if public.can_moderate_community_mfa() then
+    -- MFA-verified moderators may manage accepted answers on any visible question
+    null;
+  elsif post_row.author_id = actor_id then
+    if post_row.is_locked then
+      raise exception 'Accepted answer cannot be changed on a locked question'
+        using errcode = '42501';
+    end if;
+    if not public.can_post_in_community_channel(post_row.channel_id) then
+      raise exception 'Active account and channel access are required to accept an answer'
+        using errcode = '42501';
+    end if;
+  else
     raise exception 'Only the question author or an MFA-verified moderator can accept an answer'
       using errcode = '42501';
   end if;
@@ -1227,7 +1272,7 @@ begin
       'post_id', post_row.id,
       'author_id', post_row.author_id,
       'title', post_row.title,
-      'body_markdown', left(post_row.body_markdown, 4000),
+      'body_markdown', post_row.body_markdown,
       'captured_at', now()
     );
   elsif p_target_type = 'comment' then
@@ -1263,7 +1308,7 @@ begin
       'post_id', post_row.id,
       'comment_id', comment_row.id,
       'author_id', comment_row.author_id,
-      'body_markdown', left(comment_row.body_markdown, 4000),
+      'body_markdown', comment_row.body_markdown,
       'captured_at', now()
     );
   else
@@ -1563,6 +1608,33 @@ begin
   )
   returning id into action_id;
 
+  -- Link the controlling moderation action ID to the affected target so older overturned appeals cannot undo newer decisions
+  if p_target_type = 'post' then
+    if p_action_type in ('hide_content', 'remove_content') then
+      update public.community_posts
+      set active_moderation_action_id = action_id
+      where id = post_row.id;
+    elsif p_action_type = 'restore_content' then
+      update public.community_posts
+      set active_moderation_action_id = null
+      where id = post_row.id;
+    elsif p_action_type = 'lock_thread' then
+      update public.community_posts
+      set active_lock_action_id = action_id
+      where id = post_row.id;
+    end if;
+  elsif p_target_type = 'comment' then
+    if p_action_type in ('hide_content', 'remove_content') then
+      update public.community_comments
+      set active_moderation_action_id = action_id
+      where id = comment_row.id;
+    elsif p_action_type = 'restore_content' then
+      update public.community_comments
+      set active_moderation_action_id = null
+      where id = comment_row.id;
+    end if;
+  end if;
+
   if p_action_type = 'mute_user' then
     insert into public.community_user_restrictions (
       user_id, moderation_action_id, restriction_type, status, expires_at
@@ -1785,28 +1857,34 @@ begin
       reviewed_at = now()
   where id = p_appeal_id;
 
-  -- Reverse underlying enforcement when appeal is overturned
+  -- Reverse underlying enforcement ONLY if this appealed action is still the active controlling decision
   if p_decision = 'overturned' and action_row.id is not null then
     if action_row.target_type = 'post' and action_row.action_type in ('hide_content', 'remove_content') then
       update public.community_posts
       set moderation_status = 'visible',
           moderation_reason = null,
+          active_moderation_action_id = null,
           moderated_by = actor_id,
           moderated_at = now()
-      where id = action_row.target_id;
+      where id = action_row.target_id
+        and active_moderation_action_id = action_row.id;
     elsif action_row.target_type = 'post' and action_row.action_type = 'lock_thread' then
       update public.community_posts
       set is_locked = false,
+          active_lock_action_id = null,
           moderated_by = actor_id,
           moderated_at = now()
-      where id = action_row.target_id;
+      where id = action_row.target_id
+        and active_lock_action_id = action_row.id;
     elsif action_row.target_type = 'comment' and action_row.action_type in ('hide_content', 'remove_content') then
       update public.community_comments
       set moderation_status = 'visible',
           moderation_reason = null,
+          active_moderation_action_id = null,
           moderated_by = actor_id,
           moderated_at = now()
-      where id = action_row.target_id;
+      where id = action_row.target_id
+        and active_moderation_action_id = action_row.id;
     elsif action_row.action_type = 'mute_user' then
       update public.community_user_restrictions
       set status = 'lifted',
@@ -1846,8 +1924,11 @@ $$;
 revoke all on function public.review_community_appeal(uuid, text, text) from public, anon;
 grant execute on function public.review_community_appeal(uuid, text, text) to authenticated;
 
--- 21. Moderator read-only queue RPCs (strictly gated by community.moderate)
-create or replace function public.list_community_reports_for_moderation()
+-- 21. Moderator read-only paginated queue RPCs (strictly gated by community.moderate)
+create or replace function public.list_community_reports_for_moderation(
+  p_limit integer default 50,
+  p_offset integer default 0
+)
 returns table (
   id uuid,
   reporter_id uuid,
@@ -1863,46 +1944,46 @@ returns table (
   resolved_by uuid,
   resolved_at timestamptz,
   created_at timestamptz,
-  updated_at timestamptz
+  updated_at timestamptz,
+  total_count bigint
 )
 language plpgsql
 stable
 security definer
 set search_path = ''
 as $$
+declare
+  safe_limit integer := least(greatest(coalesce(p_limit, 50), 1), 100);
+  safe_offset integer := greatest(coalesce(p_offset, 0), 0);
 begin
   if not public.has_permission('community.moderate') then
     raise exception 'Community moderation permission is required' using errcode = '42501';
   end if;
 
   return query
-  (
-    select
-      r.id, r.reporter_id, r.target_type, r.target_id, r.category, r.details,
-      r.evidence_snapshot, r.status, r.assigned_moderator_id, r.investigation_notes,
-      r.resolution_summary, r.resolved_by, r.resolved_at, r.created_at, r.updated_at
-    from public.community_reports r
-    where r.status in ('open', 'investigating')
-    order by r.created_at asc
-  )
-  union all
-  (
-    select
-      r.id, r.reporter_id, r.target_type, r.target_id, r.category, r.details,
-      r.evidence_snapshot, r.status, r.assigned_moderator_id, r.investigation_notes,
-      r.resolution_summary, r.resolved_by, r.resolved_at, r.created_at, r.updated_at
-    from public.community_reports r
-    where r.status in ('resolved_action_taken', 'dismissed')
-    order by r.resolved_at desc nulls last, r.created_at desc
-    limit 100
-  );
+  select
+    r.id, r.reporter_id, r.target_type, r.target_id, r.category, r.details,
+    r.evidence_snapshot, r.status, r.assigned_moderator_id, r.investigation_notes,
+    r.resolution_summary, r.resolved_by, r.resolved_at, r.created_at, r.updated_at,
+    count(*) over () as total_count
+  from public.community_reports r
+  order by
+    case when r.status in ('open', 'investigating') then 0 else 1 end asc,
+    case when r.status in ('open', 'investigating') then r.created_at end asc,
+    r.resolved_at desc nulls last,
+    r.created_at desc
+  limit safe_limit
+  offset safe_offset;
 end;
 $$;
 
-revoke all on function public.list_community_reports_for_moderation() from public, anon;
-grant execute on function public.list_community_reports_for_moderation() to authenticated;
+revoke all on function public.list_community_reports_for_moderation(integer, integer) from public, anon;
+grant execute on function public.list_community_reports_for_moderation(integer, integer) to authenticated;
 
-create or replace function public.list_community_moderation_actions()
+create or replace function public.list_community_moderation_actions(
+  p_limit integer default 50,
+  p_offset integer default 0
+)
 returns table (
   id uuid,
   report_id uuid,
@@ -1914,13 +1995,17 @@ returns table (
   user_notice text,
   expires_at timestamptz,
   moderator_id uuid,
-  created_at timestamptz
+  created_at timestamptz,
+  total_count bigint
 )
 language plpgsql
 stable
 security definer
 set search_path = ''
 as $$
+declare
+  safe_limit integer := least(greatest(coalesce(p_limit, 50), 1), 100);
+  safe_offset integer := greatest(coalesce(p_offset, 0), 0);
 begin
   if not public.has_permission('community.moderate') then
     raise exception 'Community moderation permission is required' using errcode = '42501';
@@ -1929,17 +2014,22 @@ begin
   return query
   select
     a.id, a.report_id, a.target_type, a.target_id, a.subject_user_id,
-    a.action_type, a.reason, a.user_notice, a.expires_at, a.moderator_id, a.created_at
+    a.action_type, a.reason, a.user_notice, a.expires_at, a.moderator_id, a.created_at,
+    count(*) over () as total_count
   from public.community_moderation_actions a
   order by a.created_at desc
-  limit 150;
+  limit safe_limit
+  offset safe_offset;
 end;
 $$;
 
-revoke all on function public.list_community_moderation_actions() from public, anon;
-grant execute on function public.list_community_moderation_actions() to authenticated;
+revoke all on function public.list_community_moderation_actions(integer, integer) from public, anon;
+grant execute on function public.list_community_moderation_actions(integer, integer) to authenticated;
 
-create or replace function public.list_community_appeals_for_moderation()
+create or replace function public.list_community_appeals_for_moderation(
+  p_limit integer default 50,
+  p_offset integer default 0
+)
 returns table (
   id uuid,
   moderation_action_id uuid,
@@ -1951,41 +2041,38 @@ returns table (
   review_decision_notes text,
   reviewed_at timestamptz,
   created_at timestamptz,
-  updated_at timestamptz
+  updated_at timestamptz,
+  total_count bigint
 )
 language plpgsql
 stable
 security definer
 set search_path = ''
 as $$
+declare
+  safe_limit integer := least(greatest(coalesce(p_limit, 50), 1), 100);
+  safe_offset integer := greatest(coalesce(p_offset, 0), 0);
 begin
   if not public.has_permission('community.moderate') then
     raise exception 'Community moderation permission is required' using errcode = '42501';
   end if;
 
   return query
-  (
-    select
-      ap.id, ap.moderation_action_id, ap.appellant_id, ap.original_moderator_id,
-      ap.appeal_statement, ap.status, ap.reviewer_id, ap.review_decision_notes,
-      ap.reviewed_at, ap.created_at, ap.updated_at
-    from public.community_moderation_appeals ap
-    where ap.status = 'pending'
-    order by ap.created_at asc
-  )
-  union all
-  (
-    select
-      ap.id, ap.moderation_action_id, ap.appellant_id, ap.original_moderator_id,
-      ap.appeal_statement, ap.status, ap.reviewer_id, ap.review_decision_notes,
-      ap.reviewed_at, ap.created_at, ap.updated_at
-    from public.community_moderation_appeals ap
-    where ap.status <> 'pending'
-    order by ap.reviewed_at desc nulls last, ap.created_at desc
-    limit 100
-  );
+  select
+    ap.id, ap.moderation_action_id, ap.appellant_id, ap.original_moderator_id,
+    ap.appeal_statement, ap.status, ap.reviewer_id, ap.review_decision_notes,
+    ap.reviewed_at, ap.created_at, ap.updated_at,
+    count(*) over () as total_count
+  from public.community_moderation_appeals ap
+  order by
+    case when ap.status = 'pending' then 0 else 1 end asc,
+    case when ap.status = 'pending' then ap.created_at end asc,
+    ap.reviewed_at desc nulls last,
+    ap.created_at desc
+  limit safe_limit
+  offset safe_offset;
 end;
 $$;
 
-revoke all on function public.list_community_appeals_for_moderation() from public, anon;
-grant execute on function public.list_community_appeals_for_moderation() to authenticated;
+revoke all on function public.list_community_appeals_for_moderation(integer, integer) from public, anon;
+grant execute on function public.list_community_appeals_for_moderation(integer, integer) to authenticated;

@@ -6,18 +6,30 @@ import { CommunityThreadClient } from "@/app/community/[slug]/[postId]/thread-cl
 import { Alert } from "@/components/ui/alert";
 import { getCommunityThreadView } from "@/lib/community/discussions";
 
+export const instant = false;
+
 export const metadata: Metadata = {
   title: "Community Thread",
 };
 
 export default async function CommunityThreadPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string; postId: string }>;
+  searchParams: Promise<{ page?: string }>;
 }) {
   await connection();
-  const { slug, postId } = await params;
-  const view = await getCommunityThreadView(slug, postId);
+  const [{ slug, postId }, { page: pageParam }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
+  const parsedPage = Number.parseInt(pageParam ?? "1", 10);
+  const view = await getCommunityThreadView(
+    slug,
+    postId,
+    Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1,
+  );
 
   if (!view) {
     notFound();
@@ -52,6 +64,38 @@ export default async function CommunityThreadPage({
         ) : null}
 
         <CommunityThreadClient view={view} />
+
+        {view.commentsPagination.totalPages > 1 ? (
+          <nav
+            aria-label="Thread replies pagination"
+            className="flex items-center justify-between pt-2 text-sm"
+          >
+            {view.commentsPagination.page > 1 ? (
+              <Link
+                href={`/community/${view.channel.slug}/${view.post.id}?page=${view.commentsPagination.page - 1}`}
+                className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 font-medium hover:bg-[var(--surface-hover)]"
+              >
+                ← Earlier replies
+              </Link>
+            ) : (
+              <span />
+            )}
+            <span className="text-xs text-[var(--muted-foreground)]">
+              Page {view.commentsPagination.page} of{" "}
+              {view.commentsPagination.totalPages}
+            </span>
+            {view.commentsPagination.page < view.commentsPagination.totalPages ? (
+              <Link
+                href={`/community/${view.channel.slug}/${view.post.id}?page=${view.commentsPagination.page + 1}`}
+                className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 font-medium hover:bg-[var(--surface-hover)]"
+              >
+                Newer replies →
+              </Link>
+            ) : (
+              <span />
+            )}
+          </nav>
+        ) : null}
       </div>
     </main>
   );

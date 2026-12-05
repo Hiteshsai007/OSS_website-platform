@@ -86,6 +86,13 @@ export interface CommunityCommentRecord {
   editHistory: CommunityEditRevision[];
 }
 
+export interface PaginationMeta {
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+}
+
 export interface CommunityThreadView {
   channel: CommunityChannelSummary;
   post: CommunityPostSummary & {
@@ -93,6 +100,7 @@ export interface CommunityThreadView {
     editHistory: CommunityEditRevision[];
   };
   comments: CommunityCommentRecord[];
+  commentsPagination: PaginationMeta;
   viewerId: string | null;
   canPost: boolean;
   canAcceptAnswer: boolean;
@@ -320,9 +328,13 @@ export async function listCommunityDirectory(): Promise<{
   };
 }
 
-export async function getCommunityChannelView(slug: string): Promise<{
+export async function getCommunityChannelView(
+  slug: string,
+  rawPage = 1,
+): Promise<{
   channel: CommunityChannelSummary;
   posts: CommunityPostSummary[];
+  pagination: PaginationMeta;
   viewerId: string | null;
   canPost: boolean;
   isModerator: boolean;
@@ -332,6 +344,11 @@ export async function getCommunityChannelView(slug: string): Promise<{
   if (!supabase) {
     return null;
   }
+
+  const pageSize = 25;
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
 
   const nowMs = Date.now();
   const {
@@ -355,11 +372,12 @@ export async function getCommunityChannelView(slug: string): Promise<{
       .from("community_posts")
       .select(
         "id, channel_id, author_id, post_type, title, body_markdown, is_pinned, is_locked, accepted_comment_id, moderation_status, edited_at, created_at, updated_at",
+        { count: "exact" },
       )
       .eq("channel_id", channelRow.id)
       .order("is_pinned", { ascending: false })
       .order("created_at", { ascending: false })
-      .limit(100),
+      .range(from, to),
     user
       ? supabase.rpc("can_post_in_community_channel", {
           p_channel_id: channelRow.id,
@@ -374,6 +392,8 @@ export async function getCommunityChannelView(slug: string): Promise<{
   ]);
 
   const rawPosts = postsRes.data ?? [];
+  const totalCount = postsRes.count ?? rawPosts.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   const postIds = rawPosts.map((p) => p.id as string);
   const authorIds = rawPosts
     .map((p) => p.author_id as string | null)
@@ -431,9 +451,15 @@ export async function getCommunityChannelView(slug: string): Promise<{
       isLocked: Boolean(channelRow.is_locked),
       isArchived: Boolean(channelRow.is_archived),
       displayOrder: channelRow.display_order as number,
-      postCount: posts.length,
+      postCount: totalCount,
     },
     posts,
+    pagination: {
+      page,
+      pageSize,
+      totalCount,
+      totalPages,
+    },
     viewerId: user?.id ?? null,
     canPost: Boolean(canPostRes.data),
     isModerator: Boolean(modRes.data),
@@ -444,11 +470,17 @@ export async function getCommunityChannelView(slug: string): Promise<{
 export async function getCommunityThreadView(
   slug: string,
   postId: string,
+  rawPage = 1,
 ): Promise<CommunityThreadView | null> {
   const supabase = await createSupabaseServerClient();
   if (!supabase) {
     return null;
   }
+
+  const pageSize = 50;
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
 
   const nowMs = Date.now();
   const {
@@ -486,9 +518,11 @@ export async function getCommunityThreadView(
         .from("community_comments")
         .select(
           "id, post_id, parent_comment_id, author_id, body_markdown, moderation_status, edited_at, created_at, updated_at",
+          { count: "exact" },
         )
         .eq("post_id", postRow.id)
-        .order("created_at", { ascending: true }),
+        .order("created_at", { ascending: true })
+        .range(from, to),
       supabase
         .from("community_edit_history")
         .select("id, target_type, target_id, previous_title, previous_body_markdown, edited_at")
@@ -612,11 +646,20 @@ export async function getCommunityThreadView(
       editedAt: (postRow.edited_at as string | null) ?? null,
       createdAt: postRow.created_at as string,
       updatedAt: postRow.updated_at as string,
-      commentCount: comments.length,
+      commentCount: commentsRes.count ?? comments.length,
       canEdit: postCanEdit,
       editHistory: postHistory,
     },
     comments,
+    commentsPagination: {
+      page,
+      pageSize,
+      totalCount: commentsRes.count ?? comments.length,
+      totalPages: Math.max(
+        1,
+        Math.ceil((commentsRes.count ?? comments.length) / pageSize),
+      ),
+    },
     viewerId,
     canPost: canPost && !postRow.is_locked,
     canAcceptAnswer:
@@ -724,22 +767,46 @@ export async function getUserModerationCenter(): Promise<{
   return { notices, reports, restrictions };
 }
 
-export async function getModerationConsoleData(): Promise<{
+export async function getModerationConsoleData(paging?: {
+  reportsPage?: number;
+  appealsPage?: number;
+  actionsPage?: number;
+}): Promise<{
   currentModeratorId: string;
   mfaVerified: boolean;
   reports: ModeratorReportItem[];
+  reportsPagination: PaginationMeta;
   actions: ModeratorActionHistoryItem[];
+  actionsPagination: PaginationMeta;
   appeals: ModeratorAppealItem[];
+  appealsPagination: PaginationMeta;
   channels: CommunityChannelSummary[];
 }> {
+  const pageSize = 25;
+  const normPage = (raw?: number) =>
+    raw && Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 1;
+  const reportsPage = normPage(paging?.reportsPage);
+  const appealsPage = normPage(paging?.appealsPage);
+  const actionsPage = normPage(paging?.actionsPage);
+
+  const emptyMeta = (page: number): PaginationMeta => ({
+    page,
+    pageSize,
+    totalCount: 0,
+    totalPages: 1,
+  });
+
   const supabase = await createSupabaseServerClient();
   if (!supabase) {
     return {
       currentModeratorId: "",
       mfaVerified: false,
       reports: [],
+      reportsPagination: emptyMeta(reportsPage),
       actions: [],
+      actionsPagination: emptyMeta(actionsPage),
       appeals: [],
+      appealsPagination: emptyMeta(appealsPage),
       channels: [],
     };
   }
@@ -751,9 +818,18 @@ export async function getModerationConsoleData(): Promise<{
 
   const [aalRes, reportsRes, actionsRes, appealsRes, channelsRes] = await Promise.all([
     supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
-    supabase.rpc("list_community_reports_for_moderation"),
-    supabase.rpc("list_community_moderation_actions"),
-    supabase.rpc("list_community_appeals_for_moderation"),
+    supabase.rpc("list_community_reports_for_moderation", {
+      p_limit: pageSize,
+      p_offset: (reportsPage - 1) * pageSize,
+    }),
+    supabase.rpc("list_community_moderation_actions", {
+      p_limit: pageSize,
+      p_offset: (actionsPage - 1) * pageSize,
+    }),
+    supabase.rpc("list_community_appeals_for_moderation", {
+      p_limit: pageSize,
+      p_offset: (appealsPage - 1) * pageSize,
+    }),
     supabase
       .from("community_channels")
       .select(
@@ -766,6 +842,18 @@ export async function getModerationConsoleData(): Promise<{
   const rawReports = (reportsRes.data ?? []) as Array<Record<string, unknown>>;
   const rawActions = (actionsRes.data ?? []) as Array<Record<string, unknown>>;
   const rawAppeals = (appealsRes.data ?? []) as Array<Record<string, unknown>>;
+
+  const totalFromRows = (rows: Array<Record<string, unknown>>) => {
+    const val = rows[0]?.total_count;
+    return typeof val === "number"
+      ? val
+      : typeof val === "string"
+        ? Number.parseInt(val, 10) || rows.length
+        : rows.length;
+  };
+  const reportsTotal = totalFromRows(rawReports);
+  const actionsTotal = totalFromRows(rawActions);
+  const appealsTotal = totalFromRows(rawAppeals);
 
   const userIds: string[] = [];
   for (const r of rawReports) {
@@ -867,8 +955,26 @@ export async function getModerationConsoleData(): Promise<{
     currentModeratorId,
     mfaVerified: aalRes.data?.currentLevel === "aal2",
     reports,
+    reportsPagination: {
+      page: reportsPage,
+      pageSize,
+      totalCount: reportsTotal,
+      totalPages: Math.max(1, Math.ceil(reportsTotal / pageSize)),
+    },
     actions,
+    actionsPagination: {
+      page: actionsPage,
+      pageSize,
+      totalCount: actionsTotal,
+      totalPages: Math.max(1, Math.ceil(actionsTotal / pageSize)),
+    },
     appeals,
+    appealsPagination: {
+      page: appealsPage,
+      pageSize,
+      totalCount: appealsTotal,
+      totalPages: Math.max(1, Math.ceil(appealsTotal / pageSize)),
+    },
     channels,
   };
 }

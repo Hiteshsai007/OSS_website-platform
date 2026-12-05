@@ -11,6 +11,8 @@ import {
   type ChannelVisibility,
 } from "@/lib/community/discussions";
 
+export const instant = false;
+
 export const metadata: Metadata = {
   title: "Community Discussions",
   description:
