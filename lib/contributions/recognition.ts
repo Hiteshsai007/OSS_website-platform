@@ -198,14 +198,13 @@ export async function getAchievementsDirectoryData(options?: {
       const [
         { data: defsRaw, error: defsError },
         { data: awardsRaw, error: awardsError },
-        { data: allActiveAwardIdsRaw, error: allCountsError },
+        { data: awardCountsRaw, error: allCountsError },
       ] = await Promise.all([
         supabase
           .from("achievement_definitions")
           .select(
             "id, slug, title, description, category, award_source, criteria_summary, rule_key, rule_threshold, badge_icon, badge_tone, default_visibility, is_active, created_at",
           )
-          .eq("is_active", true)
           .order("award_source", { ascending: true })
           .order("title", { ascending: true }),
         supabase
@@ -216,11 +215,7 @@ export async function getAchievementsDirectoryData(options?: {
           .eq("status", "active")
           .order("awarded_at", { ascending: false })
           .limit(40),
-        supabase
-          .from("user_achievements")
-          .select("achievement_id")
-          .eq("status", "active")
-          .limit(5000),
+        supabase.rpc("get_visible_achievement_award_counts"),
       ]);
 
       throwSupabaseQueryError("load achievement definitions", defsError);
@@ -232,9 +227,11 @@ export async function getAchievementsDirectoryData(options?: {
 
       const defMap = new Map(definitions.map((d) => [d.id, d]));
       const countByDef = new Map<string, number>();
-      for (const row of allActiveAwardIdsRaw ?? []) {
-        const achId = String(row.achievement_id);
-        countByDef.set(achId, (countByDef.get(achId) ?? 0) + 1);
+      for (const row of (awardCountsRaw ?? []) as Array<{
+        achievement_id: string;
+        award_count: number;
+      }>) {
+        countByDef.set(String(row.achievement_id), Number(row.award_count ?? 0));
       }
 
       const recipientIds = [...new Set(awards.map((a) => a.user_id))];
@@ -270,10 +267,12 @@ export async function getAchievementsDirectoryData(options?: {
         .filter((item): item is PublicAchievementAward => item !== null);
 
       return {
-        definitions: definitions.map((d) => ({
-          ...d,
-          publicAwardCount: countByDef.get(d.id) ?? 0,
-        })),
+        definitions: definitions
+          .filter((d) => d.is_active)
+          .map((d) => ({
+            ...d,
+            publicAwardCount: countByDef.get(d.id) ?? 0,
+          })),
         recentAwards,
       };
     },

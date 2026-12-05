@@ -441,6 +441,30 @@ revoke all on public.user_achievements from anon, authenticated;
 grant select on public.user_achievements to anon, authenticated;
 grant select, insert, update on public.user_achievements to service_role;
 
+-- Allow recipients (and public/member viewers of visible active awards) to read definitions
+-- for existing earned achievements even after an admin deactivates the definition.
+create policy achievement_definitions_recipient_read
+on public.achievement_definitions for select to authenticated
+using (
+  exists (
+    select 1
+    from public.user_achievements ua
+    where ua.achievement_id = achievement_definitions.id
+      and ua.user_id = (select auth.uid())
+  )
+);
+
+create policy achievement_definitions_visible_award_read
+on public.achievement_definitions for select to anon, authenticated
+using (
+  exists (
+    select 1
+    from public.user_achievements ua
+    where ua.achievement_id = achievement_definitions.id
+      and ua.status = 'active'
+  )
+);
+
 -- 5b. Durable PR review history table & capture trigger so multiple reviewers between cron runs never overwrite each other
 create table public.github_pr_reviews (
   id uuid primary key default gen_random_uuid(),
@@ -481,7 +505,7 @@ begin
      and not new.is_deleted
      and new.reviewer_login is not null
      and length(btrim(new.reviewer_login)) > 0
-     and new.review_state in ('approved', 'changes_requested', 'commented') then
+     and new.review_state in ('approved', 'changes_requested', 'commented', 'dismissed', 'pending') then
     insert into public.github_pr_reviews (
       github_item_id,
       github_repository_id,
@@ -498,7 +522,11 @@ begin
       coalesce(new.reviewed_at, new.updated_at, now())
     )
     on conflict (github_item_id, reviewer_login_lower) do update set
-      review_state = excluded.review_state,
+      review_state = case
+        when excluded.reviewed_at >= public.github_pr_reviews.reviewed_at
+          then excluded.review_state
+        else public.github_pr_reviews.review_state
+      end,
       reviewed_at = greatest(public.github_pr_reviews.reviewed_at, excluded.reviewed_at);
   end if;
   return new;
@@ -531,8 +559,257 @@ where wi.item_type = 'pull_request'
   and not wi.is_deleted
   and wi.reviewer_login is not null
   and length(btrim(wi.reviewer_login)) > 0
-  and wi.review_state in ('approved', 'changes_requested', 'commented')
+  and wi.review_state in ('approved', 'changes_requested', 'commented', 'dismissed', 'pending')
 on conflict (github_item_id, reviewer_login_lower) do nothing;
+
+-- Extend process_github_activity_delivery so out-of-order pull_request_review webhooks and
+-- reconciliation deliveries always record every distinct reviewer & dismissal in github_pr_reviews
+-- even when github_work_items already holds a newer review from a different contributor.
+create or replace function public.process_github_activity_delivery(
+  p_delivery_id text,
+  p_event_name text,
+  p_action text,
+  p_repository jsonb,
+  p_issue jsonb,
+  p_pull_request jsonb,
+  p_review jsonb
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  inserted_delivery boolean := false;
+  repository_id bigint;
+  item_data jsonb;
+  item_id bigint;
+  item_number_value integer;
+  item_type_value text;
+  item_labels text[];
+  item_is_draft boolean;
+  item_is_merged boolean := false;
+  item_merged_at timestamptz;
+  review_state_value text;
+  reviewer_login_value text;
+  reviewed_at_value timestamptz;
+begin
+  if auth.role() is distinct from 'service_role' then
+    raise exception 'service role required' using errcode = '42501';
+  end if;
+
+  if p_delivery_id is null or length(p_delivery_id) not between 1 and 128 then
+    raise exception 'invalid delivery id' using errcode = '22023';
+  end if;
+  if p_action is null or length(p_action) > 100 then
+    raise exception 'invalid event action' using errcode = '22023';
+  end if;
+  if p_repository is null or jsonb_typeof(p_repository) <> 'object'
+    or coalesce(p_repository->>'id', '') !~ '^[1-9][0-9]*$' then
+    raise exception 'invalid repository data' using errcode = '22023';
+  end if;
+  repository_id := (p_repository->>'id')::bigint;
+
+  if p_event_name is null or p_event_name not in ('issues', 'pull_request', 'pull_request_review') then
+    raise exception 'unsupported activity event' using errcode = '22023';
+  end if;
+
+  insert into public.github_webhook_events (
+    delivery_id, event_name, action, github_repository_id, outcome
+  ) values (
+    p_delivery_id, p_event_name, p_action, repository_id, 'processed'
+  )
+  on conflict (delivery_id) do nothing
+  returning true into inserted_delivery;
+
+  if not coalesce(inserted_delivery, false) then
+    return false;
+  end if;
+
+  if p_event_name = 'issues' then
+    item_data := p_issue;
+    item_type_value := case
+      when p_issue ? 'pull_request' then 'pull_request'
+      else 'issue'
+    end;
+  elsif p_event_name = 'pull_request' or p_event_name = 'pull_request_review' then
+    item_data := p_pull_request;
+    item_type_value := 'pull_request';
+  end if;
+
+  if item_data is null or jsonb_typeof(item_data) <> 'object'
+    or coalesce(item_data->>'id', '') !~ '^[1-9][0-9]*$'
+    or coalesce(item_data->>'number', '') !~ '^[1-9][0-9]*$'
+    or coalesce(item_data->>'title', '') = ''
+    or length(item_data->>'title') > 500
+    or coalesce(item_data->>'html_url', '') !~ '^https://github\.com/[^[:space:]]+$'
+    or coalesce(item_data->>'state', '') not in ('open', 'closed')
+    or coalesce(item_data->>'created_at', '') = ''
+    or coalesce(item_data->>'updated_at', '') = '' then
+    raise exception 'activity event is missing valid item data' using errcode = '22023';
+  end if;
+  if item_data ? 'labels' and jsonb_typeof(item_data->'labels') <> 'array' then
+    raise exception 'invalid item labels' using errcode = '22023';
+  end if;
+
+  item_id := (item_data->>'id')::bigint;
+  item_number_value := (item_data->>'number')::integer;
+  select coalesce(array_agg(label->>'name'), '{}'::text[])
+  into item_labels
+  from jsonb_array_elements(coalesce(item_data->'labels', '[]'::jsonb)) as labels(label);
+
+  if p_event_name = 'pull_request' then
+    if coalesce(p_pull_request->>'draft', '') not in ('true', 'false')
+      or coalesce(p_pull_request->>'merged', '') not in ('true', 'false') then
+      raise exception 'pull request event is missing review metadata' using errcode = '22023';
+    end if;
+    item_is_draft := (p_pull_request->>'draft')::boolean;
+    item_is_merged := (p_pull_request->>'merged')::boolean;
+    item_merged_at := nullif(p_pull_request->>'merged_at', '')::timestamptz;
+  end if;
+
+  if p_event_name = 'pull_request_review' then
+    if p_review is null
+      or coalesce(p_review->>'state', '') not in ('approved', 'changes_requested', 'commented', 'dismissed', 'pending')
+      or coalesce(p_review->>'submitted_at', '') = '' then
+      raise exception 'review event is missing valid review data' using errcode = '22023';
+    end if;
+    review_state_value := p_review->>'state';
+    reviewer_login_value := nullif(p_review#>>'{user,login}', '');
+    reviewed_at_value := (p_review->>'submitted_at')::timestamptz;
+  end if;
+
+  insert into public.github_work_items as current_item (
+    github_item_id, github_repository_id, item_number, item_type, title, html_url,
+    state, author_login, labels, is_draft, is_merged, merged_at, closed_at,
+    review_state, reviewer_login, reviewed_at, created_at, updated_at, is_deleted
+  ) values (
+    item_id,
+    repository_id,
+    item_number_value,
+    item_type_value,
+    item_data->>'title',
+    item_data->>'html_url',
+    item_data->>'state',
+    nullif(item_data#>>'{user,login}', ''),
+    item_labels,
+    item_is_draft,
+    item_is_merged,
+    item_merged_at,
+    nullif(item_data->>'closed_at', '')::timestamptz,
+    review_state_value,
+    reviewer_login_value,
+    reviewed_at_value,
+    (item_data->>'created_at')::timestamptz,
+    (item_data->>'updated_at')::timestamptz,
+    p_event_name = 'issues' and p_action = 'deleted'
+  )
+  on conflict (github_item_id) do update set
+    github_repository_id = case
+      when excluded.updated_at >= current_item.updated_at then excluded.github_repository_id
+      else current_item.github_repository_id
+    end,
+    item_number = case
+      when excluded.updated_at >= current_item.updated_at then excluded.item_number
+      else current_item.item_number
+    end,
+    item_type = case
+      when excluded.updated_at >= current_item.updated_at then excluded.item_type
+      else current_item.item_type
+    end,
+    title = case
+      when excluded.updated_at >= current_item.updated_at then excluded.title
+      else current_item.title
+    end,
+    html_url = case
+      when excluded.updated_at >= current_item.updated_at then excluded.html_url
+      else current_item.html_url
+    end,
+    state = case
+      when excluded.updated_at >= current_item.updated_at then excluded.state
+      else current_item.state
+    end,
+    author_login = case
+      when excluded.updated_at >= current_item.updated_at then excluded.author_login
+      else current_item.author_login
+    end,
+    labels = case
+      when excluded.updated_at >= current_item.updated_at then excluded.labels
+      else current_item.labels
+    end,
+    is_draft = case
+      when excluded.updated_at >= current_item.updated_at and excluded.is_draft is not null then excluded.is_draft
+      else current_item.is_draft
+    end,
+    is_merged = current_item.is_merged or excluded.is_merged,
+    merged_at = coalesce(current_item.merged_at, excluded.merged_at),
+    closed_at = case
+      when excluded.updated_at >= current_item.updated_at then excluded.closed_at
+      else current_item.closed_at
+    end,
+    review_state = case
+      when excluded.reviewed_at is not null
+        and (current_item.reviewed_at is null or excluded.reviewed_at >= current_item.reviewed_at)
+        then excluded.review_state
+      else current_item.review_state
+    end,
+    reviewer_login = case
+      when excluded.reviewed_at is not null
+        and (current_item.reviewed_at is null or excluded.reviewed_at >= current_item.reviewed_at)
+        then excluded.reviewer_login
+      else current_item.reviewer_login
+    end,
+    reviewed_at = case
+      when excluded.reviewed_at is not null
+        and (current_item.reviewed_at is null or excluded.reviewed_at >= current_item.reviewed_at)
+        then excluded.reviewed_at
+      else current_item.reviewed_at
+    end,
+    updated_at = greatest(current_item.updated_at, excluded.updated_at),
+    synced_at = now(),
+    is_deleted = case
+      when excluded.updated_at >= current_item.updated_at then excluded.is_deleted
+      else current_item.is_deleted
+    end;
+
+  -- Durably store every pull_request_review (including out-of-order arrivals and dismissals)
+  if p_event_name = 'pull_request_review'
+     and reviewer_login_value is not null
+     and length(btrim(reviewer_login_value)) > 0
+     and review_state_value is not null
+     and reviewed_at_value is not null then
+    insert into public.github_pr_reviews (
+      github_item_id,
+      github_repository_id,
+      item_number,
+      reviewer_login,
+      review_state,
+      reviewed_at
+    ) values (
+      item_id,
+      repository_id,
+      item_number_value,
+      btrim(reviewer_login_value),
+      review_state_value,
+      reviewed_at_value
+    )
+    on conflict (github_item_id, reviewer_login_lower) do update set
+      review_state = case
+        when excluded.reviewed_at >= public.github_pr_reviews.reviewed_at
+          then excluded.review_state
+        else public.github_pr_reviews.review_state
+      end,
+      reviewed_at = greatest(public.github_pr_reviews.reviewed_at, excluded.reviewed_at);
+  end if;
+
+  return true;
+end;
+$$;
+
+revoke all on function public.process_github_activity_delivery(text, text, text, jsonb, jsonb, jsonb, jsonb)
+  from public, anon, authenticated;
+grant execute on function public.process_github_activity_delivery(text, text, text, jsonb, jsonb, jsonb, jsonb)
+  to service_role;
 
 -- 6. Scheduled & admin-triggered recalculation function
 create or replace function public.recalculate_contribution_scores_and_snapshots(
@@ -558,6 +835,7 @@ declare
   inserted_events integer := 0;
   awarded_achievements integer := 0;
   revoked_dates timestamptz[] := '{}'::timestamptz[];
+  restored_dates timestamptz[] := '{}'::timestamptz[];
   inserted_dates timestamptz[] := '{}'::timestamptz[];
   affected_dates timestamptz[] := '{}'::timestamptz[];
   all_time_snapshot_id uuid;
@@ -588,12 +866,13 @@ begin
   -- Serialize recalculations cleanly so concurrent runs never violate unique published snapshot index
   perform pg_advisory_xact_lock(hashtext('recalculate_contribution_scores_and_snapshots'));
 
-  -- Revoke points on previously scored events whose backing source was revoked, cancelled, reverted, or deleted
+  -- Revoke points and badge eligibility on ALL non-revoked events (including daily-capped 0-point events)
+  -- whose backing source was revoked, dismissed, cancelled, reverted, or deleted.
   with revoked as (
     update public.contribution_score_events cse
     set points_awarded = 0,
         cap_reason = 'source_revoked'
-    where cse.points_awarded > 0
+    where coalesce(cse.cap_reason, '') <> 'source_revoked'
       and (
         (
           cse.source_type = 'event_certificate'
@@ -632,6 +911,8 @@ begin
              and not gr.is_private
              and gr.removed_at is null
             where cse.source_ref = 'gh_review:' || gpr.github_item_id::text || ':' || gpr.reviewer_login_lower
+              and gpr.review_state in ('approved', 'changes_requested', 'commented')
+              and gpr.reviewer_login_lower <> lower(coalesce(wi.author_login, ''))
           )
         )
         or (
@@ -654,7 +935,7 @@ begin
             from public.project_tasks pt
             where cse.source_ref = 'task:' || pt.id::text
               and pt.status = 'done'
-              and pt.assignee_id = cse.user_id
+              and (pt.assignee_id is null or pt.assignee_id = cse.user_id)
           )
         )
         or (
@@ -673,6 +954,137 @@ begin
   select coalesce(array_agg(occurred_at), '{}'::timestamptz[])
   into revoked_dates
   from revoked;
+
+  -- Restore previously revoked events whose backing source is valid again (e.g., attendance corrected
+  -- from absent back to attended, or a reopened task completed again), preserving original owner
+  -- and re-enforcing per-UTC-day category velocity caps.
+  with restorable as (
+    select
+      cse.id,
+      cse.user_id,
+      cse.source_type,
+      cse.source_ref,
+      cse.points_base,
+      cse.occurred_at,
+      case cse.source_type
+        when 'merged_pr' then 3
+        when 'pr_review' then 5
+        when 'approved_contribution_request' then 3
+        when 'completed_project_task' then 4
+        when 'event_attendance' then 2
+        when 'event_certificate' then 2
+        else 1
+      end as daily_cap
+    from public.contribution_score_events cse
+    join public.profiles pr
+      on pr.id = cse.user_id
+     and pr.account_status = 'active'
+    where cse.cap_reason = 'source_revoked'
+      and (
+        (
+          cse.source_type = 'event_certificate'
+          and exists (
+            select 1
+            from public.certificates c
+            where cse.source_ref = 'cert:' || c.id::text
+              and c.status = 'issued'
+          )
+        )
+        or (
+          cse.source_type = 'merged_pr'
+          and exists (
+            select 1
+            from public.github_work_items wi
+            join public.github_repositories gr
+              on gr.github_repository_id = wi.github_repository_id
+             and not gr.is_private
+             and gr.removed_at is null
+            where cse.source_ref = 'gh_pr:' || wi.github_item_id::text
+              and wi.item_type = 'pull_request'
+              and wi.is_merged = true
+              and not wi.is_deleted
+          )
+        )
+        or (
+          cse.source_type = 'pr_review'
+          and exists (
+            select 1
+            from public.github_pr_reviews gpr
+            join public.github_work_items wi
+              on wi.github_item_id = gpr.github_item_id
+             and not wi.is_deleted
+            join public.github_repositories gr
+              on gr.github_repository_id = wi.github_repository_id
+             and not gr.is_private
+             and gr.removed_at is null
+            where cse.source_ref = 'gh_review:' || gpr.github_item_id::text || ':' || gpr.reviewer_login_lower
+              and gpr.review_state in ('approved', 'changes_requested', 'commented')
+              and gpr.reviewer_login_lower <> lower(coalesce(wi.author_login, ''))
+          )
+        )
+        or (
+          cse.source_type = 'event_attendance'
+          and exists (
+            select 1
+            from public.event_registrations er
+            join public.events e
+              on e.id = er.event_id
+             and e.status <> 'cancelled'
+            where cse.source_ref = 'event_att:' || er.id::text
+              and er.status = 'attended'
+              and er.user_id = cse.user_id
+          )
+        )
+        or (
+          cse.source_type = 'completed_project_task'
+          and exists (
+            select 1
+            from public.project_tasks pt
+            where cse.source_ref = 'task:' || pt.id::text
+              and pt.status = 'done'
+              and (pt.assignee_id is null or pt.assignee_id = cse.user_id)
+          )
+        )
+        or (
+          cse.source_type = 'approved_contribution_request'
+          and exists (
+            select 1
+            from public.contribution_requests cr
+            where cse.source_ref = 'contrib_req:' || cr.id::text
+              and cr.status = 'approved'
+              and cr.requester_id = cse.user_id
+          )
+        )
+      )
+  ),
+  ranked_restorable as (
+    select
+      r.*,
+      (
+        select count(*)
+        from public.contribution_score_events existing
+        where existing.user_id = r.user_id
+          and existing.source_type = r.source_type
+          and existing.points_awarded > 0
+          and date_trunc('day', existing.occurred_at at time zone 'UTC') =
+              date_trunc('day', r.occurred_at at time zone 'UTC')
+      ) + row_number() over (
+        partition by r.user_id, r.source_type, date_trunc('day', r.occurred_at at time zone 'UTC')
+        order by r.occurred_at asc, r.source_ref asc
+      ) as day_ordinal
+    from restorable r
+  ),
+  restored as (
+    update public.contribution_score_events cse
+    set points_awarded = case when rr.day_ordinal <= rr.daily_cap then rr.points_base else 0 end,
+        cap_reason = case when rr.day_ordinal <= rr.daily_cap then null else 'daily_category_cap' end
+    from ranked_restorable rr
+    where cse.id = rr.id
+    returning cse.occurred_at
+  )
+  select coalesce(array_agg(occurred_at), '{}'::timestamptz[])
+  into restored_dates
+  from restored;
 
   -- Ingest deduplicated verified activity events with per-UTC-day category velocity caps.
   -- Existing (source_type, source_ref) rows are NEVER overwritten or re-attributed across identity changes.
@@ -922,7 +1334,10 @@ begin
   into inserted_events, inserted_dates
   from inserted;
 
-  affected_dates := coalesce(revoked_dates, '{}'::timestamptz[]) || coalesce(inserted_dates, '{}'::timestamptz[]);
+  affected_dates :=
+    coalesce(revoked_dates, '{}'::timestamptz[])
+    || coalesce(restored_dates, '{}'::timestamptz[])
+    || coalesce(inserted_dates, '{}'::timestamptz[]);
 
   -- Generate published snapshots for all_time, current monthly/yearly, AND any prior UTC months/years affected by late or revoked events
   for period_rec in
@@ -1559,3 +1974,25 @@ $$;
 
 revoke all on function public.get_my_contribution_score_summary() from public, anon;
 grant execute on function public.get_my_contribution_score_summary() to authenticated;
+
+-- 12. Viewer-scoped exact achievement award counts (enforces RLS via security invoker, no row cap)
+create or replace function public.get_visible_achievement_award_counts()
+returns table (
+  achievement_id uuid,
+  award_count integer
+)
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select
+    ua.achievement_id,
+    count(*)::integer as award_count
+  from public.user_achievements ua
+  where ua.status = 'active'
+  group by ua.achievement_id;
+$$;
+
+revoke all on function public.get_visible_achievement_award_counts() from public;
+grant execute on function public.get_visible_achievement_award_counts() to anon, authenticated;

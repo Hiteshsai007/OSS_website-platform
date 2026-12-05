@@ -1,5 +1,5 @@
 begin;
-select plan(32);
+select plan(39);
 
 -- Seed test users (leader, alice, bob, opted_out_carol, member_only_dave)
 insert into auth.users (
@@ -468,6 +468,113 @@ select is(
   0,
   'faculty_coordinator retains zero default role permissions'
 );
+
+-- 32. Restoring corrected attendance (absent -> attended) regains 8 points without losing owner
+update public.event_registrations
+set status = 'attended'
+where id = '73000000-0000-0000-0000-000000000001';
+
+-- Seed a completed project task for Bob, score it, then clear assignee_id (simulating project departure)
+insert into public.projects (id, slug, title, summary, status, visibility, source)
+values ('74000000-0000-0000-0000-000000000001', 'score-test-proj', 'Score Test Project', 'Testing completed task credit', 'active', 'public', 'approved_external');
+
+insert into public.project_tasks (id, project_id, title, status, assignee_id, completed_at)
+values ('75000000-0000-0000-0000-000000000001', '74000000-0000-0000-0000-000000000001', 'Finished Task', 'done', '71000000-0000-0000-0000-000000000003', '2026-12-03T10:00:00Z');
+
+-- Dismiss Dave's review on PR #3 and soft-delete Alice's daily-capped PR #5
+update public.github_work_items
+set reviewer_login = 'dave_gh',
+    review_state = 'dismissed',
+    reviewed_at = '2026-12-04T05:00:00Z',
+    updated_at = '2026-12-04T05:00:00Z'
+where github_item_id = 881003;
+
+update public.github_work_items
+set is_deleted = true
+where github_item_id = 881005;
+
+-- Deliver an out-of-order earlier review by Carol on PR #3 via process_github_activity_delivery
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select public.process_github_activity_delivery(
+  'deliv-out-of-order-review-1',
+  'pull_request_review',
+  'submitted',
+  '{"id": 880001}'::jsonb,
+  null,
+  '{"id": 881003, "number": 3, "title": "Same day PR 2", "html_url": "https://github.com/oss-club/core-platform/pull/3", "state": "closed", "user": {"login": "alice_new"}, "created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-01T02:15:00Z"}'::jsonb,
+  '{"state": "approved", "submitted_at": "2026-12-01T02:15:00Z", "user": {"login": "carol_gh"}}'::jsonb
+);
+select public.recalculate_contribution_scores_and_snapshots('2027-01-01T03:00:00Z', 'scheduled_cron');
+reset role;
+
+-- Clear assignee_id on completed task (simulating member leaving project) and re-run recalculation
+update public.project_tasks
+set assignee_id = null
+where id = '75000000-0000-0000-0000-000000000001';
+
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select public.recalculate_contribution_scores_and_snapshots('2027-01-01T04:00:00Z', 'scheduled_cron');
+reset role;
+
+select is(
+  (select points_awarded from public.contribution_score_events where source_type = 'event_attendance' and source_ref = 'event_att:73000000-0000-0000-0000-000000000001'),
+  8,
+  'corrected attendance restored from absent back to attended regains its 8 points'
+);
+
+select is(
+  (select cap_reason from public.contribution_score_events where source_type = 'pr_review' and source_ref = 'gh_review:881003:dave_gh'),
+  'source_revoked',
+  'dismissed PR review updates github_pr_reviews and revokes previously awarded review points'
+);
+
+select is(
+  (select points_awarded from public.contribution_score_events where source_type = 'pr_review' and source_ref = 'gh_review:881003:carol_gh'),
+  12,
+  'out-of-order earlier review delivered via process_github_activity_delivery is preserved and scored'
+);
+
+select is(
+  (select cap_reason from public.contribution_score_events where source_type = 'merged_pr' and source_ref = 'gh_pr:881005'),
+  'source_revoked',
+  'deleted daily-capped 0-point PR transitions to source_revoked so revoked work cannot count for badges'
+);
+
+select is(
+  (select points_awarded from public.contribution_score_events where source_type = 'completed_project_task' and source_ref = 'task:75000000-0000-0000-0000-000000000001'),
+  10,
+  'clearing assignee_id on a completed task when leaving a project preserves earned task credit'
+);
+
+-- Deactivate first-merged-pr definition -> recipient Alice can still read it via RLS
+update public.achievement_definitions
+set is_active = false
+where slug = 'first-merged-pr';
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}', true);
+select is(
+  (select count(*)::integer from public.achievement_definitions where slug = 'first-merged-pr'),
+  1,
+  'deactivating an achievement definition still lets recipients read definitions for their earned badges'
+);
+reset role;
+
+-- Viewer-scoped achievement counts RPC respects RLS
+set local role anon;
+select ok(
+  exists (
+    select 1
+    from public.get_visible_achievement_award_counts() c
+    join public.achievement_definitions ad on ad.id = c.achievement_id
+    where ad.slug = 'century-contributor'
+      and c.award_count >= 1
+  ),
+  'get_visible_achievement_award_counts returns viewer-scoped active award totals'
+);
+reset role;
 
 select * from finish();
 rollback;

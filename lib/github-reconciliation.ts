@@ -230,24 +230,32 @@ async function processRepository(
       const parsed = githubPullRequestReviewWebhookSchema.safeParse(normalized);
       return parsed.success ? [parsed.data] : [];
     });
-    const latestReview = reviews.reduce<typeof reviews[number] | null>((latest, review) => (
-      !latest || Date.parse(review.submitted_at) > Date.parse(latest.submitted_at)
-        ? review
-        : latest
-    ), null);
+    const latestByReviewer = new Map<string, (typeof reviews)[number]>();
+    for (const review of reviews) {
+      const reviewerKey = review.user?.login?.trim().toLowerCase();
+      if (!reviewerKey) continue;
+      const existing = latestByReviewer.get(reviewerKey);
+      if (!existing || Date.parse(review.submitted_at) >= Date.parse(existing.submitted_at)) {
+        latestByReviewer.set(reviewerKey, review);
+      }
+    }
 
-    if (latestReview) {
+    const reviewsToSync = Array.from(latestByReviewer.values()).sort(
+      (a, b) => Date.parse(a.submitted_at) - Date.parse(b.submitted_at),
+    );
+
+    for (const review of reviewsToSync) {
       const reviewResult = await supabase.rpc("process_github_activity_reconciliation", {
         p_delivery_id: createReconciliationDeliveryId(
           "pull-request-review",
           pullRequest.data.id,
-          latestReview,
+          review,
         ),
         p_event_name: "pull_request_review",
         p_repository: { id: repositoryId },
         p_issue: null,
         p_pull_request: pullRequest.data,
-        p_review: latestReview,
+        p_review: review,
       });
       if (reviewResult.error || typeof reviewResult.data !== "boolean") {
         throw new GitHubReconciliationError("The pull-request review snapshot could not be stored.", "database_error");
