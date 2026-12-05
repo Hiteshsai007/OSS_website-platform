@@ -118,6 +118,7 @@ select is(
 );
 
 -- Registered non-member user sees public + registered, NOT members
+reset role;
 set local role authenticated;
 select set_config(
   'request.jwt.claims',
@@ -528,6 +529,7 @@ select lives_ok(
 );
 
 -- Hidden post disappears from public readers AND muted user cannot post
+reset role;
 set local role anon;
 select set_config('request.jwt.claims', '{}', true);
 
@@ -537,6 +539,7 @@ select is(
   '35. Hidden post is no longer visible to anonymous visitors'
 );
 
+reset role;
 set local role authenticated;
 select set_config(
   'request.jwt.claims',
