@@ -1,7 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Award, ExternalLink, Trophy, UserRound } from "lucide-react";
+import {
+  ArrowLeft,
+  Award,
+  BadgeCheck,
+  ExternalLink,
+  FolderGit2,
+  GitBranch,
+  Globe,
+  ShieldCheck,
+  Trophy,
+  UserRound,
+} from "lucide-react";
+import { ReportProfilePanel } from "@/app/contributors/[id]/report-profile-panel";
 import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { PageShell } from "@/components/layout/page-shell";
 import { Badge } from "@/components/ui/badge";
@@ -9,6 +21,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { getContributorRecognitionSummary } from "@/lib/contributions/recognition";
 import {
+  getContributorViewerContext,
   getVisibleContributorById,
   getVisibleContributorSummaryForMetadata,
 } from "@/lib/contributors";
@@ -43,7 +56,9 @@ export async function generateMetadata({
   };
 }
 
-export default async function ContributorProfilePage({ params }: ContributorProfilePageProps) {
+export default async function ContributorProfilePage({
+  params,
+}: ContributorProfilePageProps) {
   const { id } = await params;
   let setupIssue: PublicSetupIssue | null = null;
   const contributor = await getVisibleContributorById(id, {
@@ -56,8 +71,18 @@ export default async function ContributorProfilePage({ params }: ContributorProf
     notFound();
   }
 
-  const recognition = await getContributorRecognitionSummary(contributor.id);
+  const [recognition, viewer] = await Promise.all([
+    getContributorRecognitionSummary(contributor.id),
+    getContributorViewerContext(),
+  ]);
+
   const displayName = resolveContributorName(contributor);
+  const designations = contributor.designations ?? [];
+  const projects = contributor.projects ?? [];
+  const certificates = contributor.certificates ?? [];
+  const skills = contributor.skills ?? [];
+  const showReportControl =
+    viewer.canReport && viewer.viewerId !== null && viewer.viewerId !== contributor.id;
 
   return (
     <PageShell
@@ -79,30 +104,92 @@ export default async function ContributorProfilePage({ params }: ContributorProf
 
       <div className="mt-8 space-y-6">
         <Card className="p-6 sm:p-8">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="grid size-12 place-items-center rounded-full border border-border bg-surface text-accent-fg">
-              <UserRound aria-hidden="true" className="size-5" />
-            </span>
-            <div>
-              <h2 className="text-lg font-semibold text-foreground">{displayName}</h2>
-              <div className="mt-1 flex flex-wrap items-center gap-2">
-                {contributor.username ? (
-                  <span className="font-mono text-xs text-muted">@{contributor.username}</span>
-                ) : null}
-                <Badge tone={contributor.profile_visibility === "members" ? "accent" : "neutral"}>
-                  {contributor.profile_visibility === "members"
-                    ? "Members directory"
-                    : "Public profile"}
-                </Badge>
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="grid size-12 place-items-center rounded-full border border-border bg-surface text-accent-fg">
+                <UserRound aria-hidden="true" className="size-5" />
+              </span>
+              <div>
+                <h2 className="text-lg font-semibold text-foreground">{displayName}</h2>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  {contributor.username ? (
+                    <span className="font-mono text-xs text-muted">@{contributor.username}</span>
+                  ) : null}
+                  <Badge tone={contributor.profile_visibility === "members" ? "accent" : "neutral"}>
+                    {contributor.profile_visibility === "members"
+                      ? "Members directory"
+                      : "Public profile"}
+                  </Badge>
+                  {contributor.is_active_club_member ? (
+                    <Badge tone="success">Club Member</Badge>
+                  ) : null}
+                  {designations.map((designation) => (
+                    <Badge key={designation.role_key} tone="accent">
+                      {designation.role_name}
+                    </Badge>
+                  ))}
+                </div>
               </div>
             </div>
+
+            {contributor.github_username && contributor.github_profile_url ? (
+              <a
+                className="inline-flex items-center gap-2 rounded-lg border border-border bg-background/60 px-3 py-2 text-xs font-medium text-foreground transition-colors hover:border-accent hover:text-accent-fg"
+                href={contributor.github_profile_url}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                <GitBranch aria-hidden="true" className="size-3.5 text-accent-fg" />
+                <span>Verified GitHub: @{contributor.github_username}</span>
+                <BadgeCheck aria-hidden="true" className="size-3.5 text-accent-fg" />
+                <ExternalLink aria-hidden="true" className="size-3 text-muted" />
+              </a>
+            ) : null}
           </div>
 
           <p className="mt-6 text-sm leading-6 text-foreground/90">
             {contributor.bio?.trim() || "This contributor has not added a bio yet."}
           </p>
 
-          <dl className="mt-6 border-t border-border pt-4 text-xs text-muted">
+          {skills.length > 0 ? (
+            <div className="mt-5 flex flex-wrap gap-2" aria-label="Skills">
+              {skills.map((skill) => (
+                <Badge key={skill} tone="muted">
+                  {skill}
+                </Badge>
+              ))}
+            </div>
+          ) : null}
+
+          {contributor.linkedin_url || contributor.portfolio_url ? (
+            <div className="mt-5 flex flex-wrap gap-4 text-xs font-medium">
+              {contributor.portfolio_url ? (
+                <a
+                  className="inline-flex items-center gap-1.5 text-accent-fg hover:underline"
+                  href={contributor.portfolio_url}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  <Globe aria-hidden="true" className="size-3.5" />
+                  <span>Portfolio</span>
+                  <ExternalLink aria-hidden="true" className="size-3" />
+                </a>
+              ) : null}
+              {contributor.linkedin_url ? (
+                <a
+                  className="inline-flex items-center gap-1.5 text-accent-fg hover:underline"
+                  href={contributor.linkedin_url}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  <span>LinkedIn</span>
+                  <ExternalLink aria-hidden="true" className="size-3" />
+                </a>
+              ) : null}
+            </div>
+          ) : null}
+
+          <dl className="mt-6 flex flex-wrap gap-x-6 gap-y-2 border-t border-border pt-4 text-xs text-muted">
             <div className="flex flex-wrap gap-x-2">
               <dt className="font-medium text-foreground">Joined platform:</dt>
               <dd>
@@ -111,8 +198,55 @@ export default async function ContributorProfilePage({ params }: ContributorProf
                 </time>
               </dd>
             </div>
+            {contributor.github_verified_at ? (
+              <div className="flex flex-wrap gap-x-2">
+                <dt className="font-medium text-foreground">GitHub verified:</dt>
+                <dd>
+                  <time dateTime={contributor.github_verified_at}>
+                    {formatEventDate(contributor.github_verified_at)}
+                  </time>
+                </dd>
+              </div>
+            ) : null}
           </dl>
         </Card>
+
+        {projects.length > 0 ? (
+          <Card className="p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
+                <FolderGit2 aria-hidden="true" className="size-4 text-accent-fg" />
+                <span>Public projects ({projects.length})</span>
+              </h2>
+              <Link className="text-xs font-medium text-accent-fg hover:underline" href="/projects">
+                Explore projects
+              </Link>
+            </div>
+            <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+              {projects.map((project) => (
+                <li
+                  className="rounded-lg border border-border bg-background/60 p-4"
+                  key={project.id}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Link
+                      className="font-semibold text-foreground hover:text-accent-fg hover:underline"
+                      href={`/projects/${project.slug}`}
+                    >
+                      {project.title}
+                    </Link>
+                    <Badge tone={project.role === "lead" ? "accent" : "neutral"}>
+                      {project.role}
+                    </Badge>
+                  </div>
+                  {project.summary ? (
+                    <p className="mt-1.5 text-xs leading-5 text-muted">{project.summary}</p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        ) : null}
 
         {recognition.allTimeEntry ? (
           <Card className="p-6">
@@ -199,6 +333,57 @@ export default async function ContributorProfilePage({ params }: ContributorProf
               ))}
             </ul>
           </Card>
+        ) : null}
+
+        {certificates.length > 0 ? (
+          <Card className="p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
+                <ShieldCheck aria-hidden="true" className="size-4 text-accent-fg" />
+                <span>Verified certifications ({certificates.length})</span>
+              </h2>
+            </div>
+            <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+              {certificates.map((certificate) => (
+                <li
+                  className="rounded-lg border border-border bg-background/60 p-4"
+                  key={certificate.id}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-foreground">
+                      {certificate.template_title}
+                    </span>
+                    <Badge tone="success">Verified</Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-foreground/90">{certificate.event_title}</p>
+                  <p className="mt-1 text-[11px] text-muted">
+                    {certificate.issuer_name} · Issued{" "}
+                    <time dateTime={certificate.issued_at}>
+                      {formatEventDate(certificate.issued_at)}
+                    </time>
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-mono text-[11px] text-muted">
+                      {certificate.certificate_number}
+                    </span>
+                    <Link
+                      className="font-medium text-accent-fg hover:underline"
+                      href={`/certificates/${certificate.id}`}
+                    >
+                      Verify certificate
+                    </Link>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        ) : null}
+
+        {showReportControl ? (
+          <ReportProfilePanel
+            targetUserId={contributor.id}
+            targetDisplayName={displayName}
+          />
         ) : null}
       </div>
     </PageShell>

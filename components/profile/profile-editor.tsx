@@ -37,6 +37,21 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
             />
           </Field>
 
+          <Field
+            hint="Optional public portfolio URL: /contributors/your-handle (3-30 letters, numbers, hyphens, or underscores)."
+            htmlFor="profile-username"
+            label="Public handle"
+          >
+            <Input
+              autoComplete="username"
+              defaultValue={profile.username ?? ""}
+              id="profile-username"
+              maxLength={30}
+              name="username"
+              placeholder="ada_lovelace"
+            />
+          </Field>
+
           <Field htmlFor="profile-visibility" label="Profile visibility">
             <Select
               defaultValue={profile.profile_visibility}
