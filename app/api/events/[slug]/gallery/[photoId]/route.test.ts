@@ -95,8 +95,6 @@ describe("GET /api/events/[slug]/gallery/[photoId]", () => {
                 maybeSingle: vi.fn().mockResolvedValue({
                   data: {
                     id: "33000000-0000-0000-0000-000000000001",
-                    storage_path:
-                      "events/22000000-0000-0000-0000-000000000001/44000000-0000-0000-0000-000000000001/55000000-0000-0000-0000-000000000001.png",
                     mime_type: "image/png",
                     status: "active",
                   },
@@ -110,6 +108,19 @@ describe("GET /api/events/[slug]/gallery/[photoId]", () => {
     } as unknown as Awaited<ReturnType<typeof createSupabaseServerClient>>);
 
     mockedSecretClient.mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: vi.fn().mockResolvedValue({
+              data: {
+                storage_path:
+                  "events/22000000-0000-0000-0000-000000000001/44000000-0000-0000-0000-000000000001/55000000-0000-0000-0000-000000000001.png",
+              },
+              error: null,
+            }),
+          }),
+        }),
+      }),
       storage: {
         from: vi.fn().mockReturnValue({
           download: vi.fn().mockResolvedValue({

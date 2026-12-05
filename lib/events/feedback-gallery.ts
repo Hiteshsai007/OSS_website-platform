@@ -52,11 +52,10 @@ export interface EventGalleryAlbumRecord {
   updated_at: string;
 }
 
-export interface EventGalleryPhotoRecord {
+export interface PublicEventGalleryPhotoRecord {
   id: string;
   event_id: string;
   album_id: string;
-  storage_path: string;
   mime_type: string;
   byte_size: number;
   caption: string;
@@ -64,15 +63,19 @@ export interface EventGalleryPhotoRecord {
   photographer_credit: string;
   display_order: number;
   consent_status: PhotoConsentStatus;
-  consent_notes: string;
   visibility: GalleryVisibility;
   status: PhotoStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EventGalleryPhotoRecord extends PublicEventGalleryPhotoRecord {
+  storage_path: string;
+  consent_notes: string;
   archived_at: string | null;
   removed_at: string | null;
   storage_deleted_at: string | null;
   removal_reason: string | null;
-  created_at: string;
-  updated_at: string;
 }
 
 export interface EventPhotoRemovalRequestRecord {
@@ -93,7 +96,7 @@ export interface PublicEventEngagementData {
   feedbackForm: EventFeedbackFormRecord | null;
   feedbackIsClosed: boolean;
   hasSubmittedFeedback: boolean;
-  albums: Array<EventGalleryAlbumRecord & { photos: EventGalleryPhotoRecord[] }>;
+  albums: Array<EventGalleryAlbumRecord & { photos: PublicEventGalleryPhotoRecord[] }>;
   pendingRemovalRequests: Record<string, PhotoRemovalRequestType>;
 }
 
@@ -115,8 +118,8 @@ const EMPTY_SUMMARY: EventFeedbackSummary = {
   rating_distribution: { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 },
 };
 
-const PHOTO_SELECT_COLUMNS =
-  "id, event_id, album_id, storage_path, mime_type, byte_size, caption, alt_text, photographer_credit, display_order, consent_status, consent_notes, visibility, status, archived_at, removed_at, storage_deleted_at, removal_reason, created_at, updated_at";
+const PUBLIC_PHOTO_SELECT_COLUMNS =
+  "id, event_id, album_id, mime_type, byte_size, caption, alt_text, photographer_credit, display_order, consent_status, visibility, status, created_at, updated_at";
 
 const REMOVAL_REQUEST_COLUMNS =
   "id, photo_id, event_id, requester_id, request_type, reason, status, resolution_notes, resolved_at, created_at";
@@ -155,7 +158,7 @@ export async function loadPublicEventEngagement(
         .order("created_at", { ascending: true }),
       supabase
         .from("event_gallery_photos")
-        .select(PHOTO_SELECT_COLUMNS)
+        .select(PUBLIC_PHOTO_SELECT_COLUMNS)
         .eq("event_id", eventId)
         .eq("status", "active")
         .eq("consent_status", "verified")
@@ -184,9 +187,9 @@ export async function loadPublicEventEngagement(
     : null;
 
   const albums = (albumsResult.data ?? []) as EventGalleryAlbumRecord[];
-  const photos = (photosResult.data ?? []) as EventGalleryPhotoRecord[];
+  const photos = (photosResult.data ?? []) as PublicEventGalleryPhotoRecord[];
 
-  const photosByAlbum = new Map<string, EventGalleryPhotoRecord[]>();
+  const photosByAlbum = new Map<string, PublicEventGalleryPhotoRecord[]>();
   for (const photo of photos) {
     const existing = photosByAlbum.get(photo.album_id);
     if (existing) {
@@ -255,12 +258,7 @@ export async function loadAdminEventEngagement(
       .eq("event_id", eventId)
       .order("display_order", { ascending: true })
       .order("created_at", { ascending: true }),
-    supabase
-      .from("event_gallery_photos")
-      .select(PHOTO_SELECT_COLUMNS)
-      .eq("event_id", eventId)
-      .order("display_order", { ascending: true })
-      .order("created_at", { ascending: true }),
+    supabase.rpc("list_managed_event_gallery_photos", { p_event_id: eventId }),
     // Load ALL pending removal requests oldest-first so resolved history never hides open requests
     supabase
       .from("event_photo_removal_requests")

@@ -910,13 +910,18 @@ function PhotoEditorRow({
           </select>
           <select
             value={status}
+            disabled={photo.status === "removed"}
             onChange={(e) => setStatus(e.target.value as PhotoStatus)}
             aria-label="Lifecycle status"
-            className="rounded border border-border bg-surface px-2 py-1.5 text-xs"
+            className="rounded border border-border bg-surface px-2 py-1.5 text-xs disabled:opacity-60"
           >
-            <option value="active">Active</option>
-            <option value="archived">Archived</option>
-            <option value="removed">Removed (purge file)</option>
+            {photo.status !== "removed" ? (
+              <>
+                <option value="active">Active</option>
+                <option value="archived">Archived</option>
+              </>
+            ) : null}
+            <option value="removed">Removed (terminal)</option>
           </select>
         </div>
 

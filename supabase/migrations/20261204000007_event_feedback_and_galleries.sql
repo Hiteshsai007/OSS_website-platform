@@ -80,10 +80,8 @@ create table public.event_feedback_submissions (
   answers jsonb not null default '{}'::jsonb check (jsonb_typeof(answers) = 'object'),
   written_feedback text not null default '' check (char_length(written_feedback) <= 4000),
   submitted_at timestamptz not null default now(),
-  check (
-    (is_anonymous = true and respondent_id is null)
-    or (is_anonymous = false and respondent_id is not null)
-  )
+  -- Anonymous submissions must never link a respondent; identified submissions may become NULL if the user is later hard-deleted
+  check (not is_anonymous or respondent_id is null)
 );
 
 create index event_feedback_submissions_event_idx
@@ -269,8 +267,63 @@ on public.event_gallery_photos for select to authenticated
 using (public.has_permission('events.manage'));
 
 revoke all on public.event_gallery_photos from anon, authenticated;
-grant select on public.event_gallery_photos to anon, authenticated;
+-- Restrict direct table reads to safe public display columns only (never expose consent_notes, storage_path, or removal_reason)
+grant select (
+  id, event_id, album_id, mime_type, byte_size, caption, alt_text,
+  photographer_credit, display_order, consent_status, visibility, status,
+  created_at, updated_at
+) on public.event_gallery_photos to anon, authenticated;
 grant select, insert, update, delete on public.event_gallery_photos to service_role;
+
+-- Organizer-only loader returning internal photo moderation metadata (storage_path, consent_notes, purge state, removal_reason)
+create or replace function public.list_managed_event_gallery_photos(p_event_id uuid)
+returns table (
+  id uuid,
+  event_id uuid,
+  album_id uuid,
+  storage_path text,
+  mime_type text,
+  byte_size integer,
+  caption text,
+  alt_text text,
+  photographer_credit text,
+  display_order integer,
+  consent_status text,
+  consent_notes text,
+  visibility text,
+  status text,
+  archived_at timestamptz,
+  removed_at timestamptz,
+  storage_deleted_at timestamptz,
+  removal_reason text,
+  created_at timestamptz,
+  updated_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.has_permission('events.manage') then
+    raise exception 'Event management permission is required' using errcode = '42501';
+  end if;
+
+  return query
+  select
+    p.id, p.event_id, p.album_id, p.storage_path, p.mime_type, p.byte_size,
+    p.caption, p.alt_text, p.photographer_credit, p.display_order,
+    p.consent_status, p.consent_notes, p.visibility, p.status,
+    p.archived_at, p.removed_at, p.storage_deleted_at, p.removal_reason,
+    p.created_at, p.updated_at
+  from public.event_gallery_photos p
+  where p.event_id = p_event_id
+  order by p.display_order asc, p.created_at asc;
+end;
+$$;
+
+revoke all on function public.list_managed_event_gallery_photos(uuid) from public, anon;
+grant execute on function public.list_managed_event_gallery_photos(uuid) to authenticated;
 
 -- 6. Private Supabase Storage bucket for event gallery media (never publicly exposed directly)
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -921,6 +974,11 @@ begin
     raise exception 'Invalid photo status' using errcode = '22023';
   end if;
 
+  -- Removal is terminal so purged or pending-purge photos can never be resurrected
+  if existing_photo.status = 'removed' and p_status <> 'removed' then
+    raise exception 'Removed photos cannot be restored or archived' using errcode = '22023';
+  end if;
+
   update public.event_gallery_photos
   set album_id = p_album_id,
       caption = left(btrim(coalesce(p_caption, '')), 500),
@@ -1114,6 +1172,8 @@ set search_path = ''
 as $$
 declare
   actor_id uuid := (select auth.uid());
+  target_photo_id uuid;
+  photo_row public.event_gallery_photos%rowtype;
   req_row public.event_photo_removal_requests%rowtype;
   normalized_notes text := btrim(coalesce(p_resolution_notes, ''));
 begin
@@ -1129,6 +1189,20 @@ begin
   if char_length(normalized_notes) not between 3 and 1000 then
     raise exception 'Resolution notes must be between 3 and 1,000 characters' using errcode = '22023';
   end if;
+
+  -- Determine target photo first, then lock in canonical order (photo -> request) matching submit_event_photo_removal_request to prevent deadlocks
+  select photo_id into target_photo_id
+  from public.event_photo_removal_requests
+  where id = p_request_id;
+
+  if target_photo_id is null then
+    raise exception 'Photo removal request not found' using errcode = '22023';
+  end if;
+
+  select * into photo_row
+  from public.event_gallery_photos
+  where id = target_photo_id
+  for update;
 
   select * into req_row
   from public.event_photo_removal_requests
@@ -1151,9 +1225,10 @@ begin
   where id = p_request_id;
 
   if p_decision = 'approved_archived' then
+    -- Removal is terminal: archiving another request never overwrites an already-removed photo
     update public.event_gallery_photos
-    set status = 'archived',
-        archived_at = now(),
+    set status = case when status = 'removed' then 'removed' else 'archived' end,
+        archived_at = case when status = 'removed' then archived_at else coalesce(archived_at, now()) end,
         consent_status = case
           when req_row.request_type = 'consent_withdrawn' then 'withdrawn'
           else consent_status
@@ -1162,19 +1237,29 @@ begin
   elsif p_decision = 'approved_removed' then
     update public.event_gallery_photos
     set status = 'removed',
-        removed_at = now(),
-        removal_reason = left(normalized_notes, 500),
+        removed_at = coalesce(removed_at, now()),
+        removal_reason = coalesce(removal_reason, left(normalized_notes, 500)),
         consent_status = case
           when req_row.request_type = 'consent_withdrawn' then 'withdrawn'
           else consent_status
         end
     where id = req_row.photo_id;
   elsif p_decision = 'rejected' and coalesce(p_restore_consent, false) then
-    update public.event_gallery_photos
-    set consent_status = 'verified',
-        consent_notes = left('Consent re-verified by organizer: ' || normalized_notes, 500)
-    where id = req_row.photo_id
-      and status = 'active';
+    -- Only restore consent if photo is still active and no other pending consent_withdrawn request remains
+    if not exists (
+      select 1
+      from public.event_photo_removal_requests other_req
+      where other_req.photo_id = req_row.photo_id
+        and other_req.id <> req_row.id
+        and other_req.status = 'pending'
+        and other_req.request_type = 'consent_withdrawn'
+    ) then
+      update public.event_gallery_photos
+      set consent_status = 'verified',
+          consent_notes = left('Consent re-verified by organizer: ' || normalized_notes, 500)
+      where id = req_row.photo_id
+        and status = 'active';
+    end if;
   end if;
 
   insert into public.audit_logs (actor_id, action, target_type, target_id, metadata)

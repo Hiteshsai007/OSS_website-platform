@@ -36,7 +36,7 @@ export async function GET(
   // RLS strictly gates this query by consent_status, album archival, visibility, and event manager role
   const { data: photo, error: photoError } = await supabase
     .from("event_gallery_photos")
-    .select("id, storage_path, mime_type, status")
+    .select("id, mime_type, status")
     .eq("id", photoId)
     .eq("event_id", event.id)
     .maybeSingle();
@@ -53,9 +53,20 @@ export async function GET(
     );
   }
 
+  // Resolve private storage_path via service_role only after caller RLS check has passed
+  const { data: storageMeta, error: storageMetaError } = await secretClient
+    .from("event_gallery_photos")
+    .select("storage_path")
+    .eq("id", photo.id)
+    .maybeSingle();
+
+  if (storageMetaError || !storageMeta?.storage_path) {
+    return NextResponse.json({ error: "Photo file not found." }, { status: 404 });
+  }
+
   const { data: blob, error: downloadError } = await secretClient.storage
     .from("event-gallery-media")
-    .download(photo.storage_path);
+    .download(storageMeta.storage_path);
 
   if (downloadError || !blob) {
     return NextResponse.json({ error: "Photo file not found." }, { status: 404 });

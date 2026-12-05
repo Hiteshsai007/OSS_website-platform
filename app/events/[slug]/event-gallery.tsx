@@ -3,14 +3,14 @@
 import { useState, useTransition } from "react";
 import type {
   EventGalleryAlbumRecord,
-  EventGalleryPhotoRecord,
+  PublicEventGalleryPhotoRecord,
 } from "@/lib/events/feedback-gallery";
 import type { PhotoRemovalRequestType } from "@/lib/events/feedback-gallery-schema";
 import { requestEventPhotoRemovalAction } from "./engagement-actions";
 
 interface EventGalleryProps {
   slug: string;
-  albums: Array<EventGalleryAlbumRecord & { photos: EventGalleryPhotoRecord[] }>;
+  albums: Array<EventGalleryAlbumRecord & { photos: PublicEventGalleryPhotoRecord[] }>;
   isAuthenticated: boolean;
   pendingRemovalRequests: Record<string, PhotoRemovalRequestType>;
 }

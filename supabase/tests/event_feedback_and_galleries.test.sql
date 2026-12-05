@@ -1,6 +1,6 @@
 begin;
 
-select plan(33);
+select plan(41);
 
 -- Seed test users: manager, member attendee, non-member participant, and another member
 insert into auth.users (
@@ -215,6 +215,21 @@ select ok(
   'anonymous visitors cannot read feedback receipts'
 );
 
+select ok(
+  not has_column_privilege('anon', 'public.event_gallery_photos', 'consent_notes', 'SELECT'),
+  'anonymous visitors cannot read internal consent_notes column'
+);
+
+select ok(
+  not has_column_privilege('authenticated', 'public.event_gallery_photos', 'consent_notes', 'SELECT'),
+  'authenticated users cannot read internal consent_notes column directly'
+);
+
+select ok(
+  not has_column_privilege('anon', 'public.event_gallery_photos', 'storage_path', 'SELECT'),
+  'anonymous visitors cannot read internal storage_path column'
+);
+
 -- 6. Audience restriction: non-attendee guest is blocked from attendees_only feedback
 reset role;
 set local role authenticated;
@@ -331,7 +346,22 @@ select is(
   'organizer feedback summary aggregates anonymous and identified responses accurately'
 );
 
--- 11. Participant submits archive_request, then escalates to consent_withdrawn which immediately hides photo
+-- 11. Two participants file requests on the same photo; one escalates to consent_withdrawn which immediately hides photo
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"54000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
+  true
+);
+
+select lives_ok(
+  $$select public.submit_event_photo_removal_request(
+    (select id from public.event_gallery_photos where caption = 'Opening keynote' limit 1),
+    'archive_request',
+    'Second participant requests archiving this keynote photo.'
+  )$$,
+  'second participant can submit a concurrent archive request on the same visible photo'
+);
+
 select set_config(
   'request.jwt.claims',
   '{"sub":"54000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
@@ -366,7 +396,7 @@ select is(
   'consent withdrawal immediately hides the photo from public view pending organizer review'
 );
 
--- 12. Organizer resolves removal request with approved_removed, marks storage deleted, and checks audit trail
+-- 12. Organizer resolves removal request with approved_removed, verifies removal is terminal, marks storage deleted, and checks audit trail
 reset role;
 set local role authenticated;
 select set_config(
@@ -377,7 +407,8 @@ select set_config(
 
 select lives_ok(
   $$select public.resolve_event_photo_removal_request(
-    (select id from public.event_photo_removal_requests where status = 'pending' limit 1),
+    (select id from public.event_photo_removal_requests
+     where status = 'pending' and requester_id = '54000000-0000-0000-0000-000000000003' limit 1),
     'approved_removed',
     'Removed per participant consent withdrawal.',
     false
@@ -392,6 +423,35 @@ select is(
 );
 
 select lives_ok(
+  $$select public.resolve_event_photo_removal_request(
+    (select id from public.event_photo_removal_requests
+     where status = 'pending' and requester_id = '54000000-0000-0000-0000-000000000002' limit 1),
+    'approved_archived',
+    'Already permanently removed by prior consent withdrawal.',
+    false
+  )$$,
+  'organizer can resolve a second pending request on the already-removed photo'
+);
+
+select is(
+  (select status from public.event_gallery_photos where caption = 'Opening keynote' limit 1),
+  'removed',
+  'resolving a later request as approved_archived does not undo permanent removal'
+);
+
+select throws_ok(
+  $$select public.update_event_gallery_photo(
+    (select id from public.event_gallery_photos where caption = 'Opening keynote' limit 1),
+    (select id from public.event_gallery_albums where title = 'Public Highlights' limit 1),
+    'Opening keynote', 'Audience watching the opening keynote', 'Club Media',
+    0, 'verified', 'Attempt restore', 'public', 'active', null
+  )$$,
+  '22023',
+  null,
+  'update_event_gallery_photo rejects restoring a permanently removed photo'
+);
+
+select lives_ok(
   $$select public.mark_event_gallery_photo_storage_deleted(
     (select id from public.event_gallery_photos where caption = 'Opening keynote' limit 1)
   )$$,
@@ -399,8 +459,10 @@ select lives_ok(
 );
 
 select ok(
-  (select storage_deleted_at is not null from public.event_gallery_photos where caption = 'Opening keynote' limit 1),
-  'storage_deleted_at is recorded after storage file purge'
+  (select storage_deleted_at is not null
+   from public.list_managed_event_gallery_photos('64000000-0000-0000-0000-000000000001')
+   where caption = 'Opening keynote' limit 1),
+  'storage_deleted_at is recorded and readable via organizer-only list_managed_event_gallery_photos RPC'
 );
 
 select ok(
@@ -410,6 +472,13 @@ select ok(
       and actor_id = '54000000-0000-0000-0000-000000000001'
   ),
   'photo removal resolution is recorded in audit_logs'
+);
+
+-- 13. Hard-deleting a user who submitted identified feedback succeeds via ON DELETE SET NULL
+reset role;
+select lives_ok(
+  $$delete from auth.users where id = '54000000-0000-0000-0000-000000000004'$$,
+  'hard-deleting a user with identified feedback succeeds cleanly without violating check constraints'
 );
 
 select * from finish();
