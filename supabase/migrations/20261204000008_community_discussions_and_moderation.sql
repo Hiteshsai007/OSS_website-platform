@@ -179,8 +179,21 @@ for each row execute function public.set_updated_at();
 
 alter table public.community_posts enable row level security;
 
-create policy community_posts_visible_read
-on public.community_posts for select to anon, authenticated
+create policy community_posts_anon_read
+on public.community_posts for select to anon
+using (
+  moderation_status = 'visible'
+  and exists (
+    select 1
+    from public.community_channels c
+    where c.id = community_posts.channel_id
+      and not c.is_archived
+      and c.visibility = 'public'
+  )
+);
+
+create policy community_posts_authenticated_read
+on public.community_posts for select to authenticated
 using (
   (
     moderation_status = 'visible'
@@ -191,10 +204,7 @@ using (
         and public.can_read_community_channel(c.visibility, c.is_archived)
     )
   )
-  or (
-    auth.role() = 'authenticated'
-    and public.has_permission('community.moderate')
-  )
+  or public.has_permission('community.moderate')
 );
 
 revoke all on public.community_posts from anon, authenticated;
@@ -241,8 +251,23 @@ for each row execute function public.set_updated_at();
 
 alter table public.community_comments enable row level security;
 
-create policy community_comments_visible_read
-on public.community_comments for select to anon, authenticated
+create policy community_comments_anon_read
+on public.community_comments for select to anon
+using (
+  moderation_status = 'visible'
+  and exists (
+    select 1
+    from public.community_posts p
+    join public.community_channels c on c.id = p.channel_id
+    where p.id = community_comments.post_id
+      and p.moderation_status = 'visible'
+      and not c.is_archived
+      and c.visibility = 'public'
+  )
+);
+
+create policy community_comments_authenticated_read
+on public.community_comments for select to authenticated
 using (
   (
     moderation_status = 'visible'
@@ -255,10 +280,7 @@ using (
         and public.can_read_community_channel(c.visibility, c.is_archived)
     )
   )
-  or (
-    auth.role() = 'authenticated'
-    and public.has_permission('community.moderate')
-  )
+  or public.has_permission('community.moderate')
 );
 
 revoke all on public.community_comments from anon, authenticated;
@@ -285,8 +307,31 @@ create index community_edit_history_target_idx
 
 alter table public.community_edit_history enable row level security;
 
-create policy community_edit_history_visible_read
-on public.community_edit_history for select to anon, authenticated
+create policy community_edit_history_anon_read
+on public.community_edit_history for select to anon
+using (
+  exists (
+    select 1
+    from public.community_posts p
+    join public.community_channels c on c.id = p.channel_id
+    where p.id = community_edit_history.post_id
+      and p.moderation_status = 'visible'
+      and not c.is_archived
+      and c.visibility = 'public'
+      and (
+        community_edit_history.target_type = 'post'
+        or exists (
+          select 1
+          from public.community_comments cm
+          where cm.id = community_edit_history.target_id
+            and cm.moderation_status = 'visible'
+        )
+      )
+  )
+);
+
+create policy community_edit_history_authenticated_read
+on public.community_edit_history for select to authenticated
 using (
   exists (
     select 1
@@ -307,10 +352,7 @@ using (
             )
           )
         )
-        or (
-          auth.role() = 'authenticated'
-          and public.has_permission('community.moderate')
-        )
+        or public.has_permission('community.moderate')
       )
   )
 );
