@@ -216,7 +216,10 @@ insert into public.github_pr_reviews (
 ) values
   (884102, 882001, 102, 'reviewer-two', 'commented', now() - interval '4 days'),
   (884103, 882001, 103, 'reviewer-a', 'changes_requested', now() - interval '4 days'),
-  (884103, 882001, 103, 'reviewer-b', 'approved', now() - interval '3 days');
+  (884103, 882001, 103, 'reviewer-b', 'approved', now() - interval '3 days')
+on conflict (github_item_id, reviewer_login_lower) do update set
+  review_state = excluded.review_state,
+  reviewed_at = excluded.reviewed_at;
 
 -- Verified score event for PR #105 (+30 pts)
 insert into public.contribution_score_events (
