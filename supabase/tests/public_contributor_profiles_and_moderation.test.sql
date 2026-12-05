@@ -1,6 +1,6 @@
 begin;
 
-select plan(46);
+select plan(47);
 
 -- Seed test users:
 -- 1: Moderator A (president -> profiles.moderate)
@@ -784,6 +784,70 @@ select is(
   (select bio from public.profiles where id = '67000000-0000-0000-0000-000000000003'),
   'Brand new updated bio written after redaction expired.',
   '46. Overturning an appeal after redaction expiry never overwrites newer contributor edits'
+);
+
+-- Overturning a pending redaction appeal after account deletion must NOT restore erased profile fields
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"67000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
+  true
+);
+select set_config(
+  'test.del_redact_id',
+  public.apply_profile_moderation_action(
+    '67000000-0000-0000-0000-000000000003',
+    'redact_fields',
+    'Redacting bio prior to account deletion.',
+    'Bio temporarily redacted.',
+    null,
+    array['bio']::text[],
+    48
+  )::text,
+  true
+);
+
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"67000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
+  true
+);
+select set_config(
+  'test.del_redact_appeal_id',
+  public.submit_profile_moderation_appeal(
+    current_setting('test.del_redact_id')::uuid,
+    'Appealing redaction before requesting account deletion.'
+  )::text,
+  true
+);
+
+-- Simulate completed account deletion erasing profile fields and marking account_status = deleted
+reset role;
+update public.profiles
+set account_status = 'deleted',
+    bio = null,
+    linkedin_url = null,
+    portfolio_url = null,
+    skills = '{}'::text[]
+where id = '67000000-0000-0000-0000-000000000003';
+
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"67000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
+  true
+);
+select public.review_profile_moderation_appeal(
+  current_setting('test.del_redact_appeal_id')::uuid,
+  'overturned',
+  'Overturning appeal after deletion.'
+);
+
+reset role;
+select ok(
+  (select bio is null from public.profiles where id = '67000000-0000-0000-0000-000000000003')
+  and (select previous_field_values = '{}'::jsonb from public.profile_visibility_restrictions where moderation_action_id = current_setting('test.del_redact_id')::uuid),
+  '47. Overturning a pending appeal after account deletion never restores erased fields and scrubs backup PII'
 );
 
 select * from finish();

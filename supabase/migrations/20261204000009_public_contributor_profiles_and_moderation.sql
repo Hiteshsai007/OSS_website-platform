@@ -177,6 +177,31 @@ create trigger profile_moderation_appeals_set_updated_at
 before update on public.profile_moderation_appeals
 for each row execute function public.set_updated_at();
 
+-- Scrub backed-up redacted PII and close restrictions if an account is deleted
+create or replace function public.scrub_profile_moderation_backups_on_deletion()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.account_status = 'deleted' and old.account_status is distinct from 'deleted' then
+    update public.profile_visibility_restrictions
+    set previous_field_values = '{}'::jsonb,
+        status = 'lifted',
+        lifted_at = coalesce(lifted_at, now())
+    where user_id = new.id
+      and (previous_field_values <> '{}'::jsonb or status = 'active');
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists profiles_scrub_moderation_backups_on_deletion on public.profiles;
+create trigger profiles_scrub_moderation_backups_on_deletion
+after update of account_status on public.profiles
+for each row execute function public.scrub_profile_moderation_backups_on_deletion();
+
 -- 4. RLS & column-level privacy grants on profile moderation tables
 alter table public.profile_reports enable row level security;
 alter table public.profile_moderation_actions enable row level security;
@@ -1754,6 +1779,7 @@ declare
   appeal_row public.profile_moderation_appeals%rowtype;
   action_row public.profile_moderation_actions%rowtype;
   restriction_row public.profile_visibility_restrictions%rowtype;
+  appellant_account_status text;
   restore_bio boolean := false;
   restore_links boolean := false;
   restore_skills boolean := false;
@@ -1797,7 +1823,11 @@ begin
   where id = appeal_row.moderation_action_id;
 
   -- Lock profile row before modifying restrictions/fields to maintain canonical lock order
-  perform 1 from public.profiles where id = appeal_row.appellant_id for update;
+  select pr.account_status
+  into appellant_account_status
+  from public.profiles pr
+  where pr.id = appeal_row.appellant_id
+  for update;
 
   update public.profile_moderation_appeals
   set status = p_decision,
@@ -1817,12 +1847,15 @@ begin
       update public.profile_visibility_restrictions
       set status = 'lifted',
           lifted_by = actor_id,
-          lifted_at = now()
+          lifted_at = now(),
+          previous_field_values = '{}'::jsonb
       where id = restriction_row.id;
 
-      -- Restore backed-up fields ONLY if this restriction had not already expired,
-      -- no other active redaction covers the field, AND the field is still empty (never clobber newer edits).
+      -- Restore backed-up fields ONLY if the account is NOT deleted/deletion_pending,
+      -- this restriction had not already expired, no other active redaction covers the field,
+      -- AND the field is still empty (never clobber newer edits or undo account deletion).
       if restriction_row.restriction_type = 'redact_fields'
+        and coalesce(appellant_account_status, 'deleted') not in ('deletion_pending', 'deleted')
         and (restriction_row.expires_at is null or restriction_row.expires_at > now()) then
         restore_bio := 'bio' = any(restriction_row.redacted_fields)
           and not public.internal_is_profile_field_redacted(appeal_row.appellant_id, 'bio');
