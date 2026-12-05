@@ -124,4 +124,16 @@ describe("ContributorPullRequestList", () => {
     expect(screen.queryByText(/Linked issue request:/i)).toBeNull();
     expect(screen.getByText("Counted toward recognition (+30 pts)")).toBeTruthy();
   });
+
+  it("still renders historical PRs after GitHub is disconnected", () => {
+    render(
+      <ContributorPullRequestList
+        pullRequests={samplePrs}
+        verifiedGithubUsername={null}
+      />,
+    );
+
+    expect(screen.queryByText(/Connect GitHub to track your pull requests/i)).toBeNull();
+    expect(screen.getByRole("link", { name: /Fix sidebar keyboard focus trap/i })).toBeTruthy();
+  });
 });

@@ -1,10 +1,10 @@
 begin;
 
-select plan(20);
+select plan(24);
 
 -- Test users:
 --   1. Verified contributor (Alice) - member of private project
---   2. Verified outsider (Bob) - NOT a member of private project, authored a PR in private repo (should NOT see private repo once removed / unauthorized)
+--   2. Verified outsider (Bob) - NOT a member of private project
 --   3. Verified bystander (Cara) - separate GitHub handle, should never see Alice's PRs
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password,
@@ -18,7 +18,7 @@ insert into auth.users (
   ),
   (
     '88000000-0000-4000-8000-000000000002',
-    '00000000-0000-0000-0000-000000000000',
+    '00000000-0000-4000-8000-000000000000',
     'authenticated', 'authenticated', 'pr-bob@ossclub.example', 'hashed',
     now(), '{"provider":"email","providers":["email"]}'::jsonb, '{"full_name":"Bob PR"}'::jsonb, now(), now()
   ),
@@ -41,13 +41,13 @@ update public.profiles
 set display_name = 'Cara PR', account_status = 'active'
 where id = '88000000-0000-4000-8000-000000000003';
 
--- Verified GitHub accounts
-insert into public.github_accounts (user_id, github_user_id, username, profile_url, verified_at) values
+-- Verified GitHub accounts (note column name: github_account_id)
+insert into public.github_accounts (user_id, github_account_id, username, profile_url, verified_at) values
   ('88000000-0000-4000-8000-000000000001', 881001, 'alice-pr', 'https://github.com/alice-pr', now() - interval '30 days'),
   ('88000000-0000-4000-8000-000000000002', 881002, 'bob-pr', 'https://github.com/bob-pr', now() - interval '30 days'),
   ('88000000-0000-4000-8000-000000000003', 881003, 'cara-pr', 'https://github.com/cara-pr', now() - interval '30 days');
 
--- Repositories: 1 public, 1 private
+-- Repositories: 1 primary public, 1 private, 1 additional public repo linked via project_repositories
 insert into public.github_repositories (
   github_repository_id, owner_login, name, full_name, repository_url,
   description, language, stargazers_count, forks_count, open_issues_count,
@@ -62,9 +62,14 @@ insert into public.github_repositories (
     882002, 'oss-club', 'pr-private-repo', 'oss-club/pr-private-repo',
     'https://github.com/oss-club/pr-private-repo', 'Private test repo', 'TypeScript',
     0, 0, 1, true, false, now()
+  ),
+  (
+    882003, 'oss-club', 'pr-public-extra-repo', 'oss-club/pr-public-extra-repo',
+    'https://github.com/oss-club/pr-public-extra-repo', 'Additional repo for public project', 'TypeScript',
+    4, 1, 2, false, false, now()
   );
 
--- Projects linked to those repos
+-- Projects linked to primary repos
 insert into public.projects (
   id, slug, title, summary, description, category, status, visibility, source,
   repository_url, github_repository_id
@@ -87,6 +92,22 @@ insert into public.projects (
     'developer_tools', 'active', 'members', 'github_org',
     'https://github.com/oss-club/pr-private-repo', 882002
   );
+
+-- Attach additional repository 882003 to PR Public Project via project_repositories
+insert into public.project_repositories (
+  project_id, github_repository_id, owner_login, name, full_name, slug, html_url, is_primary, is_private, is_active
+) values (
+  '88300000-0000-4000-8000-000000000001',
+  882003,
+  'oss-club',
+  'pr-public-extra-repo',
+  'oss-club/pr-public-extra-repo',
+  'pr-public-extra-repo',
+  'https://github.com/oss-club/pr-public-extra-repo',
+  false,
+  false,
+  true
+);
 
 -- Alice is an active member of the private project; Bob is NOT
 insert into public.project_members (project_id, user_id, role, status) values
@@ -119,16 +140,7 @@ insert into public.contribution_requests (
   'approved'
 );
 
--- Alice's PRs covering all 6 states + private repo PR:
---   884101: open (no reviews)
---   884102: in_review (commented review in github_pr_reviews)
---   884103: changes_requested (changes_requested review)
---   884104: approved (approved review, references #10 in title)
---   884105: merged + counted in contribution_score_events (+30 pts)
---   884106: closed without merge
---   884107: merged in public repo, NOT yet scored (pending_recalculation)
---   884108: merged in private repo (Alice is member -> private_repo_ineligible when include_private=true, hidden when include_private=false)
---   884201: Bob's PR in private repo (Bob is NOT a member -> MUST NEVER be returned to Bob)
+-- Alice's PRs covering all 6 states + multi-reviewer precedence + additional repo + private repo:
 insert into public.github_work_items (
   github_item_id, github_repository_id, item_number, item_type, title, html_url,
   state, author_login, is_draft, is_merged, merged_at, closed_at,
@@ -147,10 +159,11 @@ insert into public.github_work_items (
     null, null, null, now() - interval '5 days', now() - interval '5 days'
   ),
   (
+    -- Reviewer A requested changes; Reviewer B later approved -> overall status MUST remain changes_requested!
     884103, 882001, 103, 'pull_request', 'Fix edge-case validation',
     'https://github.com/oss-club/pr-public-repo/pull/103',
     'open', 'alice-pr', false, false, null, null,
-    'changes_requested', 'lead-reviewer', now() - interval '4 days', now() - interval '4 days', now() - interval '4 days'
+    'approved', 'reviewer-b', now() - interval '3 days', now() - interval '4 days', now() - interval '3 days'
   ),
   (
     884104, 882001, 104, 'pull_request', 'Implement PR tracker for #10',
@@ -183,18 +196,27 @@ insert into public.github_work_items (
     'approved', 'lead-reviewer', now() - interval '2 hours', now() - interval '3 hours', now() - interval '1 hour'
   ),
   (
+    884109, 882003, 109, 'pull_request', 'Additional repo CLI helper',
+    'https://github.com/oss-club/pr-public-extra-repo/pull/109',
+    'open', 'alice-pr', false, false, null, null,
+    null, null, null, now() - interval '1 hour', now() - interval '1 hour'
+  ),
+  (
     884201, 882002, 201, 'pull_request', 'Bob private repo PR',
     'https://github.com/oss-club/pr-private-repo/pull/201',
     'open', 'bob-pr', false, false, null, null,
     null, null, null, now() - interval '1 hour', now() - interval '1 hour'
   );
 
--- Durable PR review row for PR #102 -> elevates state to in_review
+-- Durable PR review rows:
+--   PR #102: commented by reviewer-two -> in_review
+--   PR #103: changes_requested by reviewer-a, later approved by reviewer-b -> overall still changes_requested
 insert into public.github_pr_reviews (
   github_item_id, github_repository_id, item_number, reviewer_login, review_state, reviewed_at
-) values (
-  884102, 882001, 102, 'reviewer-two', 'commented', now() - interval '4 days'
-);
+) values
+  (884102, 882001, 102, 'reviewer-two', 'commented', now() - interval '4 days'),
+  (884103, 882001, 103, 'reviewer-a', 'changes_requested', now() - interval '4 days'),
+  (884103, 882001, 103, 'reviewer-b', 'approved', now() - interval '3 days');
 
 -- Verified score event for PR #105 (+30 pts)
 insert into public.contribution_score_events (
@@ -210,7 +232,7 @@ insert into public.contribution_score_events (
   now() - interval '2 days'
 );
 
--- 1. Privilege hygiene: anon cannot execute list_my_contributor_pull_requests
+-- 1-2. Privilege hygiene
 select ok(
   not has_function_privilege('anon', 'public.list_my_contributor_pull_requests(integer, text, boolean)', 'EXECUTE'),
   'anon cannot execute list_my_contributor_pull_requests'
@@ -225,21 +247,28 @@ select ok(
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"88000000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal1"}', true);
 
--- 3. Alice with include_private = true sees all 8 of her authorized PRs (7 public + 1 private)
+-- 3. Alice with include_private = true sees all 9 authorized PRs (7 primary public + 1 additional public + 1 private)
 select is(
   (select count(*)::integer from public.list_my_contributor_pull_requests(50, 'all', true)),
-  8,
-  'Alice sees 7 public PRs + 1 private project PR when include_private=true'
+  9,
+  'Alice sees 8 public PRs (including additional project_repositories repo) + 1 private PR when include_private=true'
 );
 
--- 4. Alice with include_private = false (public /contribute view) sees ONLY her 7 public PRs
+-- 4. Alice with include_private = false sees ONLY her 8 public PRs
 select is(
   (select count(*)::integer from public.list_my_contributor_pull_requests(50, 'all', false)),
-  7,
+  8,
   'include_private=false excludes private repository PRs even for authorized project members'
 );
 
--- 5-10. Verify all 6 derived PR states
+-- 5. Additional repository PR (#109) resolves to PR Public Project
+select is(
+  (select project_slug from public.list_my_contributor_pull_requests(50, 'all', true) where github_item_id = 884109),
+  'pr-public-project',
+  'Additional repository attached via project_repositories resolves to its project'
+);
+
+-- 6-12. Verify all 6 derived PR states + multi-reviewer changes_requested precedence
 select is(
   (select pr_status from public.list_my_contributor_pull_requests(50, 'all', true) where github_item_id = 884101),
   'open',
@@ -261,7 +290,13 @@ select is(
 select is(
   (select pr_status from public.list_my_contributor_pull_requests(50, 'all', true) where github_item_id = 884103),
   'changes_requested',
-  'PR #103 with changes_requested review is changes_requested'
+  'PR #103 remains changes_requested even when a second reviewer later approves'
+);
+
+select is(
+  (select latest_reviewer_login from public.list_my_contributor_pull_requests(50, 'all', true) where github_item_id = 884103),
+  'reviewer-b',
+  'PR #103 still reports the most recent reviewer independently of overall status'
 );
 
 select is(
@@ -282,11 +317,11 @@ select is(
   'PR #106 closed without merge is closed'
 );
 
--- 12. Linked contribution request matches PR #104 referencing #10
+-- 14-16. Linked contribution request matches ONLY PRs that explicitly reference #10
 select is(
   (select linked_issue_number from public.list_my_contributor_pull_requests(50, 'all', true) where github_item_id = 884104),
   10,
-  'PR #104 links to Alice approved contribution request for issue #10'
+  'PR #104 referencing #10 links to Alice approved contribution request for issue #10'
 );
 
 select is(
@@ -295,7 +330,13 @@ select is(
   'PR #104 exposes linked contribution request status'
 );
 
--- 14-17. Recognition linkage statuses
+select is(
+  (select linked_request_id from public.list_my_contributor_pull_requests(50, 'all', true) where github_item_id = 884101),
+  null::uuid,
+  'Unrelated PR #101 without #10 reference does not falsely link to issue #10 request'
+);
+
+-- 17-20. Recognition linkage statuses
 select is(
   (select recognition_status from public.list_my_contributor_pull_requests(50, 'all', true) where github_item_id = 884105),
   'counted',
@@ -320,14 +361,14 @@ select is(
   'Merged private repo PR #108 reports private_repo_ineligible'
 );
 
--- 18. Status filter works
+-- 21. Status filter works
 select is(
   (select count(*)::integer from public.list_my_contributor_pull_requests(50, 'changes_requested', true)),
   1,
   'status filter returns only matching pull requests'
 );
 
--- 19. Unauthorized user (Bob) is NOT a member of private project -> cannot see even his own PR in private repo
+-- 22. Unauthorized user (Bob) is NOT a member of private project -> cannot see private repo PR
 select set_config('request.jwt.claims', '{"sub":"88000000-0000-4000-8000-000000000002","role":"authenticated","aal":"aal1"}', true);
 
 select is(
@@ -336,13 +377,21 @@ select is(
   'Unauthorized non-member cannot view private repository PRs'
 );
 
--- 20. Cross-user isolation: Cara cannot see any of Alice PRs
+-- 23. Cross-user isolation: Cara cannot see any of Alice PRs
 select set_config('request.jwt.claims', '{"sub":"88000000-0000-4000-8000-000000000003","role":"authenticated","aal":"aal1"}', true);
 
 select is(
   (select count(*)::integer from public.list_my_contributor_pull_requests(50, 'all', true)),
   0,
   'Separate authenticated user sees zero PRs authored by other contributors'
+);
+
+-- 24. Invalid status filter raises 22023
+select throws_ok(
+  $$select * from public.list_my_contributor_pull_requests(50, 'invalid_status', true)$$,
+  '22023',
+  'Invalid pull request status filter',
+  'Invalid status filter raises SQLSTATE 22023'
 );
 
 select * from finish();

@@ -101,14 +101,13 @@ export default async function ContributePage({ searchParams }: ContributePagePro
   const { user, isVerifiedUser, verifiedGithubUsername } = viewerState;
 
   // On the public /contribute hub, never expose private repository pull requests.
-  const myPublicPullRequests =
-    isVerifiedUser && verifiedGithubUsername
-      ? await listMyContributorPullRequests({
-          includePrivate: false,
-          limit: 6,
-          onSetupIssue: recordSetupIssue,
-        })
-      : [];
+  const myPublicPullRequests = isVerifiedUser
+    ? await listMyContributorPullRequests({
+        includePrivate: false,
+        limit: 6,
+        onSetupIssue: recordSetupIssue,
+      })
+    : [];
 
   const categories = [...new Set(projects.map((project) => project.category))].sort();
   const technologies = [...new Set(projects.flatMap((project) => project.technologies))].sort();

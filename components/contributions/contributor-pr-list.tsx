@@ -52,7 +52,7 @@ export function ContributorPullRequestList({
 }: ContributorPullRequestListProps) {
   const summary = summarizeContributorPullRequests(pullRequests);
 
-  if (!verifiedGithubUsername) {
+  if (!verifiedGithubUsername && pullRequests.length === 0) {
     return (
       <Card className="p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
