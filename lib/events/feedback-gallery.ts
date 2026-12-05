@@ -69,6 +69,7 @@ export interface EventGalleryPhotoRecord {
   status: PhotoStatus;
   archived_at: string | null;
   removed_at: string | null;
+  storage_deleted_at: string | null;
   removal_reason: string | null;
   created_at: string;
   updated_at: string;
@@ -93,7 +94,7 @@ export interface PublicEventEngagementData {
   feedbackIsClosed: boolean;
   hasSubmittedFeedback: boolean;
   albums: Array<EventGalleryAlbumRecord & { photos: EventGalleryPhotoRecord[] }>;
-  pendingRemovalPhotoIds: string[];
+  pendingRemovalRequests: Record<string, PhotoRemovalRequestType>;
 }
 
 export interface AdminEventEngagementData {
@@ -102,7 +103,8 @@ export interface AdminEventEngagementData {
   submissions: EventFeedbackSubmissionRecord[];
   albums: EventGalleryAlbumRecord[];
   photos: EventGalleryPhotoRecord[];
-  removalRequests: EventPhotoRemovalRequestRecord[];
+  pendingRemovalRequests: EventPhotoRemovalRequestRecord[];
+  resolvedRemovalRequests: EventPhotoRemovalRequestRecord[];
 }
 
 const EMPTY_SUMMARY: EventFeedbackSummary = {
@@ -112,6 +114,12 @@ const EMPTY_SUMMARY: EventFeedbackSummary = {
   average_rating: 0,
   rating_distribution: { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 },
 };
+
+const PHOTO_SELECT_COLUMNS =
+  "id, event_id, album_id, storage_path, mime_type, byte_size, caption, alt_text, photographer_credit, display_order, consent_status, consent_notes, visibility, status, archived_at, removed_at, storage_deleted_at, removal_reason, created_at, updated_at";
+
+const REMOVAL_REQUEST_COLUMNS =
+  "id, photo_id, event_id, requester_id, request_type, reason, status, resolution_notes, resolved_at, created_at";
 
 function mapFeedbackFormRow(row: Record<string, unknown>): EventFeedbackFormRecord {
   return {
@@ -147,9 +155,7 @@ export async function loadPublicEventEngagement(
         .order("created_at", { ascending: true }),
       supabase
         .from("event_gallery_photos")
-        .select(
-          "id, event_id, album_id, storage_path, mime_type, byte_size, caption, alt_text, photographer_credit, display_order, consent_status, consent_notes, visibility, status, archived_at, removed_at, removal_reason, created_at, updated_at",
-        )
+        .select(PHOTO_SELECT_COLUMNS)
         .eq("event_id", eventId)
         .eq("status", "active")
         .eq("consent_status", "verified")
@@ -166,7 +172,7 @@ export async function loadPublicEventEngagement(
       userId
         ? supabase
             .from("event_photo_removal_requests")
-            .select("photo_id")
+            .select("photo_id, request_type")
             .eq("event_id", eventId)
             .eq("requester_id", userId)
             .eq("status", "pending")
@@ -190,6 +196,14 @@ export async function loadPublicEventEngagement(
     }
   }
 
+  const pendingRemovalRequests: Record<string, PhotoRemovalRequestType> = {};
+  for (const row of (requestsResult.data ?? []) as Array<{
+    photo_id: string;
+    request_type: PhotoRemovalRequestType;
+  }>) {
+    pendingRemovalRequests[row.photo_id] = row.request_type;
+  }
+
   const feedbackIsClosed = feedbackForm
     ? !feedbackForm.is_open ||
       (feedbackForm.closes_at !== null &&
@@ -206,9 +220,7 @@ export async function loadPublicEventEngagement(
         photos: photosByAlbum.get(album.id) ?? [],
       }))
       .filter((album) => album.photos.length > 0),
-    pendingRemovalPhotoIds: (
-      (requestsResult.data ?? []) as Array<{ photo_id: string }>
-    ).map((row) => row.photo_id),
+    pendingRemovalRequests,
   };
 }
 
@@ -216,51 +228,66 @@ export async function loadAdminEventEngagement(
   supabase: SupabaseClient,
   eventId: string,
 ): Promise<AdminEventEngagementData> {
-  const [formResult, summaryResult, submissionsResult, albumsResult, photosResult, requestsResult] =
-    await Promise.all([
-      supabase
-        .from("event_feedback_forms")
-        .select("event_id, is_open, allow_anonymous, audience, prompt_intro, questions, closes_at, updated_at")
-        .eq("event_id", eventId)
-        .maybeSingle(),
-      supabase.rpc("get_event_feedback_summary", { p_event_id: eventId }),
-      supabase
-        .from("event_feedback_submissions")
-        .select("id, event_id, is_anonymous, respondent_id, overall_rating, answers, written_feedback, submitted_at")
-        .eq("event_id", eventId)
-        .order("submitted_at", { ascending: false })
-        .limit(100),
-      supabase
-        .from("event_gallery_albums")
-        .select("id, event_id, title, description, visibility, display_order, is_archived, created_at, updated_at")
-        .eq("event_id", eventId)
-        .order("display_order", { ascending: true })
-        .order("created_at", { ascending: true }),
-      supabase
-        .from("event_gallery_photos")
-        .select(
-          "id, event_id, album_id, storage_path, mime_type, byte_size, caption, alt_text, photographer_credit, display_order, consent_status, consent_notes, visibility, status, archived_at, removed_at, removal_reason, created_at, updated_at",
-        )
-        .eq("event_id", eventId)
-        .order("display_order", { ascending: true })
-        .order("created_at", { ascending: true }),
-      supabase
-        .from("event_photo_removal_requests")
-        .select("id, photo_id, event_id, requester_id, request_type, reason, status, resolution_notes, resolved_at, created_at")
-        .eq("event_id", eventId)
-        .order("created_at", { ascending: false })
-        .limit(100),
-    ]);
+  const [
+    formResult,
+    summaryResult,
+    submissionsResult,
+    albumsResult,
+    photosResult,
+    pendingRequestsResult,
+    resolvedRequestsResult,
+  ] = await Promise.all([
+    supabase
+      .from("event_feedback_forms")
+      .select("event_id, is_open, allow_anonymous, audience, prompt_intro, questions, closes_at, updated_at")
+      .eq("event_id", eventId)
+      .maybeSingle(),
+    supabase.rpc("get_event_feedback_summary", { p_event_id: eventId }),
+    supabase
+      .from("event_feedback_submissions")
+      .select("id, event_id, is_anonymous, respondent_id, overall_rating, answers, written_feedback, submitted_at")
+      .eq("event_id", eventId)
+      .order("submitted_at", { ascending: false })
+      .limit(100),
+    supabase
+      .from("event_gallery_albums")
+      .select("id, event_id, title, description, visibility, display_order, is_archived, created_at, updated_at")
+      .eq("event_id", eventId)
+      .order("display_order", { ascending: true })
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("event_gallery_photos")
+      .select(PHOTO_SELECT_COLUMNS)
+      .eq("event_id", eventId)
+      .order("display_order", { ascending: true })
+      .order("created_at", { ascending: true }),
+    // Load ALL pending removal requests oldest-first so resolved history never hides open requests
+    supabase
+      .from("event_photo_removal_requests")
+      .select(REMOVAL_REQUEST_COLUMNS)
+      .eq("event_id", eventId)
+      .eq("status", "pending")
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("event_photo_removal_requests")
+      .select(REMOVAL_REQUEST_COLUMNS)
+      .eq("event_id", eventId)
+      .neq("status", "pending")
+      .order("resolved_at", { ascending: false })
+      .limit(100),
+  ]);
 
   const rawSubmissions = (submissionsResult.data ?? []) as EventFeedbackSubmissionRecord[];
-  const rawRequests = (requestsResult.data ?? []) as EventPhotoRemovalRequestRecord[];
+  const rawPendingRequests = (pendingRequestsResult.data ?? []) as EventPhotoRemovalRequestRecord[];
+  const rawResolvedRequests = (resolvedRequestsResult.data ?? []) as EventPhotoRemovalRequestRecord[];
 
   const profileIds = Array.from(
     new Set([
       ...rawSubmissions
         .map((s) => (s.is_anonymous ? null : s.respondent_id))
         .filter((id): id is string => Boolean(id)),
-      ...rawRequests.map((r) => r.requester_id),
+      ...rawPendingRequests.map((r) => r.requester_id),
+      ...rawResolvedRequests.map((r) => r.requester_id),
     ]),
   );
 
@@ -276,6 +303,13 @@ export async function loadAdminEventEngagement(
       }
     }
   }
+
+  const attachRequesterName = (
+    request: EventPhotoRemovalRequestRecord,
+  ): EventPhotoRemovalRequestRecord => ({
+    ...request,
+    requester_name: profileMap.get(request.requester_id) ?? "Verified user",
+  });
 
   return {
     feedbackForm: formResult.data
@@ -294,9 +328,7 @@ export async function loadAdminEventEngagement(
     })),
     albums: (albumsResult.data ?? []) as EventGalleryAlbumRecord[],
     photos: (photosResult.data ?? []) as EventGalleryPhotoRecord[],
-    removalRequests: rawRequests.map((r) => ({
-      ...r,
-      requester_name: profileMap.get(r.requester_id) ?? "Verified user",
-    })),
+    pendingRemovalRequests: rawPendingRequests.map(attachRequesterName),
+    resolvedRemovalRequests: rawResolvedRequests.map(attachRequesterName),
   };
 }

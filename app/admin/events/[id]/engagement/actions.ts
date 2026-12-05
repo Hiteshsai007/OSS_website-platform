@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { requireEventManager } from "@/lib/auth/require-event-manager";
 import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 import {
@@ -19,6 +20,54 @@ import {
 export interface AdminEngagementActionResult {
   ok: boolean;
   message: string;
+}
+
+async function purgeRemovedPhotoStorage(
+  supabase: Awaited<ReturnType<typeof requireEventManager>>,
+  photoId: string,
+  storagePath: string,
+): Promise<{ purged: boolean; warning?: string }> {
+  if (!storagePath) {
+    return {
+      purged: false,
+      warning:
+        "Photo is marked removed, but its storage path was missing. Use Retry storage purge from the Photos section.",
+    };
+  }
+
+  const secretClient = createSupabaseSecretClient();
+  if (!secretClient) {
+    return {
+      purged: false,
+      warning:
+        "Photo is hidden and marked removed in the database, but storage deletion could not run because SUPABASE_SECRET_KEY is unavailable. Use Retry storage purge once configured.",
+    };
+  }
+
+  const { error: removeError } = await secretClient.storage
+    .from("event-gallery-media")
+    .remove([storagePath]);
+
+  if (removeError) {
+    return {
+      purged: false,
+      warning: `Photo is hidden and marked removed, but deleting the underlying file failed (${removeError.message}). Use Retry storage purge to complete deletion.`,
+    };
+  }
+
+  const { error: markError } = await supabase.rpc(
+    "mark_event_gallery_photo_storage_deleted",
+    { p_photo_id: photoId },
+  );
+
+  if (markError) {
+    return {
+      purged: false,
+      warning: `Storage file deleted, but recording purge confirmation failed (${markError.message}).`,
+    };
+  }
+
+  return { purged: true };
 }
 
 export async function saveEventFeedbackFormAction(payload: {
@@ -143,18 +192,24 @@ export async function updateEventGalleryPhotoAction(payload: {
     return { ok: false, message: error.message };
   }
 
-  // Purge underlying binary from private storage when organizer permanently removes a photo
-  if (parsed.data.status === "removed" && payload.storagePath) {
-    const secretClient = createSupabaseSecretClient();
-    if (secretClient) {
-      await secretClient.storage
-        .from("event-gallery-media")
-        .remove([payload.storagePath]);
-    }
-  }
-
   revalidatePath(`/admin/events/${payload.eventId}/engagement`);
   revalidatePath(`/events/${payload.eventSlug}`);
+
+  if (parsed.data.status === "removed") {
+    const purgeResult = await purgeRemovedPhotoStorage(
+      supabase,
+      parsed.data.photoId,
+      payload.storagePath,
+    );
+    if (!purgeResult.purged) {
+      return {
+        ok: false,
+        message: purgeResult.warning ?? "Storage deletion is still pending.",
+      };
+    }
+    return { ok: true, message: "Photo removed and underlying storage file purged." };
+  }
+
   return { ok: true, message: "Photo settings updated." };
 }
 
@@ -162,6 +217,7 @@ export async function resolveEventPhotoRemovalRequestAction(payload: {
   eventId: string;
   eventSlug: string;
   requestId: string;
+  photoId: string;
   storagePath?: string | null;
   decision: PhotoRemovalDecision;
   resolutionNotes: string;
@@ -187,16 +243,64 @@ export async function resolveEventPhotoRemovalRequestAction(payload: {
     return { ok: false, message: error.message };
   }
 
-  if (parsed.data.decision === "approved_removed" && payload.storagePath) {
-    const secretClient = createSupabaseSecretClient();
-    if (secretClient) {
-      await secretClient.storage
-        .from("event-gallery-media")
-        .remove([payload.storagePath]);
+  revalidatePath(`/admin/events/${payload.eventId}/engagement`);
+  revalidatePath(`/events/${payload.eventSlug}`);
+
+  if (parsed.data.decision === "approved_removed") {
+    const purgeResult = await purgeRemovedPhotoStorage(
+      supabase,
+      payload.photoId,
+      payload.storagePath ?? "",
+    );
+    if (!purgeResult.purged) {
+      return {
+        ok: false,
+        message: purgeResult.warning ?? "Storage deletion is still pending.",
+      };
     }
+    return {
+      ok: true,
+      message: "Photo removal approved and underlying storage file purged.",
+    };
   }
+
+  return { ok: true, message: "Photo request resolved." };
+}
+
+export async function retryPurgeGalleryPhotoStorageAction(payload: {
+  eventId: string;
+  eventSlug: string;
+  photoId: string;
+  storagePath: string;
+}): Promise<AdminEngagementActionResult> {
+  const parsed = z
+    .object({
+      eventId: z.string().uuid(),
+      photoId: z.string().uuid(),
+      storagePath: z.string().min(1),
+    })
+    .safeParse(payload);
+
+  if (!parsed.success) {
+    return { ok: false, message: "Invalid photo storage purge request." };
+  }
+
+  const supabase = await requireEventManager();
+  const purgeResult = await purgeRemovedPhotoStorage(
+    supabase,
+    parsed.data.photoId,
+    parsed.data.storagePath,
+  );
 
   revalidatePath(`/admin/events/${payload.eventId}/engagement`);
   revalidatePath(`/events/${payload.eventSlug}`);
-  return { ok: true, message: "Photo request resolved." };
+
+  if (!purgeResult.purged) {
+    return {
+      ok: false,
+      message: purgeResult.warning ?? "Could not delete underlying storage file.",
+    };
+  }
+
+  return { ok: true, message: "Removed photo storage file purged." };
 }

@@ -2,8 +2,6 @@ import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { buildEventIcs, sanitizeIcsFilename } from "@/lib/events/calendar";
 
-export const dynamic = "force-dynamic";
-
 function resolveSiteUrl(request: Request): string {
   const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
   if (configured) {

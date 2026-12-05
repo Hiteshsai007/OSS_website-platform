@@ -192,7 +192,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
               <EventGallery
                 albums={engagement.albums}
                 isAuthenticated={Boolean(user && user.email_confirmed_at)}
-                pendingRemovalPhotoIds={engagement.pendingRemovalPhotoIds}
+                pendingRemovalRequests={engagement.pendingRemovalRequests}
                 slug={event.slug}
               />
             </section>

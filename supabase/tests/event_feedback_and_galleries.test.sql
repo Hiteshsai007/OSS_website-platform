@@ -1,6 +1,6 @@
 begin;
 
-select plan(30);
+select plan(33);
 
 -- Seed test users: manager, member attendee, non-member participant, and another member
 insert into auth.users (
@@ -331,7 +331,7 @@ select is(
   'organizer feedback summary aggregates anonymous and identified responses accurately'
 );
 
--- 11. Precautionary consent withdrawal immediately hides public photo
+-- 11. Participant submits archive_request, then escalates to consent_withdrawn which immediately hides photo
 select set_config(
   'request.jwt.claims',
   '{"sub":"54000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
@@ -341,10 +341,19 @@ select set_config(
 select lives_ok(
   $$select public.submit_event_photo_removal_request(
     (select id from public.event_gallery_photos where caption = 'Opening keynote' limit 1),
-    'consent_withdrawn',
-    'I am in the front row and withdraw photo consent.'
+    'archive_request',
+    'Please consider archiving this photo after the event.'
   )$$,
-  'signed-in visitor can submit a consent withdrawal request for a visible photo'
+  'signed-in visitor can submit an initial archive request for a visible photo'
+);
+
+select lives_ok(
+  $$select public.submit_event_photo_removal_request(
+    (select id from public.event_gallery_photos where caption = 'Opening keynote' limit 1),
+    'consent_withdrawn',
+    'I am in the front row and withdraw photo consent immediately.'
+  )$$,
+  'participant with a pending archive_request can escalate it to immediate consent_withdrawn'
 );
 
 -- Immediately check anon visibility: public photo must now be hidden!
@@ -357,7 +366,7 @@ select is(
   'consent withdrawal immediately hides the photo from public view pending organizer review'
 );
 
--- 12. Organizer resolves removal request with approved_removed and audit trail
+-- 12. Organizer resolves removal request with approved_removed, marks storage deleted, and checks audit trail
 reset role;
 set local role authenticated;
 select set_config(
@@ -380,6 +389,18 @@ select is(
   (select status from public.event_gallery_photos where caption = 'Opening keynote' limit 1),
   'removed',
   'approved_removed transitions the photo status to removed'
+);
+
+select lives_ok(
+  $$select public.mark_event_gallery_photo_storage_deleted(
+    (select id from public.event_gallery_photos where caption = 'Opening keynote' limit 1)
+  )$$,
+  'AAL2 event manager can record durable storage purge confirmation for removed photo'
+);
+
+select ok(
+  (select storage_deleted_at is not null from public.event_gallery_photos where caption = 'Opening keynote' limit 1),
+  'storage_deleted_at is recorded after storage file purge'
 );
 
 select ok(

@@ -5,29 +5,29 @@ import type {
   EventGalleryAlbumRecord,
   EventGalleryPhotoRecord,
 } from "@/lib/events/feedback-gallery";
+import type { PhotoRemovalRequestType } from "@/lib/events/feedback-gallery-schema";
 import { requestEventPhotoRemovalAction } from "./engagement-actions";
 
 interface EventGalleryProps {
   slug: string;
   albums: Array<EventGalleryAlbumRecord & { photos: EventGalleryPhotoRecord[] }>;
   isAuthenticated: boolean;
-  pendingRemovalPhotoIds: string[];
+  pendingRemovalRequests: Record<string, PhotoRemovalRequestType>;
 }
 
 export function EventGallery({
   slug,
   albums,
   isAuthenticated,
-  pendingRemovalPhotoIds: initialPendingIds,
+  pendingRemovalRequests: initialPendingRequests,
 }: EventGalleryProps) {
   const [activePhotoId, setActivePhotoId] = useState<string | null>(null);
-  const [requestType, setRequestType] = useState<
-    "consent_withdrawn" | "archive_request" | "removal_request"
-  >("consent_withdrawn");
+  const [requestType, setRequestType] =
+    useState<PhotoRemovalRequestType>("consent_withdrawn");
   const [reason, setReason] = useState("");
-  const [pendingIds, setPendingIds] = useState<Set<string>>(
-    () => new Set(initialPendingIds),
-  );
+  const [pendingRequests, setPendingRequests] = useState<
+    Record<string, PhotoRemovalRequestType>
+  >(() => ({ ...initialPendingRequests }));
   const [hiddenPhotoIds, setHiddenPhotoIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -49,6 +49,7 @@ export function EventGallery({
   function handleRequestSubmit(
     event: React.FormEvent<HTMLFormElement>,
     photoId: string,
+    effectiveType: PhotoRemovalRequestType,
   ) {
     event.preventDefault();
     setFeedback(null);
@@ -56,13 +57,13 @@ export function EventGallery({
     startTransition(async () => {
       const result = await requestEventPhotoRemovalAction(slug, {
         photoId,
-        requestType,
+        requestType: effectiveType,
         reason,
       });
 
       if (result.ok) {
-        setPendingIds((prev) => new Set(prev).add(photoId));
-        if (requestType === "consent_withdrawn") {
+        setPendingRequests((prev) => ({ ...prev, [photoId]: effectiveType }));
+        if (effectiveType === "consent_withdrawn") {
           setHiddenPhotoIds((prev) => new Set(prev).add(photoId));
         }
         setActivePhotoId(null);
@@ -107,7 +108,14 @@ export function EventGallery({
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {visiblePhotos.map((photo) => {
                 const isRequestOpen = activePhotoId === photo.id;
-                const hasPendingRequest = pendingIds.has(photo.id);
+                const existingPendingType = pendingRequests[photo.id];
+                const canEscalateToConsentWithdrawal =
+                  existingPendingType !== undefined &&
+                  existingPendingType !== "consent_withdrawn";
+                const effectiveRequestType: PhotoRemovalRequestType =
+                  canEscalateToConsentWithdrawal
+                    ? "consent_withdrawn"
+                    : requestType;
 
                 return (
                   <figure
@@ -137,51 +145,65 @@ export function EventGallery({
 
                       {isAuthenticated ? (
                         <div className="border-t border-zinc-800 pt-2.5">
-                          {hasPendingRequest ? (
+                          {existingPendingType === "consent_withdrawn" ? (
                             <p className="text-xs text-amber-300">
-                              Removal/consent request pending organizer review.
+                              Consent withdrawal pending organizer review.
                             </p>
                           ) : !isRequestOpen ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActivePhotoId(photo.id);
-                                setRequestType("consent_withdrawn");
-                                setReason("");
-                                setFeedback(null);
-                              }}
-                              className="text-xs font-medium text-zinc-400 underline underline-offset-4 hover:text-zinc-200"
-                            >
-                              Withdraw consent / request removal
-                            </button>
+                            <div className="space-y-1.5">
+                              {canEscalateToConsentWithdrawal ? (
+                                <p className="text-xs text-amber-300">
+                                  Archive/removal request pending organizer review.
+                                </p>
+                              ) : null}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActivePhotoId(photo.id);
+                                  setRequestType("consent_withdrawn");
+                                  setReason("");
+                                  setFeedback(null);
+                                }}
+                                className="text-xs font-medium text-zinc-400 underline underline-offset-4 hover:text-zinc-200"
+                              >
+                                {canEscalateToConsentWithdrawal
+                                  ? "Withdraw photo consent immediately"
+                                  : "Withdraw consent / request removal"}
+                              </button>
+                            </div>
                           ) : (
                             <form
-                              onSubmit={(e) => handleRequestSubmit(e, photo.id)}
+                              onSubmit={(e) =>
+                                handleRequestSubmit(e, photo.id, effectiveRequestType)
+                              }
                               className="space-y-2.5"
                             >
-                              <select
-                                aria-label="Photo request type"
-                                value={requestType}
-                                onChange={(e) =>
-                                  setRequestType(
-                                    e.target.value as
-                                      | "consent_withdrawn"
-                                      | "archive_request"
-                                      | "removal_request",
-                                  )
-                                }
-                                className="w-full rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100"
-                              >
-                                <option value="consent_withdrawn">
-                                  Withdraw photo consent (immediate hide)
-                                </option>
-                                <option value="removal_request">
-                                  Request permanent removal
-                                </option>
-                                <option value="archive_request">
-                                  Request archive from public view
-                                </option>
-                              </select>
+                              {canEscalateToConsentWithdrawal ? (
+                                <p className="text-xs font-medium text-rose-300">
+                                  Escalate pending request to immediate consent withdrawal
+                                </p>
+                              ) : (
+                                <select
+                                  aria-label="Photo request type"
+                                  value={requestType}
+                                  onChange={(e) =>
+                                    setRequestType(
+                                      e.target.value as PhotoRemovalRequestType,
+                                    )
+                                  }
+                                  className="w-full rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100"
+                                >
+                                  <option value="consent_withdrawn">
+                                    Withdraw photo consent (immediate hide)
+                                  </option>
+                                  <option value="removal_request">
+                                    Request permanent removal
+                                  </option>
+                                  <option value="archive_request">
+                                    Request archive from public view
+                                  </option>
+                                </select>
+                              )}
                               <textarea
                                 rows={2}
                                 required

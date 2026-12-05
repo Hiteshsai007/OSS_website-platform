@@ -205,6 +205,7 @@ create table public.event_gallery_photos (
     check (status in ('active', 'archived', 'removed')),
   archived_at timestamptz,
   removed_at timestamptz,
+  storage_deleted_at timestamptz,
   removal_reason text check (removal_reason is null or char_length(removal_reason) <= 500),
   uploaded_by uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now(),
@@ -983,6 +984,7 @@ declare
   photo_row public.event_gallery_photos%rowtype;
   album_row public.event_gallery_albums%rowtype;
   ev_row public.events%rowtype;
+  existing_request public.event_photo_removal_requests%rowtype;
   request_id uuid;
 begin
   if auth.role() is distinct from 'authenticated' or actor_id is null then
@@ -1042,16 +1044,33 @@ begin
     raise exception 'Photo not found or unavailable' using errcode = '22023';
   end if;
 
-  begin
+  select * into existing_request
+  from public.event_photo_removal_requests
+  where photo_id = photo_row.id
+    and requester_id = actor_id
+    and status = 'pending'
+  for update;
+
+  if found then
+    if p_request_type = 'consent_withdrawn'
+       and existing_request.request_type <> 'consent_withdrawn' then
+      -- Escalate existing pending archive/removal request to immediate consent withdrawal
+      update public.event_photo_removal_requests
+      set request_type = 'consent_withdrawn',
+          reason = normalized_reason
+      where id = existing_request.id
+      returning id into request_id;
+    else
+      raise exception 'You already have a pending request for this photo' using errcode = '23505';
+    end if;
+  else
     insert into public.event_photo_removal_requests (
       photo_id, event_id, requester_id, request_type, reason, status
     ) values (
       photo_row.id, photo_row.event_id, actor_id, p_request_type, normalized_reason, 'pending'
     )
     returning id into request_id;
-  exception when unique_violation then
-    raise exception 'You already have a pending request for this photo' using errcode = '23505';
-  end;
+  end if;
 
   -- Privacy-first precautionary takedown: immediately hide photo when consent is withdrawn
   if p_request_type = 'consent_withdrawn' then
@@ -1177,3 +1196,47 @@ $$;
 
 revoke all on function public.resolve_event_photo_removal_request(uuid, text, text, boolean) from public, anon;
 grant execute on function public.resolve_event_photo_removal_request(uuid, text, text, boolean) to authenticated;
+
+-- 16. Organizer RPC: Record durable confirmation that a removed photo's storage object was deleted
+create or replace function public.mark_event_gallery_photo_storage_deleted(
+  p_photo_id uuid
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  actor_id uuid := (select auth.uid());
+  updated_id uuid;
+begin
+  if not public.can_manage_events_mfa() then
+    raise exception 'Verified event manager permission with MFA is required'
+      using errcode = '42501';
+  end if;
+
+  update public.event_gallery_photos
+  set storage_deleted_at = coalesce(storage_deleted_at, now())
+  where id = p_photo_id
+    and status = 'removed'
+  returning id into updated_id;
+
+  if updated_id is null then
+    raise exception 'Removed gallery photo not found' using errcode = '22023';
+  end if;
+
+  insert into public.audit_logs (actor_id, action, target_type, target_id, metadata)
+  values (
+    actor_id,
+    'event_gallery_photo.storage_purged',
+    'event_gallery_photo',
+    updated_id::text,
+    '{}'::jsonb
+  );
+
+  return updated_id;
+end;
+$$;
+
+revoke all on function public.mark_event_gallery_photo_storage_deleted(uuid) from public, anon;
+grant execute on function public.mark_event_gallery_photo_storage_deleted(uuid) to authenticated;

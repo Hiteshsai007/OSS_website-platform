@@ -13,8 +13,6 @@ import {
   mimeTypeToExtension,
 } from "@/lib/events/feedback-gallery-schema";
 
-export const dynamic = "force-dynamic";
-
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -66,7 +64,7 @@ export async function POST(
   }
 
   const [{ data: canManage, error: permError }, mfaResult] = await Promise.all([
-    supabase.rpc("has_permission", { permission_key: "events.manage" }),
+    supabase.rpc("has_permission", { required_permission: "events.manage" }),
     supabase.auth.mfa?.getAuthenticatorAssuranceLevel
       ? supabase.auth.mfa.getAuthenticatorAssuranceLevel()
       : Promise.resolve({ data: { currentLevel: null }, error: null }),

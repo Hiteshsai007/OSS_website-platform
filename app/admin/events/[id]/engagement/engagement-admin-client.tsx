@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type {
   AdminEventEngagementData,
@@ -18,6 +18,7 @@ import type {
 } from "@/lib/events/feedback-gallery-schema";
 import {
   resolveEventPhotoRemovalRequestAction,
+  retryPurgeGalleryPhotoStorageAction,
   saveEventFeedbackFormAction,
   saveEventGalleryAlbumAction,
   updateEventGalleryPhotoAction,
@@ -27,6 +28,19 @@ interface EngagementAdminClientProps {
   eventId: string;
   eventSlug: string;
   data: AdminEventEngagementData;
+}
+
+interface QuestionDraft extends FeedbackQuestion {
+  editorKey: string;
+  optionsText: string;
+}
+
+function toQuestionDrafts(questions: FeedbackQuestion[]): QuestionDraft[] {
+  return questions.map((q, index) => ({
+    ...q,
+    editorKey: `existing-${index}`,
+    optionsText: (q.options ?? []).join(", "),
+  }));
 }
 
 export function EngagementAdminClient({
@@ -41,7 +55,8 @@ export function EngagementAdminClient({
     text: string;
   } | null>(null);
 
-  // Feedback form configuration state
+  // Feedback form configuration state with stable editor keys & raw options text
+  const nextQuestionKeyRef = useRef(data.feedbackForm?.questions.length ?? 0);
   const [isOpen, setIsOpen] = useState(data.feedbackForm?.is_open ?? true);
   const [allowAnonymous, setAllowAnonymous] = useState(
     data.feedbackForm?.allow_anonymous ?? true,
@@ -52,8 +67,8 @@ export function EngagementAdminClient({
   const [promptIntro, setPromptIntro] = useState(
     data.feedbackForm?.prompt_intro ?? "",
   );
-  const [questions, setQuestions] = useState<FeedbackQuestion[]>(
-    data.feedbackForm?.questions ?? [],
+  const [questions, setQuestions] = useState<QuestionDraft[]>(() =>
+    toQuestionDrafts(data.feedbackForm?.questions ?? []),
   );
 
   // New album form state
@@ -63,8 +78,12 @@ export function EngagementAdminClient({
     useState<GalleryVisibility>("public");
   const [albumOrder, setAlbumOrder] = useState(data.albums.length);
 
-  // Bulk upload state
+  // Bulk upload state (auto-falls back to first available album whenever albums arrive)
   const [uploadAlbumId, setUploadAlbumId] = useState(data.albums[0]?.id ?? "");
+  const effectiveUploadAlbumId =
+    uploadAlbumId && data.albums.some((album) => album.id === uploadAlbumId)
+      ? uploadAlbumId
+      : (data.albums[0]?.id ?? "");
   const [uploadConsent, setUploadConsent] =
     useState<PhotoConsentStatus>("pending");
   const [uploadVisibility, setUploadVisibility] =
@@ -75,40 +94,56 @@ export function EngagementAdminClient({
   const [uploadFiles, setUploadFiles] = useState<FileList | null>(null);
   const [isUploading, setIsUploading] = useState(false);
 
-  // Photo lookup map for removal requests
   const photoById = new Map<string, EventGalleryPhotoRecord>(
     data.photos.map((photo) => [photo.id, photo]),
   );
 
   function addQuestion() {
-    const nextIndex = questions.length + 1;
+    const keyNum = nextQuestionKeyRef.current++;
     setQuestions((prev) => [
       ...prev,
       {
-        id: `question_${nextIndex}`,
+        editorKey: `added-${keyNum}`,
+        id: `question_${prev.length + 1}`,
         label: "",
         type: "rating",
         required: false,
+        optionsText: "",
       },
     ]);
   }
 
   function updateQuestion(
-    index: number,
-    patch: Partial<FeedbackQuestion>,
+    editorKey: string,
+    patch: Partial<QuestionDraft>,
   ) {
     setQuestions((prev) =>
-      prev.map((q, idx) => (idx === index ? { ...q, ...patch } : q)),
+      prev.map((q) => (q.editorKey === editorKey ? { ...q, ...patch } : q)),
     );
   }
 
-  function removeQuestion(index: number) {
-    setQuestions((prev) => prev.filter((_, idx) => idx !== index));
+  function removeQuestion(editorKey: string) {
+    setQuestions((prev) => prev.filter((q) => q.editorKey !== editorKey));
   }
 
   function handleSaveFeedbackForm(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBanner(null);
+
+    const normalizedQuestions: FeedbackQuestion[] = questions.map((q) => ({
+      id: q.id,
+      label: q.label,
+      type: q.type,
+      required: q.required,
+      ...(q.type === "multiple_choice"
+        ? {
+            options: q.optionsText
+              .split(",")
+              .map((item) => item.trim())
+              .filter(Boolean),
+          }
+        : {}),
+    }));
 
     startTransition(async () => {
       const result = await saveEventFeedbackFormAction({
@@ -118,7 +153,7 @@ export function EngagementAdminClient({
         allowAnonymous,
         audience,
         promptIntro,
-        questions,
+        questions: normalizedQuestions,
         closesAt: data.feedbackForm?.closes_at ?? null,
       });
       setBanner({
@@ -179,7 +214,7 @@ export function EngagementAdminClient({
 
   async function handleBulkUpload(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!uploadAlbumId || !uploadFiles || uploadFiles.length === 0) {
+    if (!effectiveUploadAlbumId || !uploadFiles || uploadFiles.length === 0) {
       setBanner({
         tone: "error",
         text: "Select a destination album and at least one image file.",
@@ -191,7 +226,7 @@ export function EngagementAdminClient({
     setIsUploading(true);
     try {
       const formData = new FormData();
-      formData.set("albumId", uploadAlbumId);
+      formData.set("albumId", effectiveUploadAlbumId);
       formData.set("consentStatus", uploadConsent);
       formData.set("visibility", uploadVisibility);
       formData.set("photographerCredit", uploadCredit);
@@ -319,9 +354,9 @@ export function EngagementAdminClient({
               </button>
             </div>
 
-            {questions.map((question, idx) => (
+            {questions.map((question) => (
               <div
-                key={`${question.id}-${idx}`}
+                key={question.editorKey}
                 className="space-y-3 rounded-lg border border-border bg-background p-4 text-sm"
               >
                 <div className="grid gap-3 sm:grid-cols-3">
@@ -329,7 +364,7 @@ export function EngagementAdminClient({
                     type="text"
                     value={question.id}
                     onChange={(e) =>
-                      updateQuestion(idx, {
+                      updateQuestion(question.editorKey, {
                         id: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""),
                       })
                     }
@@ -342,12 +377,12 @@ export function EngagementAdminClient({
                     aria-label="Question type"
                     onChange={(e) => {
                       const nextType = e.target.value as FeedbackQuestionType;
-                      updateQuestion(idx, {
+                      updateQuestion(question.editorKey, {
                         type: nextType,
-                        options:
+                        optionsText:
                           nextType === "multiple_choice"
-                            ? (question.options ?? ["Yes", "No"])
-                            : undefined,
+                            ? (question.optionsText || "Yes, No")
+                            : "",
                       });
                     }}
                     className="rounded border border-border bg-surface px-2.5 py-1.5 text-xs"
@@ -362,14 +397,16 @@ export function EngagementAdminClient({
                         type="checkbox"
                         checked={question.required}
                         onChange={(e) =>
-                          updateQuestion(idx, { required: e.target.checked })
+                          updateQuestion(question.editorKey, {
+                            required: e.target.checked,
+                          })
                         }
                       />
                       <span>Required</span>
                     </label>
                     <button
                       type="button"
-                      onClick={() => removeQuestion(idx)}
+                      onClick={() => removeQuestion(question.editorKey)}
                       className="text-xs text-rose-400 hover:underline"
                     >
                       Remove
@@ -379,7 +416,9 @@ export function EngagementAdminClient({
                 <input
                   type="text"
                   value={question.label}
-                  onChange={(e) => updateQuestion(idx, { label: e.target.value })}
+                  onChange={(e) =>
+                    updateQuestion(question.editorKey, { label: e.target.value })
+                  }
                   placeholder="Question text..."
                   aria-label="Question label"
                   className="w-full rounded border border-border bg-surface px-2.5 py-1.5 text-sm"
@@ -387,13 +426,10 @@ export function EngagementAdminClient({
                 {question.type === "multiple_choice" ? (
                   <input
                     type="text"
-                    value={(question.options ?? []).join(", ")}
+                    value={question.optionsText}
                     onChange={(e) =>
-                      updateQuestion(idx, {
-                        options: e.target.value
-                          .split(",")
-                          .map((item) => item.trim())
-                          .filter(Boolean),
+                      updateQuestion(question.editorKey, {
+                        optionsText: e.target.value,
                       })
                     }
                     placeholder="Comma-separated options (e.g. Beginner, Intermediate, Advanced)"
@@ -582,7 +618,7 @@ export function EngagementAdminClient({
             <h3 className="text-sm font-semibold">Bulk upload photos (up to 20 images, 10 MB each)</h3>
             <div className="grid gap-3 sm:grid-cols-3">
               <select
-                value={uploadAlbumId}
+                value={effectiveUploadAlbumId}
                 onChange={(e) => setUploadAlbumId(e.target.value)}
                 aria-label="Destination album"
                 className="rounded border border-border bg-surface px-3 py-2 text-sm"
@@ -665,7 +701,8 @@ export function EngagementAdminClient({
           <div className="space-y-4">
             {data.photos.map((photo) => (
               <PhotoEditorRow
-                key={photo.id}
+                // Key includes updated_at so server refreshes reset local form state cleanly
+                key={`${photo.id}-${photo.updated_at}`}
                 albums={data.albums}
                 eventId={eventId}
                 eventSlug={eventSlug}
@@ -675,7 +712,7 @@ export function EngagementAdminClient({
                     tone: result.ok ? "success" : "error",
                     text: result.message,
                   });
-                  if (result.ok) router.refresh();
+                  router.refresh();
                 }}
               />
             ))}
@@ -684,21 +721,22 @@ export function EngagementAdminClient({
       </section>
 
       {/* SECTION 4: Photo Consent Withdrawal & Removal Request Queue */}
-      <section className="space-y-4 rounded-xl border border-border bg-surface p-6">
+      <section className="space-y-6 rounded-xl border border-border bg-surface p-6">
         <div>
           <h2 className="text-lg font-semibold">
-            Photo consent &amp; removal requests ({data.removalRequests.length})
+            Pending photo consent &amp; removal requests ({data.pendingRemovalRequests.length})
           </h2>
           <p className="mt-1 text-sm text-muted">
             Consent withdrawal requests immediately hide photos from public and member
-            views pending organizer review.
+            views pending organizer review. All pending requests are shown oldest-first.
           </p>
         </div>
-        {data.removalRequests.length === 0 ? (
-          <p className="text-sm text-muted">No removal or consent requests submitted.</p>
+
+        {data.pendingRemovalRequests.length === 0 ? (
+          <p className="text-sm text-muted">No pending photo requests.</p>
         ) : (
           <div className="space-y-3">
-            {data.removalRequests.map((request) => (
+            {data.pendingRemovalRequests.map((request) => (
               <RemovalRequestRow
                 key={request.id}
                 eventId={eventId}
@@ -710,12 +748,36 @@ export function EngagementAdminClient({
                     tone: result.ok ? "success" : "error",
                     text: result.message,
                   });
-                  if (result.ok) router.refresh();
+                  router.refresh();
                 }}
               />
             ))}
           </div>
         )}
+
+        {data.resolvedRemovalRequests.length > 0 ? (
+          <div className="space-y-3 border-t border-border pt-5">
+            <h3 className="text-sm font-semibold text-muted">
+              Recent resolved requests ({data.resolvedRemovalRequests.length})
+            </h3>
+            {data.resolvedRemovalRequests.map((request) => (
+              <RemovalRequestRow
+                key={request.id}
+                eventId={eventId}
+                eventSlug={eventSlug}
+                photo={photoById.get(request.photo_id)}
+                request={request}
+                onResult={(result) => {
+                  setBanner({
+                    tone: result.ok ? "success" : "error",
+                    text: result.message,
+                  });
+                  router.refresh();
+                }}
+              />
+            ))}
+          </div>
+        ) : null}
       </section>
     </div>
   );
@@ -746,6 +808,9 @@ function PhotoEditorRow({
   const [removalReason, setRemovalReason] = useState(photo.removal_reason ?? "");
   const [isPending, startTransition] = useTransition();
 
+  const needsStoragePurge =
+    photo.status === "removed" && photo.storage_deleted_at === null;
+
   function handleSave(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     startTransition(async () => {
@@ -769,6 +834,18 @@ function PhotoEditorRow({
     });
   }
 
+  function handleRetryStoragePurge() {
+    startTransition(async () => {
+      const result = await retryPurgeGalleryPhotoStorageAction({
+        eventId,
+        eventSlug,
+        photoId: photo.id,
+        storagePath: photo.storage_path,
+      });
+      onResult(result);
+    });
+  }
+
   return (
     <form
       onSubmit={handleSave}
@@ -783,8 +860,17 @@ function PhotoEditorRow({
             className="h-24 w-full rounded object-cover"
           />
         ) : (
-          <div className="flex h-24 items-center justify-center rounded border border-border text-xs text-muted">
-            Removed
+          <div className="flex h-24 flex-col items-center justify-center rounded border border-border p-2 text-center text-xs text-muted">
+            <span>Removed</span>
+            {needsStoragePurge ? (
+              <span className="mt-1 text-[10px] text-amber-300">
+                File purge pending
+              </span>
+            ) : (
+              <span className="mt-1 text-[10px] text-emerald-300">
+                File purged
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -888,13 +974,25 @@ function PhotoEditorRow({
           ) : null}
         </div>
 
-        <button
-          type="submit"
-          disabled={isPending}
-          className="rounded border border-border bg-surface px-3 py-1 text-xs font-medium hover:border-foreground/40 disabled:opacity-60"
-        >
-          {isPending ? "Saving..." : "Update photo"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="submit"
+            disabled={isPending}
+            className="rounded border border-border bg-surface px-3 py-1 text-xs font-medium hover:border-foreground/40 disabled:opacity-60"
+          >
+            {isPending ? "Saving..." : "Update photo"}
+          </button>
+          {needsStoragePurge ? (
+            <button
+              type="button"
+              onClick={handleRetryStoragePurge}
+              disabled={isPending}
+              className="rounded border border-amber-500/50 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-60"
+            >
+              Retry storage purge
+            </button>
+          ) : null}
+        </div>
       </div>
     </form>
   );
@@ -910,7 +1008,7 @@ function RemovalRequestRow({
   eventId: string;
   eventSlug: string;
   photo?: EventGalleryPhotoRecord;
-  request: AdminEventEngagementData["removalRequests"][number];
+  request: AdminEventEngagementData["pendingRemovalRequests"][number];
   onResult: (res: { ok: boolean; message: string }) => void;
 }) {
   const [decision, setDecision] = useState<PhotoRemovalDecision>("approved_removed");
@@ -925,6 +1023,7 @@ function RemovalRequestRow({
         eventId,
         eventSlug,
         requestId: request.id,
+        photoId: request.photo_id,
         storagePath: photo?.storage_path ?? null,
         decision,
         resolutionNotes: notes,
