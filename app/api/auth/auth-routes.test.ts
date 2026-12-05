@@ -134,6 +134,40 @@ describe("auth API routes", () => {
     expect(json.data.registered).toBe(true);
   });
 
+  it("blocks registration with 403 REGISTRATION_DISABLED when paused in platform settings", async () => {
+    createSupabaseServerClientMock.mockResolvedValue({
+      rpc: vi.fn().mockResolvedValue({
+        data: [
+          {
+            key: "operations.public_registration",
+            category: "operations",
+            value: {
+              enabled: false,
+              disabled_message: "Public signups paused for semester rollover.",
+            },
+            version: 2,
+            updated_at: "2026-12-04T10:00:00.000Z",
+          },
+        ],
+        error: null,
+      }),
+    });
+
+    const res = await registerPost(
+      jsonRequest("http://localhost:3000/api/auth/register", {
+        displayName: "Tarun N",
+        email: "tarun@svit.edu.in",
+        password: "Password123",
+      }),
+    );
+
+    expect(res.status).toBe(403);
+    const json = await res.json();
+    expect(json.success).toBe(false);
+    expect(json.error.code).toBe("REGISTRATION_DISABLED");
+    expect(json.error.message).toBe("Public signups paused for semester rollover.");
+  });
+
   it("signs out suspended users immediately during login", async () => {
     const signOut = vi.fn().mockResolvedValue({ error: null });
     createSupabaseServerClientMock.mockResolvedValue({

@@ -2,6 +2,7 @@ import { after, type NextRequest } from "next/server";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { sendAuthNotification } from "@/lib/email/auth-notifications";
 import { apiError } from "@/lib/http/api-response";
+import { getAdaptiveCaptchaPolicy } from "@/lib/platform-settings";
 import { consumeSharedRateLimit, extractClientIp } from "@/lib/security/rate-limit";
 import { verifyTurnstileToken } from "@/lib/security/turnstile";
 import { createSupabaseSecretClient } from "@/lib/supabase/secret";
@@ -191,19 +192,25 @@ export async function enforceProtection({
   rateLimits: RateLimitRule[];
 }): Promise<Response | null> {
   const remoteIp = extractClientIp(request);
-  const captcha = await verifyTurnstileToken({
-    token: turnstileToken,
-    remoteIp,
-  });
-  if (!captcha.valid) {
-    return apiError(
-      "BOT_VERIFICATION_FAILED",
-      captcha.reason ?? "Bot verification failed. Please retry.",
-      400,
-    );
+  const captchaPolicy = await getAdaptiveCaptchaPolicy();
+
+  if (captchaPolicy.mode === "always") {
+    const captcha = await verifyTurnstileToken({
+      token: turnstileToken,
+      remoteIp,
+    });
+    if (!captcha.valid) {
+      return apiError(
+        "BOT_VERIFICATION_FAILED",
+        captcha.reason ?? "Bot verification failed. Please retry.",
+        400,
+      );
+    }
   }
 
   const limitClient = createSupabaseSecretClient() ?? supabase ?? null;
+  let evaluatedRules = 0;
+  let maxAttemptsUsed = 0;
 
   for (const rule of rateLimits) {
     // Do not collapse requests lacking client IP headers into a single shared global bucket.
@@ -211,6 +218,7 @@ export async function enforceProtection({
       continue;
     }
 
+    evaluatedRules += 1;
     const result = await consumeSharedRateLimit({
       supabase: limitClient,
       scope: rule.scope,
@@ -219,6 +227,10 @@ export async function enforceProtection({
       windowSeconds: rule.windowSeconds,
       lockSeconds: rule.lockSeconds,
     });
+    const attemptsUsed = Math.max(1, rule.maxAttempts - result.remaining);
+    if (attemptsUsed > maxAttemptsUsed) {
+      maxAttemptsUsed = attemptsUsed;
+    }
     if (!result.allowed) {
       return apiError(
         "RATE_LIMITED",
@@ -226,6 +238,28 @@ export async function enforceProtection({
         429,
         { "Retry-After": String(result.retryAfterSeconds) },
       );
+    }
+  }
+
+  if (captchaPolicy.mode === "adaptive") {
+    const hasToken = Boolean(turnstileToken && turnstileToken.trim().length > 0);
+    const shouldVerify =
+      hasToken ||
+      evaluatedRules === 0 ||
+      maxAttemptsUsed >= captchaPolicy.failure_threshold;
+
+    if (shouldVerify) {
+      const captcha = await verifyTurnstileToken({
+        token: turnstileToken,
+        remoteIp,
+      });
+      if (!captcha.valid) {
+        return apiError(
+          "BOT_VERIFICATION_FAILED",
+          captcha.reason ?? "Bot verification failed. Please retry.",
+          400,
+        );
+      }
     }
   }
 

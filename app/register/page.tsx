@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthCard } from "@/components/auth/auth-card";
 import { AuthForm } from "@/components/auth/auth-form";
+import { Alert } from "@/components/ui/alert";
 import { getVerifiedAccountContext } from "@/lib/auth/account-guard";
 import { getSafeReturnPath } from "@/lib/auth/redirect";
+import { getPublicRegistrationPolicy } from "@/lib/platform-settings";
 
 export const metadata: Metadata = {
   title: "Create an account",
@@ -25,13 +28,30 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
     redirect(redirectTo);
   }
 
+  const registrationPolicy = await getPublicRegistrationPolicy();
+
   return (
     <AuthCard
       description="Register an account to submit proposals, request issues, and apply for events."
       eyebrow="New account"
       title="Create an account"
     >
-      <AuthForm mode="register" redirectTo={redirectTo} />
+      {registrationPolicy.enabled ? (
+        <AuthForm mode="register" redirectTo={redirectTo} />
+      ) : (
+        <div className="space-y-4">
+          <Alert title="Registration paused" variant="warning">
+            {registrationPolicy.disabled_message}
+          </Alert>
+          <p className="text-sm text-muted">
+            Already have an account?{" "}
+            <Link className="font-semibold text-accent-fg underline" href="/login">
+              Sign in instead
+            </Link>
+            .
+          </p>
+        </div>
+      )}
     </AuthCard>
   );
 }

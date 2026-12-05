@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getSafeReturnPath } from "@/lib/auth/redirect";
 import { enforceProtection, normalizeEmail, parseJsonBody } from "@/lib/auth/route-helpers";
 import { apiError, apiSuccess } from "@/lib/http/api-response";
+import { getPublicRegistrationPolicy } from "@/lib/platform-settings";
 import { recordSecurityAudit } from "@/lib/security/audit";
 import { extractClientIp } from "@/lib/security/rate-limit";
 import { createSupabaseSecretClient } from "@/lib/supabase/secret";
@@ -59,6 +60,19 @@ export async function POST(request: NextRequest) {
     ],
   });
   if (blocked) return blocked;
+
+  const registrationPolicy = await getPublicRegistrationPolicy(supabase);
+  if (!registrationPolicy.enabled) {
+    await recordSecurityAudit({
+      supabase: createSupabaseSecretClient() ?? supabase,
+      actorId: null,
+      action: "auth.register.blocked_by_platform_setting",
+      targetType: "system_setting",
+      targetId: "operations.public_registration",
+      metadata: { ip },
+    });
+    return apiError("REGISTRATION_DISABLED", registrationPolicy.disabled_message, 403);
+  }
 
   const nextPath = getSafeReturnPath(validated.data.redirectPath ?? null, request.nextUrl.origin);
   const emailRedirectTo = `${request.nextUrl.origin}/auth/callback?next=${encodeURIComponent(nextPath)}`;

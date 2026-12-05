@@ -14,6 +14,7 @@ import {
   SCORING_METHODOLOGY_VERSION,
   type LeaderboardPeriodType,
 } from "@/lib/contributions/scoring-methodology";
+import { getPublicPlatformSettings } from "@/lib/platform-settings";
 import type { PublicSetupIssue } from "@/lib/supabase/public-fallback";
 
 export const instant = false;
@@ -50,11 +51,14 @@ export default async function LeaderboardPage({
   const requestedPeriodKey = readParam(sp.key) || undefined;
 
   let setupIssue: PublicSetupIssue | null = null;
-  const data = await getLeaderboardPageData(periodType, requestedPeriodKey, {
-    onSetupIssue: (issue) => {
-      setupIssue ??= issue;
-    },
-  });
+  const [data, publicSettings] = await Promise.all([
+    getLeaderboardPageData(periodType, requestedPeriodKey, {
+      onSetupIssue: (issue) => {
+        setupIssue ??= issue;
+      },
+    }),
+    getPublicPlatformSettings(),
+  ]);
 
   return (
     <PageShell
@@ -263,10 +267,10 @@ export default async function LeaderboardPage({
                   <tr key={rule.sourceType}>
                     <td className="px-3 py-2.5 font-medium text-foreground">{rule.label}</td>
                     <td className="px-3 py-2.5 text-right font-mono font-semibold text-accent-fg">
-                      +{rule.basePoints}
+                      +{publicSettings.scoringWeights[rule.sourceType] ?? rule.basePoints}
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono text-muted">
-                      {rule.dailyUtcCap}/day
+                      {publicSettings.scoringDailyCaps[rule.sourceType] ?? rule.dailyUtcCap}/day
                     </td>
                     <td className="px-3 py-2.5 text-muted">{rule.verificationSummary}</td>
                   </tr>

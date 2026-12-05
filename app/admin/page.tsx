@@ -18,11 +18,11 @@ const availableTools = [
   ["Announcements", "/admin/announcements"],
   ["Sponsors", "/admin/sponsors"],
   ["Homepage content", "/admin/homepage"],
+  ["Platform settings", "/admin/settings"],
 ] as const;
 
 const upcomingTools = [
   "Analytics",
-  "Platform settings",
 ] as const;
 
 export default function AdminPage() {

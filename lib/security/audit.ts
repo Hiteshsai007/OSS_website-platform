@@ -4,6 +4,7 @@ export type SecurityAuditAction =
   | "auth.login"
   | "auth.login_failed"
   | "auth.register"
+  | "auth.register.blocked_by_platform_setting"
   | "auth.logout"
   | "auth.logout_all"
   | "auth.password_reset_requested"
