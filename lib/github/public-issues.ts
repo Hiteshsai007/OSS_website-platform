@@ -298,15 +298,17 @@ export async function fetchPublicGitHubPullRequests(
     };
   }
 
-  // Query GitHub's dedicated Pull Requests endpoint so Issues and PRs are never conflated.
-  const maxPullPages = 5;
+  // Query GitHub's dedicated Pull Requests endpoint separately for open and closed/merged PRs
+  // so high-volume historical merged/closed PRs can never push older open PRs out of the window,
+  // and Issues and PRs are never conflated.
+  const maxOpenPages = 5;
   const rawPulls: unknown[] = [];
   let pullsFetchOk = true;
   let pullsComplete = false;
 
-  for (let page = 1; page <= maxPullPages; page += 1) {
+  for (let page = 1; page <= maxOpenPages; page += 1) {
     const pageRes = await fetchPublicJson(
-      `/repos/${fullName}/pulls?state=all&per_page=100&page=${page}&sort=updated&direction=desc`,
+      `/repos/${fullName}/pulls?state=open&per_page=100&page=${page}&sort=updated&direction=desc`,
       fetcher,
     );
     if (pageRes.status === 403 || pageRes.status === 429) {
@@ -327,6 +329,26 @@ export async function fetchPublicGitHubPullRequests(
     }
   }
 
+  if (pullsFetchOk) {
+    const closedRes = await fetchPublicJson(
+      `/repos/${fullName}/pulls?state=closed&per_page=100&page=1&sort=updated&direction=desc`,
+      fetcher,
+    );
+    if (closedRes.status === 403 || closedRes.status === 429) {
+      rateLimited = true;
+      pullsFetchOk = false;
+      pullsComplete = false;
+    } else if (!closedRes.ok || !Array.isArray(closedRes.data)) {
+      pullsFetchOk = false;
+      pullsComplete = false;
+    } else {
+      rawPulls.push(...closedRes.data);
+      if (closedRes.data.length >= 100) {
+        pullsComplete = false;
+      }
+    }
+  }
+
   const seenNumbers = new Set<number>();
   const pullRequests: PublicGitHubPullRequestItem[] = [];
   for (const item of rawPulls) {
@@ -336,6 +358,7 @@ export async function fetchPublicGitHubPullRequests(
     seenNumbers.add(parsed.data.number);
     pullRequests.push(parsed.data);
   }
+  pullRequests.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
 
   const snapshot: PublicGitHubPullRequestsSnapshot = {
     ok: pullsFetchOk,

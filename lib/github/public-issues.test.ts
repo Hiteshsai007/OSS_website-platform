@@ -370,7 +370,7 @@ describe("public GitHub issue reader & URL parser", () => {
           { status: 200 },
         );
       }
-      if (url.includes("/pulls?state=all") && url.includes("page=1")) {
+      if (url.includes("/pulls?state=open") && url.includes("page=1")) {
         return new Response(
           JSON.stringify([
             {
@@ -386,6 +386,22 @@ describe("public GitHub issue reader & URL parser", () => {
               created_at: "2026-12-01T10:00:00Z",
               updated_at: "2026-12-03T10:00:00Z",
             },
+            {
+              id: 2004,
+              number: 14,
+              title: "Duplicate PR number",
+              html_url: "https://github.com/TestOrg/PrRepo/pull/14",
+              state: "open",
+              created_at: "2026-12-01T10:00:00Z",
+              updated_at: "2026-12-03T10:00:00Z",
+            },
+          ]),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/pulls?state=closed") && url.includes("page=1")) {
+        return new Response(
+          JSON.stringify([
             {
               id: 2002,
               number: 13,
@@ -411,15 +427,6 @@ describe("public GitHub issue reader & URL parser", () => {
               labels: [],
               created_at: "2026-11-28T10:00:00Z",
               updated_at: "2026-11-29T10:00:00Z",
-            },
-            {
-              id: 2004,
-              number: 14,
-              title: "Duplicate PR number",
-              html_url: "https://github.com/TestOrg/PrRepo/pull/14",
-              state: "open",
-              created_at: "2026-12-01T10:00:00Z",
-              updated_at: "2026-12-03T10:00:00Z",
             },
           ]),
           { status: 200 },
