@@ -240,6 +240,12 @@ export default async function ProjectDetailPage({ params }: ProjectDetailPagePro
                                   Issues
                                 </Link>
                                 <Link
+                                  className="text-accent-fg hover:underline"
+                                  href={`/projects/${project.slug}/repositories/${repoItem.slug}/pulls`}
+                                >
+                                  Pull Requests
+                                </Link>
+                                <Link
                                   className="text-muted hover:text-foreground hover:underline"
                                   href={`/projects/${project.slug}/repositories/${repoItem.slug}/board`}
                                 >
@@ -296,6 +302,16 @@ export default async function ProjectDetailPage({ params }: ProjectDetailPagePro
                       }
                     >
                       Repository issue tracker <ArrowRight aria-hidden="true" className="size-4" />
+                    </Link>
+                    <Link
+                      className={buttonClasses({ variant: "secondary", size: "md", className: "w-full justify-between" })}
+                      href={
+                        primaryRepository
+                          ? `/projects/${project.slug}/repositories/${primaryRepository.slug}/pulls`
+                          : `/projects/${project.slug}/pulls`
+                      }
+                    >
+                      Repository pull requests <ArrowRight aria-hidden="true" className="size-4" />
                     </Link>
                     {primaryRepository && (
                       <Link

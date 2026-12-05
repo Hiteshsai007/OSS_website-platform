@@ -379,21 +379,32 @@ const githubWorkItemColumns = [
 export async function listProjectGithubActivity(
   project: Project,
   itemType: ProjectGithubWorkItemType,
-  options?: { fallbackRepoFullName?: string | null; limit?: number },
+  options?: {
+    fallbackRepoFullName?: string | null;
+    githubRepositoryId?: number | null;
+    repositoryUrl?: string | null;
+    limit?: number;
+  },
 ): Promise<ProjectActivityResult> {
   const issueLimit = options?.limit ?? 12;
   const prPerStateLimit = options?.limit ?? 50;
+  const targetGithubRepositoryId =
+    options?.githubRepositoryId !== undefined
+      ? options.githubRepositoryId
+      : project.github_repository_id;
+  const targetRepositoryUrl =
+    options?.repositoryUrl !== undefined ? options.repositoryUrl : project.repository_url;
   let dbQuerySucceeded = false;
   let dbErrorMessage: string | null = null;
 
-  if (project.github_repository_id !== null) {
+  if (targetGithubRepositoryId !== null) {
     try {
       const supabase = await getSupabaseClient();
       if (itemType === "issue") {
         const { data, error } = await supabase
           .from("github_work_items")
           .select(githubWorkItemColumns)
-          .eq("github_repository_id", project.github_repository_id)
+          .eq("github_repository_id", targetGithubRepositoryId)
           .eq("item_type", "issue")
           .eq("state", "open")
           .eq("is_deleted", false)
@@ -420,7 +431,7 @@ export async function listProjectGithubActivity(
           supabase
             .from("github_work_items")
             .select(githubWorkItemColumns)
-            .eq("github_repository_id", project.github_repository_id)
+            .eq("github_repository_id", targetGithubRepositoryId)
             .eq("item_type", "pull_request")
             .eq("state", "open")
             .eq("is_deleted", false)
@@ -429,7 +440,7 @@ export async function listProjectGithubActivity(
           supabase
             .from("github_work_items")
             .select(githubWorkItemColumns)
-            .eq("github_repository_id", project.github_repository_id)
+            .eq("github_repository_id", targetGithubRepositoryId)
             .eq("item_type", "pull_request")
             .eq("state", "closed")
             .eq("is_deleted", false)
@@ -464,7 +475,7 @@ export async function listProjectGithubActivity(
     }
   }
 
-  const parsedRepo = parseGitHubRepositoryUrl(project.repository_url);
+  const parsedRepo = parseGitHubRepositoryUrl(targetRepositoryUrl);
   const repoFullName = parsedRepo?.fullName ?? options?.fallbackRepoFullName ?? null;
 
   // Never query unauthenticated public GitHub endpoints for non-public projects.
@@ -473,7 +484,7 @@ export async function listProjectGithubActivity(
       items: [],
       error: dbErrorMessage,
       rateLimited: false,
-      source: project.github_repository_id !== null ? "database" : "none",
+      source: targetGithubRepositoryId !== null ? "database" : "none",
     };
   }
 
