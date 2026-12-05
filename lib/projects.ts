@@ -383,6 +383,7 @@ export async function listProjectGithubActivity(
     fallbackRepoFullName?: string | null;
     githubRepositoryId?: number | null;
     repositoryUrl?: string | null;
+    githubLastSyncedAt?: string | null;
     limit?: number;
   },
 ): Promise<ProjectActivityResult> {
@@ -394,6 +395,10 @@ export async function listProjectGithubActivity(
       : project.github_repository_id;
   const targetRepositoryUrl =
     options?.repositoryUrl !== undefined ? options.repositoryUrl : project.repository_url;
+  const targetGithubLastSyncedAt =
+    options?.githubLastSyncedAt !== undefined
+      ? options.githubLastSyncedAt
+      : project.github_synced_at;
   let dbQuerySucceeded = false;
   let dbErrorMessage: string | null = null;
 
@@ -491,7 +496,7 @@ export async function listProjectGithubActivity(
   if (itemType === "issue") {
     const snapshot = await fetchPublicGitHubRepoSnapshot(repoFullName);
     if (!snapshot.ok) {
-      if (dbQuerySucceeded && project.github_synced_at !== null && !snapshot.rateLimited) {
+      if (dbQuerySucceeded && targetGithubLastSyncedAt !== null && !snapshot.rateLimited) {
         return {
           items: [],
           error: null,
@@ -536,7 +541,7 @@ export async function listProjectGithubActivity(
 
   const prSnapshot = await fetchPublicGitHubPullRequests(repoFullName);
   if (!prSnapshot.ok) {
-    if (dbQuerySucceeded && project.github_synced_at !== null && !prSnapshot.rateLimited) {
+    if (dbQuerySucceeded && targetGithubLastSyncedAt !== null && !prSnapshot.rateLimited) {
       return {
         items: [],
         error: null,

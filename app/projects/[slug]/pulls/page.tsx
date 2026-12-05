@@ -26,9 +26,20 @@ export default async function ProjectShortcutPullsPage({
     parseGitHubRepositoryUrl(`https://github.com/${workspace.repository.full_name}`)?.htmlUrl ??
     null;
 
+  const primaryRepo = parseGitHubRepositoryUrl(project.repository_url);
+  const selectedRepo = parseGitHubRepositoryUrl(repoUrl);
+  const isPrimaryRepository =
+    project.github_repository_id !== null && workspace.repository.github_repository_id !== null
+      ? project.github_repository_id === workspace.repository.github_repository_id
+      : primaryRepo !== null && selectedRepo !== null &&
+        primaryRepo.fullName.toLowerCase() === selectedRepo.fullName.toLowerCase();
+  const syncedAt = workspace.repository.github_last_synced_at ??
+    (isPrimaryRepository ? project.github_synced_at : null);
+
   const pullRequestsResult = await listProjectGithubActivity(project, "pull_request", {
     fallbackRepoFullName: workspace.repository.full_name,
     githubRepositoryId: workspace.repository.github_repository_id,
+    githubLastSyncedAt: syncedAt,
     repositoryUrl: repoUrl,
   });
 
@@ -40,7 +51,7 @@ export default async function ProjectShortcutPullsPage({
         key={`${project.id}-${workspace.repository.id}`}
         pullRequests={pullRequestsResult.items}
         repositoryUrl={repoUrl}
-        syncedAt={workspace.repository.github_last_synced_at ?? project.github_synced_at}
+        syncedAt={syncedAt}
       />
     </RepositoryWorkspaceShell>
   );
