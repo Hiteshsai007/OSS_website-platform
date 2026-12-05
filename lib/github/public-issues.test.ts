@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   fetchPublicGitHubIssueDetail,
+  fetchPublicGitHubPullRequests,
   fetchPublicGitHubRepoSnapshot,
   parseGitHubRepositoryUrl,
 } from "./public-issues";
@@ -352,5 +353,131 @@ describe("public GitHub issue reader & URL parser", () => {
     const recovered = await fetchPublicGitHubIssueDetail("TestOrg/RateLimitedThread", 9, fetcher);
     expect(recovered?.comments).toHaveLength(110);
     expect(recovered?.commentsComplete).toBe(true);
+  });
+
+  it("fetches open, merged, and closed pull requests from GitHub's dedicated /pulls endpoint and deduplicates by number", async () => {
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/repos/TestOrg/PrRepo")) {
+        return new Response(
+          JSON.stringify({
+            id: 99,
+            name: "PrRepo",
+            full_name: "TestOrg/PrRepo",
+            html_url: "https://github.com/TestOrg/PrRepo",
+            private: false,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/pulls?state=all") && url.includes("page=1")) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 2001,
+              number: 14,
+              title: "Add project PR list",
+              html_url: "https://github.com/TestOrg/PrRepo/pull/14",
+              state: "open",
+              draft: false,
+              merged_at: null,
+              user: { login: "ananya" },
+              labels: [{ id: 1, name: "feature", color: "0e8a16" }],
+              created_at: "2026-12-01T10:00:00Z",
+              updated_at: "2026-12-03T10:00:00Z",
+            },
+            {
+              id: 2002,
+              number: 13,
+              title: "Fix mobile nav spacing",
+              html_url: "https://github.com/TestOrg/PrRepo/pull/13",
+              state: "closed",
+              draft: false,
+              merged_at: "2026-12-02T15:00:00Z",
+              user: { login: "rohan" },
+              labels: [],
+              created_at: "2026-11-30T10:00:00Z",
+              updated_at: "2026-12-02T15:00:00Z",
+            },
+            {
+              id: 2003,
+              number: 12,
+              title: "WIP experimental theme",
+              html_url: "https://github.com/TestOrg/PrRepo/pull/12",
+              state: "closed",
+              draft: false,
+              merged_at: null,
+              user: { login: "dev" },
+              labels: [],
+              created_at: "2026-11-28T10:00:00Z",
+              updated_at: "2026-11-29T10:00:00Z",
+            },
+            {
+              id: 2004,
+              number: 14,
+              title: "Duplicate PR number",
+              html_url: "https://github.com/TestOrg/PrRepo/pull/14",
+              state: "open",
+              created_at: "2026-12-01T10:00:00Z",
+              updated_at: "2026-12-03T10:00:00Z",
+            },
+          ]),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+
+    const snapshot = await fetchPublicGitHubPullRequests("TestOrg/PrRepo", fetcher);
+    expect(snapshot.ok).toBe(true);
+    expect(snapshot.complete).toBe(true);
+    expect(snapshot.rateLimited).toBe(false);
+    expect(snapshot.pullRequests).toHaveLength(3);
+    expect(snapshot.pullRequests.map((pr) => ({ number: pr.number, state: pr.state, merged: Boolean(pr.merged_at) }))).toEqual([
+      { number: 14, state: "open", merged: false },
+      { number: 13, state: "closed", merged: true },
+      { number: 12, state: "closed", merged: false },
+    ]);
+  });
+
+  it("fails closed for private repositories and flags rate-limited pull request fetches", async () => {
+    const privateFetcher = vi.fn<typeof fetch>(async () =>
+      new Response(
+        JSON.stringify({
+          id: 100,
+          name: "PrivatePrRepo",
+          full_name: "SecretOrg/PrivatePrRepo",
+          html_url: "https://github.com/SecretOrg/PrivatePrRepo",
+          private: true,
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const privateSnapshot = await fetchPublicGitHubPullRequests("SecretOrg/PrivatePrRepo", privateFetcher);
+    expect(privateSnapshot.ok).toBe(false);
+    expect(privateSnapshot.pullRequests).toEqual([]);
+
+    const rateLimitedFetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/repos/TestOrg/RateLimitedPrRepo")) {
+        return new Response(
+          JSON.stringify({
+            id: 101,
+            name: "RateLimitedPrRepo",
+            full_name: "TestOrg/RateLimitedPrRepo",
+            html_url: "https://github.com/TestOrg/RateLimitedPrRepo",
+            private: false,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ message: "API rate limit exceeded" }), { status: 403 });
+    });
+
+    const limitedSnapshot = await fetchPublicGitHubPullRequests("TestOrg/RateLimitedPrRepo", rateLimitedFetcher);
+    expect(limitedSnapshot.ok).toBe(false);
+    expect(limitedSnapshot.rateLimited).toBe(true);
+    expect(limitedSnapshot.pullRequests).toEqual([]);
   });
 });

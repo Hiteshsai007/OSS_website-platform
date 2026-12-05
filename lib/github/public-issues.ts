@@ -15,6 +15,7 @@ type CacheEntry<T> = {
 };
 
 const listCache = new Map<string, CacheEntry<PublicGitHubRepoSnapshot>>();
+const pullRequestCache = new Map<string, CacheEntry<PublicGitHubPullRequestsSnapshot>>();
 const detailCache = new Map<string, CacheEntry<PublicGitHubIssueWithComments>>();
 
 const publicRepoSchema = z.object({
@@ -31,6 +32,38 @@ const publicRepoSchema = z.object({
 
 export type PublicGitHubIssueItem = z.infer<typeof githubIssueResponseSchema> & {
   comments?: number;
+};
+
+export const githubPullRequestResponseSchema = z.object({
+  id: z.number().int().positive(),
+  number: z.number().int().positive(),
+  title: z.string(),
+  html_url: z.string().url(),
+  state: z.enum(["open", "closed"]),
+  draft: z.boolean().optional(),
+  merged_at: z.string().nullable().optional(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  user: z.object({ login: z.string() }).nullable().optional(),
+  labels: z
+    .array(
+      z.object({
+        id: z.number().int().optional(),
+        name: z.string(),
+        color: z.string().optional(),
+      }),
+    )
+    .optional(),
+});
+
+export type PublicGitHubPullRequestItem = z.infer<typeof githubPullRequestResponseSchema>;
+
+export type PublicGitHubPullRequestsSnapshot = {
+  ok: boolean;
+  complete: boolean;
+  pullRequests: PublicGitHubPullRequestItem[];
+  fetchedAt: string;
+  rateLimited: boolean;
 };
 
 export type PublicGitHubLabel = z.infer<typeof githubLabelResponseSchema>;
@@ -220,6 +253,100 @@ export async function fetchPublicGitHubRepoSnapshot(
 
   if (!rateLimited && issuesFetchOk) {
     listCache.set(cacheKey, {
+      value: snapshot,
+      expiresAt: Date.now() + cacheTtlMs,
+    });
+  }
+
+  return snapshot;
+}
+
+export async function fetchPublicGitHubPullRequests(
+  fullName: string,
+  fetcher: typeof fetch = fetch,
+): Promise<PublicGitHubPullRequestsSnapshot> {
+  const cacheKey = fullName.toLowerCase();
+  const cached = pullRequestCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
+  // Reuse an already-verified public repository check from listCache when fresh
+  // so parallel Issues + PR fetches do not duplicate the /repos/:fullName request.
+  const cachedRepoSnapshot = listCache.get(cacheKey);
+  let repoConfirmedPublic =
+    cachedRepoSnapshot !== undefined &&
+    cachedRepoSnapshot.expiresAt > Date.now() &&
+    cachedRepoSnapshot.value.repo?.private === false;
+  let rateLimited = false;
+
+  if (!repoConfirmedPublic) {
+    const repoRes = await fetchPublicJson(`/repos/${fullName}`, fetcher);
+    rateLimited = repoRes.status === 403 || repoRes.status === 429;
+    const repoParsed = repoRes.ok ? publicRepoSchema.safeParse(repoRes.data) : null;
+    repoConfirmedPublic = Boolean(repoParsed?.success && repoParsed.data.private === false);
+  }
+
+  // Fail closed: never expose pull request data unless GitHub explicitly confirms private === false.
+  if (!repoConfirmedPublic) {
+    return {
+      ok: false,
+      complete: false,
+      pullRequests: [],
+      fetchedAt: new Date().toISOString(),
+      rateLimited,
+    };
+  }
+
+  // Query GitHub's dedicated Pull Requests endpoint so Issues and PRs are never conflated.
+  const maxPullPages = 5;
+  const rawPulls: unknown[] = [];
+  let pullsFetchOk = true;
+  let pullsComplete = false;
+
+  for (let page = 1; page <= maxPullPages; page += 1) {
+    const pageRes = await fetchPublicJson(
+      `/repos/${fullName}/pulls?state=all&per_page=100&page=${page}&sort=updated&direction=desc`,
+      fetcher,
+    );
+    if (pageRes.status === 403 || pageRes.status === 429) {
+      rateLimited = true;
+      pullsFetchOk = false;
+      pullsComplete = false;
+      break;
+    }
+    if (!pageRes.ok || !Array.isArray(pageRes.data)) {
+      pullsFetchOk = false;
+      pullsComplete = false;
+      break;
+    }
+    rawPulls.push(...pageRes.data);
+    if (pageRes.data.length < 100) {
+      pullsComplete = true;
+      break;
+    }
+  }
+
+  const seenNumbers = new Set<number>();
+  const pullRequests: PublicGitHubPullRequestItem[] = [];
+  for (const item of rawPulls) {
+    const parsed = githubPullRequestResponseSchema.safeParse(item);
+    if (!parsed.success) continue;
+    if (seenNumbers.has(parsed.data.number)) continue;
+    seenNumbers.add(parsed.data.number);
+    pullRequests.push(parsed.data);
+  }
+
+  const snapshot: PublicGitHubPullRequestsSnapshot = {
+    ok: pullsFetchOk,
+    complete: pullsFetchOk && pullsComplete,
+    pullRequests,
+    fetchedAt: new Date().toISOString(),
+    rateLimited,
+  };
+
+  if (!rateLimited && pullsFetchOk) {
+    pullRequestCache.set(cacheKey, {
       value: snapshot,
       expiresAt: Date.now() + cacheTtlMs,
     });

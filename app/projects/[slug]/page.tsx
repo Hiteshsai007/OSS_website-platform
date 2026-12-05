@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -12,18 +13,19 @@ import {
 } from "lucide-react";
 import { PageShell } from "@/components/layout/page-shell";
 import { Reveal } from "@/components/motion/reveal";
+import {
+  ProjectActivitySkeleton,
+  ProjectGithubActivity,
+} from "@/components/projects/project-activity-sections";
 import { Badge, Chip, StatusBadge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/empty-state";
 import { VerificationBadges } from "@/components/ui/verification-badges";
 import {
   getProjectBySlug,
   listPublicProjectContributors,
-  listProjectGithubWorkItems,
   projectCategoryLabel,
   projectStatusLabel,
-  type ProjectGithubWorkItemType,
 } from "@/lib/projects";
 import { parseGitHubRepositoryUrl } from "@/lib/github/public-issues";
 import { listRepositoriesForProject } from "@/lib/issues/repository-service";
@@ -35,7 +37,6 @@ export const instant = false;
 
 type ProjectDetailPageProps = {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export async function generateMetadata({
@@ -54,17 +55,13 @@ export async function generateMetadata({
   };
 }
 
-export default async function ProjectDetailPage({ params, searchParams }: ProjectDetailPageProps) {
-  const [{ slug }, query] = await Promise.all([params, searchParams]);
-  const activityFilter = Array.isArray(query.activity) ? query.activity[0] : query.activity;
-  const activityType: ProjectGithubWorkItemType =
-    activityFilter === "pull_requests" ? "pull_request" : "issue";
+export default async function ProjectDetailPage({ params }: ProjectDetailPageProps) {
+  const { slug } = await params;
   const project = await getProjectBySlug(slug);
   if (!project) notFound();
 
   const supabase = await createSupabaseServerClient();
-  const [workItems, contributors, linkedRepositories, participationViewer] = await Promise.all([
-    listProjectGithubWorkItems(project, activityType),
+  const [contributors, linkedRepositories, participationViewer] = await Promise.all([
     listPublicProjectContributors(project.id),
     listRepositoriesForProject(supabase, project.id),
     getProjectParticipationViewerState(project.id, supabase),
@@ -272,85 +269,15 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
             )}
 
             <Reveal delayMs={100}>
-              <section aria-labelledby="project-activity-heading">
-                <div className="flex flex-wrap items-end justify-between gap-4">
-                  <div>
-                    <p className="font-mono text-xs uppercase tracking-widest text-muted">Synced from GitHub</p>
-                    <h2 className="mt-2 text-lg font-semibold" id="project-activity-heading">Project activity</h2>
-                  </div>
-                  {project.github_synced_at && (
-                    <p className="font-mono text-xs text-muted">
-                      Updated <time dateTime={project.github_synced_at}>{formatProjectDate(project.github_synced_at)}</time>
-                    </p>
-                  )}
-                </div>
-                <nav aria-label="Project activity type" className="mt-4 flex gap-2 border-b border-border">
-                  <ProjectActivityLink active={activityType === "issue"} href={`/projects/${project.slug}?activity=issues`}>
-                    Open issues
-                  </ProjectActivityLink>
-                  <ProjectActivityLink active={activityType === "pull_request"} href={`/projects/${project.slug}?activity=pull_requests`}>
-                    Open pull requests
-                  </ProjectActivityLink>
-                </nav>
-                {!project.repository_url && project.github_repository_id === null ? (
-                  <EmptyState
-                    className="mt-4 py-8"
-                    icon={GitPullRequest}
-                    title="GitHub activity is not available for this project."
-                  />
-                ) : workItems.length === 0 ? (
-                  <EmptyState
-                    className="mt-4 py-8"
-                    icon={GitPullRequest}
-                    title={`No open ${activityType === "issue" ? "issues" : "pull requests"} found for this repository.`}
-                  />
-                ) : (
-                  <ul className="divide-y divide-border rounded-b-xl border-x border-b border-border bg-surface px-4">
-                    {workItems.map((item) => (
-                      <li className="py-4" key={item.github_item_id}>
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="font-mono text-xs text-muted">
-                              {item.item_type === "issue" ? "Issue" : item.is_draft ? "Draft pull request" : "Pull request"}
-                              {" · "}#{item.item_number}
-                              {item.author_login ? ` · @${item.author_login}` : ""}
-                            </p>
-                            {item.item_type === "issue" && activityRepository ? (
-                              <Link
-                                className="mt-1 inline-block font-semibold text-foreground transition-colors hover:text-accent-fg"
-                                href={`/projects/${project.slug}/repositories/${activityRepository.slug}/issues/${item.item_number}?source=github`}
-                              >
-                                {item.title}
-                              </Link>
-                            ) : (
-                              <a
-                                className="mt-1 inline-block font-semibold text-foreground transition-colors hover:text-accent-fg"
-                                href={item.html_url}
-                                rel="noopener noreferrer"
-                                target="_blank"
-                              >
-                                {item.title}
-                              </a>
-                            )}
-                            {item.labels.length > 0 && (
-                              <ul aria-label={`${item.title} labels`} className="mt-2 flex flex-wrap gap-1.5">
-                                {item.labels.map((label) => (
-                                  <li key={label}>
-                                    <Badge>{label}</Badge>
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                          </div>
-                          <time className="shrink-0 font-mono text-xs text-muted" dateTime={item.updated_at}>
-                            Updated {formatProjectDate(item.updated_at)}
-                          </time>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
+              <Suspense fallback={<ProjectActivitySkeleton />} key={project.id}>
+                <ProjectGithubActivity
+                  activityRepositorySlug={activityRepository?.slug ?? null}
+                  fallbackRepoFullName={
+                    activityRepository?.full_name ?? primaryRepository?.full_name ?? null
+                  }
+                  project={project}
+                />
+              </Suspense>
             </Reveal>
           </div>
 
@@ -462,30 +389,6 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
         </div>
       </article>
     </PageShell>
-  );
-}
-
-function ProjectActivityLink({
-  active,
-  href,
-  children,
-}: {
-  active: boolean;
-  href: string;
-  children: string;
-}) {
-  return (
-    <Link
-      aria-current={active ? "page" : undefined}
-      className={`-mb-px inline-flex min-h-11 items-center border-b-2 px-3 text-sm font-semibold transition-colors ${
-        active
-          ? "border-accent-fg text-accent-fg"
-          : "border-transparent text-muted hover:text-foreground"
-      }`}
-      href={href}
-    >
-      {children}
-    </Link>
   );
 }
 
