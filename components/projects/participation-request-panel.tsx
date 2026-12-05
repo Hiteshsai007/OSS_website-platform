@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useEffect, useState, useTransition } from "react";
 import { Alert } from "@/components/ui/alert";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,7 +43,13 @@ export function ParticipationRequestPanel({
   const [formOpen, setFormOpen] = useState(false);
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
-  const [withdrawSuccess, setWithdrawSuccess] = useState<string | null>(null);
+  const [withdrawnRequestId, setWithdrawnRequestId] = useState<string | null>(
+    null,
+  );
+  const [withdrawMessage, setWithdrawMessage] = useState<string | null>(null);
+  const [dismissedSubmitId, setDismissedSubmitId] = useState<string | null>(
+    null,
+  );
   const [isWithdrawing, startWithdraw] = useTransition();
 
   const [submitState, submitAction, isSubmitting] = useActionState(
@@ -51,18 +57,36 @@ export function ParticipationRequestPanel({
     INITIAL_ACTION_STATE,
   );
 
+  // Refresh server props when a new submission succeeds so the active request card takes over cleanly
+  useEffect(() => {
+    if (submitState.status === "success") {
+      router.refresh();
+    }
+  }, [router, submitState.status, submitState.requestId]);
+
   const isEligible =
     (projectStatus === "planning" || projectStatus === "active") &&
     (projectVisibility === "public" || projectVisibility === "registered");
 
+  const activeRequest =
+    viewer.activeRequest && viewer.activeRequest.id !== withdrawnRequestId
+      ? viewer.activeRequest
+      : null;
+
+  const showSubmitSuccess =
+    !activeRequest &&
+    submitState.status === "success" &&
+    (submitState.requestId ?? "submitted") !== dismissedSubmitId;
+
   const handleWithdraw = () => {
-    if (!viewer.activeRequest) return;
+    if (!activeRequest) return;
+    const targetId = activeRequest.id;
     setWithdrawError(null);
-    setWithdrawSuccess(null);
+    setWithdrawMessage(null);
     startWithdraw(async () => {
       const result = await withdrawProjectParticipationRequestAction({
-        requestId: viewer.activeRequest!.id,
-        expectedVersion: viewer.activeRequest!.version,
+        requestId: targetId,
+        expectedVersion: activeRequest.version,
         projectId,
         projectSlug,
       });
@@ -71,7 +95,10 @@ export function ParticipationRequestPanel({
         return;
       }
       setConfirmWithdraw(false);
-      setWithdrawSuccess(result.message ?? "Participation request withdrawn.");
+      setWithdrawnRequestId(targetId);
+      setDismissedSubmitId(submitState.requestId ?? "submitted");
+      setFormOpen(false);
+      setWithdrawMessage(result.message ?? "Participation request withdrawn.");
       router.refresh();
     });
   };
@@ -154,21 +181,21 @@ export function ParticipationRequestPanel({
             <Alert variant="warning">
               Verify your email address before requesting to join a project.
             </Alert>
-          ) : viewer.activeRequest && !withdrawSuccess ? (
+          ) : activeRequest ? (
             <div className="space-y-3 rounded-xl border border-border bg-background p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <StatusBadge
-                  tone={participationStatusTone(viewer.activeRequest.status)}
+                  tone={participationStatusTone(activeRequest.status)}
                 >
-                  {participationStatusLabel(viewer.activeRequest.status)}
+                  {participationStatusLabel(activeRequest.status)}
                 </StatusBadge>
                 <span className="font-mono text-xs text-muted">
-                  Desired: {participationRoleLabel(viewer.activeRequest.desiredRole)}
+                  Desired: {participationRoleLabel(activeRequest.desiredRole)}
                 </span>
               </div>
               <p className="text-xs text-muted">
                 Submitted{" "}
-                {new Date(viewer.activeRequest.createdAt).toLocaleDateString()}
+                {new Date(activeRequest.createdAt).toLocaleDateString()}
                 . Maintainers have been notified.
               </p>
 
@@ -216,7 +243,7 @@ export function ParticipationRequestPanel({
                 )}
               </div>
             </div>
-          ) : submitState.status === "success" ? (
+          ) : showSubmitSuccess ? (
             <div className="space-y-3">
               <Alert title="Request submitted" variant="success">
                 {submitState.message}
@@ -230,13 +257,17 @@ export function ParticipationRequestPanel({
             </div>
           ) : (
             <div className="space-y-4">
-              {withdrawSuccess ? (
-                <Alert variant="info">{withdrawSuccess}</Alert>
+              {withdrawMessage ? (
+                <Alert variant="info">{withdrawMessage}</Alert>
               ) : null}
 
               {!formOpen ? (
                 <Button
-                  onClick={() => setFormOpen(true)}
+                  onClick={() => {
+                    setWithdrawMessage(null);
+                    setWithdrawError(null);
+                    setFormOpen(true);
+                  }}
                   type="button"
                   variant="primary"
                 >

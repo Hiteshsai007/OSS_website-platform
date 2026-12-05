@@ -117,8 +117,8 @@ describe("ParticipationRequestPanel", () => {
     ).toBeTruthy();
   });
 
-  it("renders active request status with two-step withdraw confirmation", () => {
-    render(
+  it("renders active request status with two-step withdraw confirmation and shows new requests after re-apply", async () => {
+    const { rerender } = render(
       <ParticipationRequestPanel
         {...BASE_PROPS}
         viewer={{
@@ -127,7 +127,7 @@ describe("ParticipationRequestPanel", () => {
           activeMembershipRole: null,
           canReviewRequests: false,
           activeRequest: {
-            id: "78200000-0000-0000-0000-000000000001",
+            id: "78200000-0000-4000-8000-000000000001",
             status: "submitted",
             desiredRole: "contributor",
             version: 1,
@@ -139,8 +139,30 @@ describe("ParticipationRequestPanel", () => {
 
     expect(screen.getByText("Submitted")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /withdraw request/i }));
+    fireEvent.click(screen.getByRole("button", { name: /confirm withdraw/i }));
+
+    rerender(
+      <ParticipationRequestPanel
+        {...BASE_PROPS}
+        viewer={{
+          authenticated: true,
+          emailVerified: true,
+          activeMembershipRole: null,
+          canReviewRequests: false,
+          activeRequest: {
+            id: "78200000-0000-4000-8000-000000000002",
+            status: "under_review",
+            desiredRole: "maintainer",
+            version: 2,
+            createdAt: "2026-12-04T01:00:00Z",
+          },
+        }}
+      />,
+    );
+
+    expect(await screen.findByText("Under review")).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: /confirm withdraw/i }),
+      screen.getByRole("button", { name: /withdraw request/i }),
     ).toBeTruthy();
   });
 });

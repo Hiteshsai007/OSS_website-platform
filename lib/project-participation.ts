@@ -396,7 +396,24 @@ export async function getProjectParticipationReviewQueue({
   }
 
   const rows = parsed.data;
-  const totalCount = rows[0]?.total_count ?? 0;
+  let totalCount = rows[0]?.total_count ?? 0;
+
+  // When a decision empties a page beyond page 1, the windowed RPC returns 0 rows.
+  // Fetch the exact filtered count via RLS so pagination and redirects stay accurate.
+  if (rows.length === 0 && safePage > 1) {
+    let countQuery = supabase
+      .from("project_participation_requests")
+      .select("id", { count: "exact", head: true })
+      .eq("project_id", projectId);
+    if (status) {
+      countQuery = countQuery.eq("status", status);
+    }
+    const { count } = await countQuery;
+    if (typeof count === "number") {
+      totalCount = count;
+    }
+  }
+
   const totalPages = Math.max(1, Math.ceil(totalCount / safePageSize));
   const historyMap = await loadHistoryMap(
     supabase,

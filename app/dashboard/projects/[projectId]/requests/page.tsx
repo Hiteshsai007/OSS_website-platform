@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { requireProjectParticipationReviewer } from "@/lib/auth/require-project-participation-reviewer";
 import { getProjectParticipationReviewQueue } from "@/lib/project-participation";
@@ -60,6 +60,20 @@ export default async function ProjectParticipationRequestsPage({
     pageSize: 20,
     supabase,
   });
+
+  if (!queue.loadError && page > queue.pagination.totalPages) {
+    const params = new URLSearchParams();
+    if (activeStatus) params.set("status", activeStatus);
+    if (queue.pagination.totalPages > 1) {
+      params.set("page", String(queue.pagination.totalPages));
+    }
+    const qs = params.toString();
+    redirect(
+      qs
+        ? `/dashboard/projects/${projectId}/requests?${qs}`
+        : `/dashboard/projects/${projectId}/requests`,
+    );
+  }
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">

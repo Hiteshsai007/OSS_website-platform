@@ -143,33 +143,37 @@ as $$
           and pm.status = 'active'
           and pm.role in ('lead', 'maintainer')
       )
-      or exists (
-        select 1
-        from public.leadership_assignments la
-        join public.role_permissions rp on rp.role_id = la.role_id
-        join public.permissions perm on perm.id = rp.permission_id
-        where la.user_id = (select auth.uid())
-          and la.revoked_at is null
-          and perm.key = 'projects.manage'
+      or (
+        (
+          exists (
+            select 1
+            from public.leadership_assignments la
+            join public.role_permissions rp on rp.role_id = la.role_id
+            join public.permissions perm on perm.id = rp.permission_id
+            where la.user_id = (select auth.uid())
+              and la.revoked_at is null
+              and perm.key = 'projects.manage'
+          )
+          or exists (
+            select 1
+            from public.user_permissions up
+            join public.permissions perm on perm.id = up.permission_id
+            where up.user_id = (select auth.uid())
+              and up.revoked_at is null
+              and up.effect = 'grant'
+              and perm.key = 'projects.manage'
+          )
+        )
+        and not exists (
+          select 1
+          from public.user_permissions up
+          join public.permissions perm on perm.id = up.permission_id
+          where up.user_id = (select auth.uid())
+            and up.revoked_at is null
+            and up.effect = 'deny'
+            and perm.key = 'projects.manage'
+        )
       )
-      or exists (
-        select 1
-        from public.user_permissions up
-        join public.permissions perm on perm.id = up.permission_id
-        where up.user_id = (select auth.uid())
-          and up.revoked_at is null
-          and up.effect = 'grant'
-          and perm.key = 'projects.manage'
-      )
-    )
-    and not exists (
-      select 1
-      from public.user_permissions up
-      join public.permissions perm on perm.id = up.permission_id
-      where up.user_id = (select auth.uid())
-        and up.revoked_at is null
-        and up.effect = 'deny'
-        and perm.key = 'projects.manage'
     );
 $$;
 
@@ -819,13 +823,26 @@ begin
         using errcode = '42501';
     end if;
 
-    -- Atomically create or reactivate project_members record (never downgrading an active lead)
+    -- Prevent an older participation request from overwriting or demoting an already-active member's role
+    perform 1
+    from public.project_members pm
+    where pm.project_id = req_rec.project_id
+      and pm.user_id = req_rec.user_id
+      and pm.status = 'active'
+    for update;
+
+    if found then
+      raise exception 'Applicant is already an active member of this project; manage team roles directly instead'
+        using errcode = '23505';
+    end if;
+
+    -- Atomically create or reactivate project_members record (defensively preserving active roles)
     insert into public.project_members as pm (project_id, user_id, role, status, joined_at)
     values (req_rec.project_id, req_rec.user_id, resolved_role, 'active', now())
     on conflict (project_id, user_id) do update
       set status = 'active',
           role = case
-            when pm.status = 'active' and pm.role = 'lead' then 'lead'
+            when pm.status = 'active' then pm.role
             else excluded.role
           end,
           joined_at = case

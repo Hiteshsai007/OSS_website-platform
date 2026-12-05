@@ -1,6 +1,6 @@
 begin;
 
-select plan(36);
+select plan(38);
 
 -- =====================================================================
 -- Seed test users (UUID prefix 78000000-...)
@@ -41,7 +41,7 @@ on conflict (user_id, category) do update set in_app_enabled = false;
 
 -- Seed test projects
 insert into public.projects (
-  id, slug, title, summary, description, category, status, visibility, source, created_by
+  id, slug, title, summary, description, category, status, visibility, source
 ) values
   (
     '78100000-0000-0000-0000-000000000001',
@@ -52,8 +52,7 @@ insert into public.projects (
     'web',
     'active',
     'public',
-    'club',
-    '78000000-0000-0000-0000-000000000001'
+    'approved_external'
   ),
   (
     '78100000-0000-0000-0000-000000000002',
@@ -64,8 +63,7 @@ insert into public.projects (
     'tooling',
     'planning',
     'registered',
-    'club',
-    '78000000-0000-0000-0000-000000000001'
+    'approved_external'
   ),
   (
     '78100000-0000-0000-0000-000000000003',
@@ -76,8 +74,7 @@ insert into public.projects (
     'infrastructure',
     'active',
     'members',
-    'club',
-    '78000000-0000-0000-0000-000000000001'
+    'approved_external'
   ),
   (
     '78100000-0000-0000-0000-000000000004',
@@ -88,8 +85,7 @@ insert into public.projects (
     'web',
     'archived',
     'public',
-    'club',
-    '78000000-0000-0000-0000-000000000001'
+    'approved_external'
   );
 
 -- Seed project memberships
@@ -135,22 +131,22 @@ select throws_ok(
 -- =====================================================================
 select throws_ok(
   $$select public.submit_project_participation_request('78100000-0000-0000-0000-000000000003', 'contributor', 'Trying to request access to a private members-only project.')$$,
-  'P0002',
-  'Project not found or not accepting participation requests.',
+  '42501',
+  'Project not found or not accepting participation requests',
   '4. Non-member requesting private (visibility=members) project fails with non-enumerating error'
 );
 
 select throws_ok(
   $$select public.submit_project_participation_request('78100000-0000-0000-0000-999999999999', 'contributor', 'Requesting a nonexistent project UUID should match private error.')$$,
-  'P0002',
-  'Project not found or not accepting participation requests.',
+  '42501',
+  'Project not found or not accepting participation requests',
   '5. Nonexistent project UUID returns exact same error as private project (no enumeration)'
 );
 
 select throws_ok(
   $$select public.submit_project_participation_request('78100000-0000-0000-0000-000000000004', 'contributor', 'Trying to request participation on an archived project.')$$,
-  'P0002',
-  null,
+  '22023',
+  'Project not found or not accepting participation requests',
   '6. Archived project rejects participation requests'
 );
 
@@ -238,7 +234,8 @@ select is(
    from public.notifications
    where user_id = '78000000-0000-0000-0000-000000000001'
      and category = 'projects'
-     and type = 'project_participation_requested'),
+     and href = '/dashboard/projects/78100000-0000-0000-0000-000000000001/requests'
+     and title = 'New project participation request'),
   1,
   '15. Project lead with default preferences receives in-app notification on request submission'
 );
@@ -248,7 +245,7 @@ select is(
    from public.notifications
    where user_id = '78000000-0000-0000-0000-000000000002'
      and category = 'projects'
-     and type = 'project_participation_requested'),
+     and href = '/dashboard/projects/78100000-0000-0000-0000-000000000001/requests'),
   0,
   '16. Maintainer who disabled in-app projects notifications does NOT receive notification'
 );
@@ -460,7 +457,7 @@ select is(
    from public.notifications
    where user_id = '78000000-0000-0000-0000-000000000003'
      and category = 'projects'
-     and type in ('project_participation_approved', 'project_participation_rejected')),
+     and title in ('Project participation approved', 'Project participation request update')),
   2,
   '33. Applicant receives notifications for rejection and approval decisions'
 );
@@ -523,6 +520,43 @@ select throws_ok(
   '42501',
   null,
   '36. Reviewer cannot approve their own participation request'
+);
+
+-- =====================================================================
+-- 37-38. Approval cannot overwrite/demote an applicant manually added as active member
+-- =====================================================================
+reset role;
+-- Suppose Cara had an open request on project 2, then was manually added as active maintainer
+insert into public.project_members (project_id, user_id, role, status)
+values ('78100000-0000-0000-0000-000000000002', '78000000-0000-0000-0000-000000000003', 'maintainer', 'active');
+
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000006', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+
+select throws_ok(
+  $$select public.review_project_participation_request(
+      (select id from public.project_participation_requests
+       where project_id = '78100000-0000-0000-0000-000000000002'
+         and user_id = '78000000-0000-0000-0000-000000000003'
+         and status = 'submitted'),
+      'approved',
+      1,
+      'Old request approval attempt',
+      'contributor'
+    )$$,
+  '23505',
+  null,
+  '37. Approving older request for already-active member fails with 23505 instead of demoting role'
+);
+
+reset role;
+select is(
+  (select role
+   from public.project_members
+   where project_id = '78100000-0000-0000-0000-000000000002'
+     and user_id = '78000000-0000-0000-0000-000000000003'),
+  'maintainer',
+  '38. Existing active maintainer role remains preserved'
 );
 
 select * from finish();
