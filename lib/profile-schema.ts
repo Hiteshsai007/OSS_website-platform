@@ -10,6 +10,14 @@ const optionalHttpsUrl = z
   .refine((value) => value === "" || value.startsWith("https://"), "Use an https:// URL.")
   .transform((value) => value || null);
 
+export const RESERVED_PROFILE_USERNAMES = new Set([
+  "admin",
+  "api",
+  "new",
+  "moderation",
+  "appeals",
+]);
+
 const optionalUsername = z
   .string()
   .trim()
@@ -17,6 +25,10 @@ const optionalUsername = z
   .refine(
     (value) => value === "" || /^[a-z0-9][a-z0-9_-]{2,29}$/i.test(value),
     "Use 3-30 letters, numbers, hyphens, or underscores, starting with a letter or number.",
+  )
+  .refine(
+    (value) => value === "" || !RESERVED_PROFILE_USERNAMES.has(value.toLowerCase()),
+    "That handle is reserved.",
   )
   .transform((value) => (value ? value.toLowerCase() : null));
 

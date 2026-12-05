@@ -20,6 +20,7 @@ export async function updateProfileAction(
 ): Promise<ProfileActionState> {
   const parsedProfile = profileEditorSchema.safeParse({
     display_name: formString(formData, "display_name"),
+    username: formString(formData, "username"),
     bio: formString(formData, "bio"),
     linkedin_url: formString(formData, "linkedin_url"),
     portfolio_url: formString(formData, "portfolio_url"),
@@ -52,10 +53,20 @@ export async function updateProfileAction(
     .eq("id", userData.user.id);
 
   if (updateError) {
+    if (updateError.code === "23505") {
+      return { error: "That public handle is already in use. Choose another handle." };
+    }
+    if (updateError.code === "42501") {
+      return { error: updateError.message };
+    }
     throw new Error(`Unable to update your profile: ${updateError.message}`);
   }
 
   revalidatePath("/dashboard/profile");
   revalidatePath("/leaderboard");
+  revalidatePath(`/contributors/${userData.user.id}`);
+  if (parsedProfile.data.username) {
+    revalidatePath(`/contributors/${parsedProfile.data.username}`);
+  }
   return { success: "Profile saved." };
 }

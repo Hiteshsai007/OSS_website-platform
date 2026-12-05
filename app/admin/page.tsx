@@ -13,6 +13,7 @@ const availableTools = [
   ["Achievements & leaderboard", "/admin/achievements"],
   ["Events", "/admin/events"],
   ["Community moderation", "/admin/moderation"],
+  ["Profile moderation", "/admin/profiles/moderation"],
   ["Recruitment", "/admin/recruitment"],
   ["Announcements", "/admin/announcements"],
   ["Sponsors", "/admin/sponsors"],
