@@ -74,8 +74,10 @@ export function selectHomepageEvents(
   upcomingEvents: PublishedEvent[],
   featuredEventIds: string[] = [],
   limit = 3,
+  maxFeatured = 6,
 ): HomepageEventCardItem[] {
   const safeLimit = Math.max(1, Math.min(12, limit));
+  const safeMaxFeatured = Math.max(safeLimit, Math.min(12, maxFeatured));
   const eventById = new Map(upcomingEvents.map((ev) => [ev.id.toLowerCase(), ev]));
   const selected: HomepageEventCardItem[] = [];
   const seen = new Set<string>();
@@ -87,15 +89,15 @@ export function selectHomepageEvents(
     if (!match) continue;
     seen.add(key);
     selected.push({ ...match, isFeatured: true });
-    if (selected.length >= safeLimit) return selected;
+    if (selected.length >= safeMaxFeatured) return selected;
   }
 
   for (const ev of upcomingEvents) {
+    if (selected.length >= safeLimit) break;
     const key = ev.id.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
     selected.push({ ...ev, isFeatured: false });
-    if (selected.length >= safeLimit) break;
   }
 
   return selected;

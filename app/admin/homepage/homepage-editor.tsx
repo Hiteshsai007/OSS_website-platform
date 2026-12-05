@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { formatEventDate } from "@/lib/event-schema";
 import { homepageSectionKeys, type HomepageContent } from "@/lib/homepage-content-schema";
 import { saveHomepageContentAction, type HomepageActionState } from "./actions";
@@ -92,9 +92,41 @@ export function HomepageEditor({
   previewHref?: string | null;
 }) {
   const [state, formAction, pending] = useActionState(saveHomepageContentAction, initialState);
-  const featuredEventIdSet = new Set(
-    (content.featured_event_ids ?? []).map((id) => id.toLowerCase()),
+  const [selectedFeaturedEventIds, setSelectedFeaturedEventIds] = useState<string[]>(() =>
+    (content.featured_event_ids ?? []).slice(0, 6),
   );
+  const featuredEventIdSet = new Set(
+    selectedFeaturedEventIds.map((id) => id.toLowerCase()),
+  );
+  const eventById = new Map(
+    availableEvents.map((event) => [event.id.toLowerCase(), event]),
+  );
+
+  function toggleFeaturedEvent(eventId: string) {
+    const normalized = eventId.toLowerCase();
+    setSelectedFeaturedEventIds((prev) => {
+      const existingIndex = prev.findIndex((id) => id.toLowerCase() === normalized);
+      if (existingIndex >= 0) {
+        return prev.filter((_, idx) => idx !== existingIndex);
+      }
+      if (prev.length >= 6) {
+        return prev;
+      }
+      return [...prev, eventId];
+    });
+  }
+
+  function moveFeaturedEvent(index: number, direction: -1 | 1) {
+    setSelectedFeaturedEventIds((prev) => {
+      const targetIndex = index + direction;
+      if (targetIndex < 0 || targetIndex >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      if (!moved) return prev;
+      next.splice(targetIndex, 0, moved);
+      return next;
+    });
+  }
 
   return (
     <form action={formAction} className="mt-8 space-y-8">
@@ -162,34 +194,99 @@ export function HomepageEditor({
             Manage events
           </Link>
         </div>
+        {selectedFeaturedEventIds.map((id) => (
+          <input key={`featured-hidden-${id}`} name="featured_event_ids" type="hidden" value={id} />
+        ))}
+        {selectedFeaturedEventIds.length > 0 ? (
+          <div className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--background)] p-3.5">
+            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+              Featured priority order ({selectedFeaturedEventIds.length}/6)
+            </p>
+            <ol className="mt-2.5 space-y-2">
+              {selectedFeaturedEventIds.map((id, index) => {
+                const matched = eventById.get(id.toLowerCase());
+                return (
+                  <li
+                    className="flex items-center justify-between gap-3 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm"
+                    key={`selected-featured-${id}`}
+                  >
+                    <span className="min-w-0 flex-1 truncate">
+                      <span className="mr-2 font-mono text-xs text-[#56d364]">#{index + 1}</span>
+                      <span className="font-medium text-[var(--foreground)]">
+                        {matched ? matched.title : `Saved event (${id.slice(0, 8)}…)`}
+                      </span>
+                      {!matched ? (
+                        <span className="ml-2 font-mono text-[11px] text-[var(--muted)]">
+                          (not currently upcoming)
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        aria-label={`Move ${matched ? matched.title : id} up`}
+                        className="rounded border border-[var(--border)] px-2 py-0.5 text-xs hover:border-[#56d364]/60 disabled:opacity-40"
+                        disabled={index === 0}
+                        onClick={() => moveFeaturedEvent(index, -1)}
+                        type="button"
+                      >
+                        Up
+                      </button>
+                      <button
+                        aria-label={`Move ${matched ? matched.title : id} down`}
+                        className="rounded border border-[var(--border)] px-2 py-0.5 text-xs hover:border-[#56d364]/60 disabled:opacity-40"
+                        disabled={index === selectedFeaturedEventIds.length - 1}
+                        onClick={() => moveFeaturedEvent(index, 1)}
+                        type="button"
+                      >
+                        Down
+                      </button>
+                      <button
+                        aria-label={`Remove ${matched ? matched.title : id} from featured events`}
+                        className="rounded border border-[var(--border)] px-2 py-0.5 text-xs text-red-400 hover:border-red-400/60"
+                        onClick={() => toggleFeaturedEvent(id)}
+                        type="button"
+                      >
+                        Remove
+                      </button>
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        ) : null}
         {availableEvents.length === 0 ? (
           <p className="mt-4 rounded-lg border border-dashed border-[var(--border)] px-4 py-5 text-sm text-[var(--muted)]">
             No published upcoming events are available to feature yet. Once an event is published, you can pin it here.
           </p>
         ) : (
           <div className="mt-4 grid gap-3 md:grid-cols-2">
-            {availableEvents.map((event) => (
-              <label
-                className="flex items-start gap-3 rounded-lg border border-[var(--border)] p-3 text-sm"
-                key={event.id}
-              >
-                <input
-                  className="mt-0.5 size-4 accent-[#56d364]"
-                  defaultChecked={featuredEventIdSet.has(event.id.toLowerCase())}
-                  name="featured_event_ids"
-                  type="checkbox"
-                  value={event.id}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block font-medium text-[var(--foreground)]">
-                    {event.title}
+            {availableEvents.map((event) => {
+              const isSelected = featuredEventIdSet.has(event.id.toLowerCase());
+              const isMaxReached = !isSelected && selectedFeaturedEventIds.length >= 6;
+              return (
+                <label
+                  className="flex items-start gap-3 rounded-lg border border-[var(--border)] p-3 text-sm"
+                  key={event.id}
+                >
+                  <input
+                    checked={isSelected}
+                    className="mt-0.5 size-4 accent-[#56d364]"
+                    disabled={isMaxReached}
+                    onChange={() => toggleFeaturedEvent(event.id)}
+                    type="checkbox"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium text-[var(--foreground)]">
+                      {event.title}
+                    </span>
+                    <span className="mt-0.5 block font-mono text-xs text-[var(--muted)]">
+                      {formatEventDate(event.startsAt)} · /events/{event.slug}
+                    </span>
                   </span>
-                  <span className="mt-0.5 block font-mono text-xs text-[var(--muted)]">
-                    {formatEventDate(event.startsAt)} · /events/{event.slug}
-                  </span>
-                </span>
-              </label>
-            ))}
+                </label>
+              );
+            })}
           </div>
         )}
       </section>

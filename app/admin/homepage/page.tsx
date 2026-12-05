@@ -97,6 +97,7 @@ export default async function AdminHomepagePage({
           startsAt: event.starts_at,
         }))}
         content={content}
+        key={sourceId ?? "default"}
         previewHref={sourceId ? `/admin/homepage/preview/${sourceId}` : null}
       />
 

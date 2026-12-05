@@ -67,6 +67,29 @@ describe("selectHomepageEvents", () => {
       [UUID_2, false],
     ]);
   });
+
+  it("displays all selected featured events up to 6 without hiding the 4th through 6th selections", () => {
+    const events = [
+      makeEvent(UUID_1, "event-1", "Event One"),
+      makeEvent(UUID_2, "event-2", "Event Two"),
+      makeEvent(UUID_3, "event-3", "Event Three"),
+      makeEvent(UUID_4, "event-4", "Event Four"),
+      makeEvent(UUID_5, "event-5", "Event Five"),
+    ];
+
+    const selected = selectHomepageEvents(
+      events,
+      [UUID_4, UUID_2, UUID_5, UUID_1],
+      3,
+    );
+
+    expect(selected.map((e) => [e.id, e.isFeatured])).toEqual([
+      [UUID_4, true],
+      [UUID_2, true],
+      [UUID_5, true],
+      [UUID_1, true],
+    ]);
+  });
 });
 
 describe("homepage public live data loaders", () => {
