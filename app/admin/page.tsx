@@ -10,6 +10,7 @@ const availableTools = [
   ["Contact inquiries", "/admin/contact"],
   ["Projects", "/admin/projects"],
   ["Project proposals", "/admin/projects/proposals"],
+  ["Achievements & leaderboard", "/admin/achievements"],
   ["Events", "/admin/events"],
   ["Recruitment", "/admin/recruitment"],
   ["Announcements", "/admin/announcements"],
