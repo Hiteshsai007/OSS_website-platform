@@ -1,11 +1,14 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRealtimeNotifications } from "./use-realtime-notifications";
+import type { NotificationItem } from "./safe-href";
 
 type ChangeHandler = (payload: {
   new?: Record<string, unknown>;
   old?: Record<string, unknown>;
 }) => void;
+
+type SubscribeCallback = (status: string) => void;
 
 const createClientMock = vi.fn();
 
@@ -14,7 +17,7 @@ vi.mock("@/lib/supabase/client", () => ({
 }));
 
 const USER_ID = "79000000-0000-4000-8000-000000000001";
-const NOTIF_1 = {
+const NOTIF_1: NotificationItem = {
   id: "79100000-0000-4000-8000-000000000001",
   category: "projects",
   title: "Project request approved",
@@ -23,7 +26,7 @@ const NOTIF_1 = {
   created_at: "2026-12-04T10:00:00Z",
   read_at: null,
 };
-const NOTIF_2 = {
+const NOTIF_2: NotificationItem = {
   id: "79100000-0000-4000-8000-000000000002",
   category: "events",
   title: "Workshop starts soon",
@@ -40,8 +43,16 @@ function buildMockSupabase({
 } = {}) {
   const handlers: Record<string, ChangeHandler> = {};
   const filters: Array<{ event: string; filter: string }> = [];
+  let subscribeCb: SubscribeCallback | null = null;
+  let currentRows = [...initialRows];
+  let currentUnread = unreadTotal;
+  let fetchCalls = 0;
+
   const removeChannel = vi.fn().mockResolvedValue("ok");
-  const subscribe = vi.fn().mockReturnThis();
+  const subscribe = vi.fn((cb?: SubscribeCallback) => {
+    subscribeCb = cb ?? null;
+    return channelObj;
+  });
 
   const channelObj = {
     on: vi.fn(
@@ -63,14 +74,17 @@ function buildMockSupabase({
       if (opts?.head) {
         return {
           eq: vi.fn(() => ({
-            is: vi.fn().mockResolvedValue({ count: unreadTotal, error: null }),
+            is: vi.fn(async () => ({ count: currentUnread, error: null })),
           })),
         };
       }
       return {
         eq: vi.fn(() => ({
           order: vi.fn(() => ({
-            limit: vi.fn().mockResolvedValue({ data: initialRows, error: null }),
+            limit: vi.fn(async () => {
+              fetchCalls += 1;
+              return { data: currentRows, error: null };
+            }),
           })),
         })),
       };
@@ -91,7 +105,19 @@ function buildMockSupabase({
     removeChannel,
   };
 
-  return { client, handlers, filters, removeChannel, channelObj };
+  return {
+    client,
+    handlers,
+    filters,
+    removeChannel,
+    channelObj,
+    setServerState: (rows: typeof initialRows, unread: number) => {
+      currentRows = rows;
+      currentUnread = unread;
+    },
+    triggerStatus: (status: string) => subscribeCb?.(status),
+    getFetchCalls: () => fetchCalls,
+  };
 }
 
 describe("useRealtimeNotifications", () => {
@@ -134,7 +160,6 @@ describe("useRealtimeNotifications", () => {
       { event: "DELETE", filter: `user_id=eq.${USER_ID}` },
     ]);
 
-    // Live INSERT event
     act(() => {
       mock.handlers.INSERT({ new: NOTIF_2 });
     });
@@ -146,14 +171,12 @@ describe("useRealtimeNotifications", () => {
       "New notification: Workshop starts soon",
     );
 
-    // Duplicate INSERT is ignored
     act(() => {
       mock.handlers.INSERT({ new: NOTIF_2 });
     });
     expect(result.current.notifications).toHaveLength(2);
     expect(result.current.unreadCount).toBe(2);
 
-    // Live UPDATE marking NOTIF_2 read
     act(() => {
       mock.handlers.UPDATE({
         old: NOTIF_2,
@@ -165,7 +188,6 @@ describe("useRealtimeNotifications", () => {
       "2026-12-04T11:05:00Z",
     );
 
-    // Live DELETE removing unread NOTIF_1
     act(() => {
       mock.handlers.DELETE({ old: NOTIF_1 });
     });
@@ -176,7 +198,33 @@ describe("useRealtimeNotifications", () => {
     expect(mock.removeChannel).toHaveBeenCalledWith(mock.channelObj);
   });
 
-  it("rolls back optimistic markAsRead without losing state when update fails", async () => {
+  it("reconciles missed notifications when Realtime channel emits SUBSCRIBED", async () => {
+    const mock = buildMockSupabase({ initialRows: [NOTIF_1], unreadTotal: 1 });
+    createClientMock.mockReturnValue(mock.client);
+
+    const { result } = renderHook(() =>
+      useRealtimeNotifications({ userId: USER_ID, limit: 8 }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+    expect(result.current.notifications).toHaveLength(1);
+
+    // Server received NOTIF_2 while browser was disconnected
+    mock.setServerState([NOTIF_2, NOTIF_1], 2);
+
+    await act(async () => {
+      mock.triggerStatus("SUBSCRIBED");
+    });
+
+    await waitFor(() => {
+      expect(result.current.notifications).toHaveLength(2);
+    });
+    expect(result.current.unreadCount).toBe(2);
+  });
+
+  it("reloads authoritative server state on failed markAsRead without undoing concurrent updates", async () => {
     const mock = buildMockSupabase({
       initialRows: [NOTIF_1],
       unreadTotal: 1,
@@ -201,5 +249,55 @@ describe("useRealtimeNotifications", () => {
     expect(result.current.unreadCount).toBe(1);
     expect(result.current.notifications[0].read_at).toBeNull();
     expect(result.current.error).toMatch(/unable to mark notification/i);
+  });
+
+  it("preserves newer arrivals when mark_all_read sync event fires for older IDs", async () => {
+    const mock = buildMockSupabase({
+      initialRows: [NOTIF_1],
+      unreadTotal: 1,
+    });
+    createClientMock.mockReturnValue(mock.client);
+
+    const { result } = renderHook(() =>
+      useRealtimeNotifications({ userId: USER_ID, limit: 8 }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    // NOTIF_2 arrives live after bulk update snapshot
+    act(() => {
+      mock.handlers.INSERT({ new: NOTIF_2 });
+    });
+    expect(result.current.unreadCount).toBe(2);
+
+    // Server confirms NOTIF_1 was marked read, NOTIF_2 remains unread
+    mock.setServerState(
+      [NOTIF_2, { ...NOTIF_1, read_at: "2026-12-04T11:01:00Z" }],
+      1,
+    );
+
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent("oss:notifications-sync", {
+          detail: {
+            type: "mark_all_read",
+            userId: USER_ID,
+            ids: [NOTIF_1.id],
+            readAt: "2026-12-04T11:01:00Z",
+          },
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(result.current.unreadCount).toBe(1);
+    });
+    expect(result.current.notifications[0].id).toBe(NOTIF_2.id);
+    expect(result.current.notifications[0].read_at).toBeNull();
+    expect(result.current.notifications[1].read_at).toBe(
+      "2026-12-04T11:01:00Z",
+    );
   });
 });
