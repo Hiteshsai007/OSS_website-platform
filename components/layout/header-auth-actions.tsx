@@ -3,7 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, LayoutDashboard, LogOut, Shield, UserRound } from "lucide-react";
+import { Bell, ChevronDown, LayoutDashboard, LogOut, Shield, UserRound } from "lucide-react";
+import { NotificationBell } from "@/components/layout/notification-bell";
 import { buttonClasses } from "@/components/ui/button";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -290,6 +291,13 @@ export function HeaderAuthActions({
           </Link>
           <Link
             className={buttonClasses({ variant: "outline", size: "md", className: "flex-1" })}
+            href="/dashboard/notifications"
+            onClick={onNavigate}
+          >
+            Notifications
+          </Link>
+          <Link
+            className={buttonClasses({ variant: "outline", size: "md", className: "flex-1" })}
             href="/dashboard/profile"
             onClick={onNavigate}
           >
@@ -309,14 +317,18 @@ export function HeaderAuthActions({
   }
 
   return (
-    <div className="relative" ref={menuRef}>
-      <button
-        aria-expanded={menuOpen}
-        aria-haspopup="menu"
-        className="inline-flex min-h-10 max-w-[15rem] items-center gap-2 rounded border border-border bg-surface px-2.5 py-1.5 text-sm font-medium text-foreground transition-colors hover:border-control-border hover:bg-surface-elevated"
-        onClick={() => setMenuOpen((prev) => !prev)}
-        type="button"
-      >
+    <div className="flex items-center gap-2">
+      {account.user.emailVerified ? (
+        <NotificationBell userId={account.user.id} />
+      ) : null}
+      <div className="relative" ref={menuRef}>
+        <button
+          aria-expanded={menuOpen}
+          aria-haspopup="menu"
+          className="inline-flex min-h-10 max-w-[15rem] items-center gap-2 rounded border border-border bg-surface px-2.5 py-1.5 text-sm font-medium text-foreground transition-colors hover:border-control-border hover:bg-surface-elevated"
+          onClick={() => setMenuOpen((prev) => !prev)}
+          type="button"
+        >
         <UserAvatar
           avatarUrl={account.profile.avatarUrl}
           displayName={account.profile.displayName}
@@ -369,6 +381,15 @@ export function HeaderAuthActions({
             </Link>
             <Link
               className="flex items-center gap-2.5 rounded px-3 py-2 text-sm text-foreground transition-colors hover:bg-surface"
+              href="/dashboard/notifications"
+              onClick={() => setMenuOpen(false)}
+              role="menuitem"
+            >
+              <Bell aria-hidden="true" className="size-4 text-muted" />
+              <span>Notifications</span>
+            </Link>
+            <Link
+              className="flex items-center gap-2.5 rounded px-3 py-2 text-sm text-foreground transition-colors hover:bg-surface"
               href="/dashboard/profile"
               onClick={() => setMenuOpen(false)}
               role="menuitem"
@@ -406,6 +427,7 @@ export function HeaderAuthActions({
           </div>
         </div>
       ) : null}
+      </div>
     </div>
   );
 }

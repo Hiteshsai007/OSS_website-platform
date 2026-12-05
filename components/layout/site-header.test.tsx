@@ -103,10 +103,19 @@ describe("SiteHeader navigation", () => {
     });
     expect(screen.queryByRole("link", { name: "Sign in" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Join" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Notifications/i })).toBeInTheDocument();
     expect(screen.getByText("GitHub")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Tarun N/i }));
     expect(screen.getByRole("menuitem", { name: "Dashboard" })).toHaveAttribute("href", "/dashboard");
+    expect(screen.getByRole("menuitem", { name: "Notifications" })).toHaveAttribute("href", "/dashboard/notifications");
     expect(screen.getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
+  });
+
+  it("never renders the notification bell for unauthenticated visitors", async () => {
+    render(<HeaderAuthActions variant="desktop" />);
+
+    expect(screen.getByRole("link", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Notifications/i })).not.toBeInTheDocument();
   });
 });
