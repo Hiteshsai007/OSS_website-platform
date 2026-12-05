@@ -229,7 +229,7 @@ create policy profile_moderation_appeals_appellant_read
 on public.profile_moderation_appeals for select to authenticated
 using (appellant_id = (select auth.uid()));
 
--- 5. Security-definer visibility & field-redaction helpers (safe for anon + authenticated RLS)
+-- 5. Private internal visibility & field-redaction helpers (NOT directly callable by anon/authenticated)
 create or replace function public.has_active_profile_visibility_limit(
   p_user_id uuid,
   p_types text[]
@@ -250,10 +250,9 @@ as $$
   );
 $$;
 
-revoke all on function public.has_active_profile_visibility_limit(uuid, text[]) from public;
-grant execute on function public.has_active_profile_visibility_limit(uuid, text[]) to anon, authenticated;
+revoke all on function public.has_active_profile_visibility_limit(uuid, text[]) from public, anon, authenticated;
 
-create or replace function public.is_profile_field_redacted(
+create or replace function public.internal_is_profile_field_redacted(
   p_user_id uuid,
   p_field text
 )
@@ -274,8 +273,94 @@ as $$
   );
 $$;
 
-revoke all on function public.is_profile_field_redacted(uuid, text) from public;
+revoke all on function public.internal_is_profile_field_redacted(uuid, text) from public, anon, authenticated;
+
+-- Owner/moderator-scoped field redaction check (used by owner UPDATE trigger; blocks probing other users)
+create or replace function public.is_profile_field_redacted(
+  p_user_id uuid,
+  p_field text
+)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.role() <> 'authenticated' or (select auth.uid()) is null then
+    raise exception 'Authentication is required' using errcode = '42501';
+  end if;
+
+  if p_user_id <> (select auth.uid()) and not public.can_moderate_profiles_mfa() then
+    raise exception 'Insufficient permissions to inspect profile restrictions' using errcode = '42501';
+  end if;
+
+  return public.internal_is_profile_field_redacted(p_user_id, p_field);
+end;
+$$;
+
+revoke all on function public.is_profile_field_redacted(uuid, text) from public, anon;
 grant execute on function public.is_profile_field_redacted(uuid, text) to authenticated;
+
+-- Opaque visibility predicates for public.profiles RLS (reveal no moderation details beyond row visibility)
+create or replace function public.can_view_contributor_profile_as_anon(
+  p_user_id uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.profiles p
+    where p.id = p_user_id
+      and p.profile_visibility = 'public'
+      and p.account_status = 'active'
+      and not public.has_active_profile_visibility_limit(
+        p.id,
+        array['hide_profile', 'limit_to_members']::text[]
+      )
+  );
+$$;
+
+revoke all on function public.can_view_contributor_profile_as_anon(uuid) from public;
+grant execute on function public.can_view_contributor_profile_as_anon(uuid) to anon, authenticated;
+
+create or replace function public.can_view_contributor_profile_as_authenticated(
+  p_user_id uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    p_user_id = (select auth.uid())
+    or public.can_moderate_profiles_mfa()
+    or exists (
+      select 1
+      from public.profiles p
+      where p.id = p_user_id
+        and p.account_status = 'active'
+        and not public.has_active_profile_visibility_limit(p.id, array['hide_profile']::text[])
+        and (
+          (
+            p.profile_visibility = 'public'
+            and not public.has_active_profile_visibility_limit(p.id, array['limit_to_members']::text[])
+          )
+          or (
+            p.profile_visibility in ('public', 'members')
+            and public.is_active_member((select auth.uid()))
+          )
+        )
+    );
+$$;
+
+revoke all on function public.can_view_contributor_profile_as_authenticated(uuid) from public, anon;
+grant execute on function public.can_view_contributor_profile_as_authenticated(uuid) to authenticated;
 
 -- 6. Harden public.profiles RLS (split anon & authenticated; enforce account_status + visibility limits)
 drop policy if exists profiles_visibility_read on public.profiles;
@@ -284,35 +369,11 @@ drop policy if exists profiles_authenticated_read on public.profiles;
 
 create policy profiles_anon_public_read
 on public.profiles for select to anon
-using (
-  profile_visibility = 'public'
-  and account_status = 'active'
-  and not public.has_active_profile_visibility_limit(
-    id,
-    array['hide_profile', 'limit_to_members']::text[]
-  )
-);
+using (public.can_view_contributor_profile_as_anon(id));
 
 create policy profiles_authenticated_read
 on public.profiles for select to authenticated
-using (
-  id = (select auth.uid())
-  or public.can_moderate_profiles_mfa()
-  or (
-    account_status = 'active'
-    and not public.has_active_profile_visibility_limit(id, array['hide_profile']::text[])
-    and (
-      (
-        profile_visibility = 'public'
-        and not public.has_active_profile_visibility_limit(id, array['limit_to_members']::text[])
-      )
-      or (
-        profile_visibility in ('public', 'members')
-        and public.is_active_member((select auth.uid()))
-      )
-    )
-  )
-);
+using (public.can_view_contributor_profile_as_authenticated(id));
 
 -- Prevent profile owners from bypassing active moderator field redactions
 create or replace function public.guard_profile_privileged_columns()
@@ -947,10 +1008,10 @@ begin
     return;
   end if;
 
-  bio_redacted := public.is_profile_field_redacted(pr.id, 'bio');
-  links_redacted := public.is_profile_field_redacted(pr.id, 'links');
-  skills_redacted := public.is_profile_field_redacted(pr.id, 'skills');
-  avatar_redacted := public.is_profile_field_redacted(pr.id, 'avatar');
+  bio_redacted := public.internal_is_profile_field_redacted(pr.id, 'bio');
+  links_redacted := public.internal_is_profile_field_redacted(pr.id, 'links');
+  skills_redacted := public.internal_is_profile_field_redacted(pr.id, 'skills');
+  avatar_redacted := public.internal_is_profile_field_redacted(pr.id, 'avatar');
 
   return query
   select
@@ -1384,20 +1445,102 @@ begin
   returning id into new_action_id;
 
   if p_action_type = 'redact_fields' then
+    -- Preserve original pre-redaction field values across overlapping active redactions
     if 'bio' = any(clean_fields) then
-      backup_values := backup_values || jsonb_build_object('bio', target_profile.bio);
+      backup_values := backup_values || jsonb_build_object(
+        'bio',
+        coalesce(
+          (
+            select r.previous_field_values->>'bio'
+            from public.profile_visibility_restrictions r
+            where r.user_id = p_target_user_id
+              and r.restriction_type = 'redact_fields'
+              and r.status = 'active'
+              and (r.expires_at is null or r.expires_at > now())
+              and 'bio' = any(r.redacted_fields)
+              and r.previous_field_values ? 'bio'
+            order by r.created_at asc
+            limit 1
+          ),
+          target_profile.bio
+        )
+      );
     end if;
     if 'links' = any(clean_fields) then
       backup_values := backup_values || jsonb_build_object(
-        'linkedin_url', target_profile.linkedin_url,
-        'portfolio_url', target_profile.portfolio_url
+        'linkedin_url',
+        coalesce(
+          (
+            select r.previous_field_values->>'linkedin_url'
+            from public.profile_visibility_restrictions r
+            where r.user_id = p_target_user_id
+              and r.restriction_type = 'redact_fields'
+              and r.status = 'active'
+              and (r.expires_at is null or r.expires_at > now())
+              and 'links' = any(r.redacted_fields)
+              and r.previous_field_values ? 'linkedin_url'
+            order by r.created_at asc
+            limit 1
+          ),
+          target_profile.linkedin_url
+        ),
+        'portfolio_url',
+        coalesce(
+          (
+            select r.previous_field_values->>'portfolio_url'
+            from public.profile_visibility_restrictions r
+            where r.user_id = p_target_user_id
+              and r.restriction_type = 'redact_fields'
+              and r.status = 'active'
+              and (r.expires_at is null or r.expires_at > now())
+              and 'links' = any(r.redacted_fields)
+              and r.previous_field_values ? 'portfolio_url'
+            order by r.created_at asc
+            limit 1
+          ),
+          target_profile.portfolio_url
+        )
       );
     end if;
     if 'skills' = any(clean_fields) then
-      backup_values := backup_values || jsonb_build_object('skills', to_jsonb(coalesce(target_profile.skills, '{}'::text[])));
+      backup_values := backup_values || jsonb_build_object(
+        'skills',
+        coalesce(
+          (
+            select r.previous_field_values->'skills'
+            from public.profile_visibility_restrictions r
+            where r.user_id = p_target_user_id
+              and r.restriction_type = 'redact_fields'
+              and r.status = 'active'
+              and (r.expires_at is null or r.expires_at > now())
+              and 'skills' = any(r.redacted_fields)
+              and r.previous_field_values ? 'skills'
+            order by r.created_at asc
+            limit 1
+          ),
+          to_jsonb(coalesce(target_profile.skills, '{}'::text[]))
+        )
+      );
     end if;
     if 'avatar' = any(clean_fields) then
-      backup_values := backup_values || jsonb_build_object('avatar_url', target_profile.avatar_url);
+      backup_values := backup_values || jsonb_build_object(
+        'avatar_url',
+        coalesce(
+          (
+            select r.previous_field_values->>'avatar_url'
+            from public.profile_visibility_restrictions r
+            where r.user_id = p_target_user_id
+              and r.restriction_type = 'redact_fields'
+              and r.status = 'active'
+              and (r.expires_at is null or r.expires_at > now())
+              and 'avatar' = any(r.redacted_fields)
+              and r.previous_field_values ? 'avatar_url'
+            order by r.created_at asc
+            limit 1
+          ),
+          target_profile.avatar_url
+        )
+      );
     end if;
 
     update public.profiles
@@ -1677,35 +1820,45 @@ begin
           lifted_at = now()
       where id = restriction_row.id;
 
-      -- Restore backed-up fields ONLY if no other active redaction still covers that field
-      if restriction_row.restriction_type = 'redact_fields' then
+      -- Restore backed-up fields ONLY if this restriction had not already expired,
+      -- no other active redaction covers the field, AND the field is still empty (never clobber newer edits).
+      if restriction_row.restriction_type = 'redact_fields'
+        and (restriction_row.expires_at is null or restriction_row.expires_at > now()) then
         restore_bio := 'bio' = any(restriction_row.redacted_fields)
-          and not public.is_profile_field_redacted(appeal_row.appellant_id, 'bio');
+          and not public.internal_is_profile_field_redacted(appeal_row.appellant_id, 'bio');
         restore_links := 'links' = any(restriction_row.redacted_fields)
-          and not public.is_profile_field_redacted(appeal_row.appellant_id, 'links');
+          and not public.internal_is_profile_field_redacted(appeal_row.appellant_id, 'links');
         restore_skills := 'skills' = any(restriction_row.redacted_fields)
-          and not public.is_profile_field_redacted(appeal_row.appellant_id, 'skills');
+          and not public.internal_is_profile_field_redacted(appeal_row.appellant_id, 'skills');
         restore_avatar := 'avatar' = any(restriction_row.redacted_fields)
-          and not public.is_profile_field_redacted(appeal_row.appellant_id, 'avatar');
+          and not public.internal_is_profile_field_redacted(appeal_row.appellant_id, 'avatar');
 
         update public.profiles
         set bio = case
-              when restore_bio and restriction_row.previous_field_values ? 'bio'
+              when restore_bio
+                and restriction_row.previous_field_values ? 'bio'
+                and nullif(btrim(coalesce(bio, '')), '') is null
               then restriction_row.previous_field_values->>'bio'
               else bio
             end,
             linkedin_url = case
-              when restore_links and restriction_row.previous_field_values ? 'linkedin_url'
+              when restore_links
+                and restriction_row.previous_field_values ? 'linkedin_url'
+                and nullif(btrim(coalesce(linkedin_url, '')), '') is null
               then restriction_row.previous_field_values->>'linkedin_url'
               else linkedin_url
             end,
             portfolio_url = case
-              when restore_links and restriction_row.previous_field_values ? 'portfolio_url'
+              when restore_links
+                and restriction_row.previous_field_values ? 'portfolio_url'
+                and nullif(btrim(coalesce(portfolio_url, '')), '') is null
               then restriction_row.previous_field_values->>'portfolio_url'
               else portfolio_url
             end,
             skills = case
-              when restore_skills and restriction_row.previous_field_values ? 'skills'
+              when restore_skills
+                and restriction_row.previous_field_values ? 'skills'
+                and coalesce(cardinality(skills), 0) = 0
               then coalesce(
                 (select array_agg(elem) from jsonb_array_elements_text(restriction_row.previous_field_values->'skills') as elem),
                 '{}'::text[]
@@ -1713,7 +1866,9 @@ begin
               else skills
             end,
             avatar_url = case
-              when restore_avatar and restriction_row.previous_field_values ? 'avatar_url'
+              when restore_avatar
+                and restriction_row.previous_field_values ? 'avatar_url'
+                and nullif(btrim(coalesce(avatar_url, '')), '') is null
               then restriction_row.previous_field_values->>'avatar_url'
               else avatar_url
             end

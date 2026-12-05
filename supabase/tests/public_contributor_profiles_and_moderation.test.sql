@@ -1,6 +1,6 @@
 begin;
 
-select plan(42);
+select plan(46);
 
 -- Seed test users:
 -- 1: Moderator A (president -> profiles.moderate)
@@ -613,6 +613,177 @@ select ok(
     'profile_appeal.reviewed'
   )) >= 4,
   '42. Audit logs record report intake, moderation actions, appeal submission, and independent appeal review'
+);
+
+-- =====================================================================
+-- 43-46. Helper privacy, overlapping redactions & expired-appeal safety
+-- =====================================================================
+set local role anon;
+select throws_ok(
+  $$select public.has_active_profile_visibility_limit('67000000-0000-0000-0000-000000000003', array['hide_profile']::text[])$$,
+  '42501',
+  null,
+  '43. Anonymous callers cannot probe moderation status via has_active_profile_visibility_limit'
+);
+
+reset role;
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"67000000-0000-0000-0000-000000000006","role":"authenticated","aal":"aal1"}',
+  true
+);
+select throws_ok(
+  $$select public.is_profile_field_redacted('67000000-0000-0000-0000-000000000003', 'bio')$$,
+  '42501',
+  null,
+  '44. Non-moderator authenticated callers cannot probe another user via is_profile_field_redacted'
+);
+
+-- Overlapping redactions A & B on bio: overturning A then B must restore original bio
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"67000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
+  true
+);
+select set_config(
+  'test.overlap_a_id',
+  public.apply_profile_moderation_action(
+    '67000000-0000-0000-0000-000000000003',
+    'redact_fields',
+    'First overlapping bio redaction.',
+    'Bio temporarily redacted (case A).',
+    null,
+    array['bio']::text[],
+    48
+  )::text,
+  true
+);
+select set_config(
+  'test.overlap_b_id',
+  public.apply_profile_moderation_action(
+    '67000000-0000-0000-0000-000000000003',
+    'redact_fields',
+    'Second overlapping bio redaction.',
+    'Bio temporarily redacted (case B).',
+    null,
+    array['bio']::text[],
+    48
+  )::text,
+  true
+);
+
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"67000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
+  true
+);
+select set_config(
+  'test.overlap_a_appeal_id',
+  public.submit_profile_moderation_appeal(
+    current_setting('test.overlap_a_id')::uuid,
+    'Appealing overlapping redaction A.'
+  )::text,
+  true
+);
+select set_config(
+  'test.overlap_b_appeal_id',
+  public.submit_profile_moderation_appeal(
+    current_setting('test.overlap_b_id')::uuid,
+    'Appealing overlapping redaction B.'
+  )::text,
+  true
+);
+
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"67000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
+  true
+);
+select public.review_profile_moderation_appeal(
+  current_setting('test.overlap_a_appeal_id')::uuid,
+  'overturned',
+  'Overturning A first.'
+);
+select public.review_profile_moderation_appeal(
+  current_setting('test.overlap_b_appeal_id')::uuid,
+  'overturned',
+  'Overturning B second.'
+);
+
+reset role;
+select is(
+  (select bio from public.profiles where id = '67000000-0000-0000-0000-000000000003'),
+  'Maintainer of OSS club tooling and rustacean.',
+  '45. Overturning overlapping redactions A then B preserves and restores the original bio'
+);
+
+-- Expired redaction appeal overturn must NOT overwrite a newer bio edit made after expiry
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"67000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
+  true
+);
+select set_config(
+  'test.exp_redact_id',
+  public.apply_profile_moderation_action(
+    '67000000-0000-0000-0000-000000000003',
+    'redact_fields',
+    'Short redaction that expires before appeal review.',
+    'Bio temporarily redacted for 1 hour.',
+    null,
+    array['bio']::text[],
+    1
+  )::text,
+  true
+);
+
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"67000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
+  true
+);
+select set_config(
+  'test.exp_redact_appeal_id',
+  public.submit_profile_moderation_appeal(
+    current_setting('test.exp_redact_id')::uuid,
+    'Appealing short redaction.'
+  )::text,
+  true
+);
+
+reset role;
+update public.profile_visibility_restrictions
+set expires_at = now() - interval '1 minute'
+where moderation_action_id = current_setting('test.exp_redact_id')::uuid;
+
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"67000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
+  true
+);
+update public.profiles
+set bio = 'Brand new updated bio written after redaction expired.'
+where id = '67000000-0000-0000-0000-000000000003';
+
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"67000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
+  true
+);
+select public.review_profile_moderation_appeal(
+  current_setting('test.exp_redact_appeal_id')::uuid,
+  'overturned',
+  'Overturning after expiry.'
+);
+
+reset role;
+select is(
+  (select bio from public.profiles where id = '67000000-0000-0000-0000-000000000003'),
+  'Brand new updated bio written after redaction expired.',
+  '46. Overturning an appeal after redaction expiry never overwrites newer contributor edits'
 );
 
 select * from finish();

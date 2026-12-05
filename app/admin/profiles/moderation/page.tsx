@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { ProfileModerationAdminClient } from "@/app/admin/profiles/moderation/profile-moderation-admin-client";
+import { Alert } from "@/components/ui/alert";
 import { requireProfileModerator } from "@/lib/auth/require-profile-moderator";
 import { getProfileModerationConsoleData } from "@/lib/contributors";
 
@@ -63,6 +64,12 @@ export default async function AdminProfileModerationPage({
           ← Back to Admin
         </Link>
       </header>
+
+      {data.loadError ? (
+        <div className="mb-6">
+          <Alert variant="error">{data.loadError}</Alert>
+        </div>
+      ) : null}
 
       <ProfileModerationAdminClient
         initialTab={initialTab}

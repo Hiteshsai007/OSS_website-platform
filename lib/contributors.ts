@@ -223,17 +223,32 @@ export async function getUserProfileModerationData(): Promise<{
   notices: UserProfileNoticeRecord[];
   restrictions: UserProfileRestrictionRecord[];
   reports: UserSubmittedProfileReport[];
+  loadError: string | null;
 }> {
   const supabase = await createSupabaseServerClient();
   if (!supabase) {
-    return { notices: [], restrictions: [], reports: [] };
+    return {
+      notices: [],
+      restrictions: [],
+      reports: [],
+      loadError: "Database connection is not configured.",
+    };
   }
 
   const {
     data: { user },
+    error: userError,
   } = await supabase.auth.getUser();
+  if (userError) {
+    return {
+      notices: [],
+      restrictions: [],
+      reports: [],
+      loadError: `Unable to verify your session: ${userError.message}`,
+    };
+  }
   if (!user) {
-    return { notices: [], restrictions: [], reports: [] };
+    return { notices: [], restrictions: [], reports: [], loadError: null };
   }
 
   const nowMs = Date.now();
@@ -259,6 +274,18 @@ export async function getUserProfileModerationData(): Promise<{
       .eq("reporter_id", user.id)
       .order("created_at", { ascending: false }),
   ]);
+
+  const queryErrors = [
+    actionsRes.error && `moderation notices (${actionsRes.error.message})`,
+    appealsRes.error && `appeals (${appealsRes.error.message})`,
+    restrictionsRes.error && `restrictions (${restrictionsRes.error.message})`,
+    reportsRes.error && `submitted reports (${reportsRes.error.message})`,
+  ].filter((msg): msg is string => Boolean(msg));
+
+  const loadError =
+    queryErrors.length > 0
+      ? `Unable to load some profile moderation records: ${queryErrors.join("; ")}.`
+      : null;
 
   const appealByAction = new Map<string, UserProfileNoticeRecord["appeal"]>();
   for (const row of appealsRes.data ?? []) {
@@ -314,7 +341,7 @@ export async function getUserProfileModerationData(): Promise<{
     createdAt: row.created_at as string,
   }));
 
-  return { notices, restrictions, reports };
+  return { notices, restrictions, reports, loadError };
 }
 
 export interface ModeratorProfileReportItem {
@@ -394,6 +421,7 @@ export async function getProfileModerationConsoleData(paging?: {
   appealsPagination: ProfilePaginationMeta;
   actions: ModeratorProfileActionItem[];
   actionsPagination: ProfilePaginationMeta;
+  loadError: string | null;
 }> {
   const pageSize = 25;
   const normPage = (raw?: number) =>
@@ -420,12 +448,27 @@ export async function getProfileModerationConsoleData(paging?: {
       appealsPagination: emptyMeta(appealsPage),
       actions: [],
       actionsPagination: emptyMeta(actionsPage),
+      loadError: "Database connection is not configured.",
     };
   }
 
   const {
     data: { user },
+    error: userError,
   } = await supabase.auth.getUser();
+  if (userError) {
+    return {
+      currentModeratorId: "",
+      mfaVerified: false,
+      reports: [],
+      reportsPagination: emptyMeta(reportsPage),
+      appeals: [],
+      appealsPagination: emptyMeta(appealsPage),
+      actions: [],
+      actionsPagination: emptyMeta(actionsPage),
+      loadError: `Unable to verify moderator session: ${userError.message}`,
+    };
+  }
   const currentModeratorId = user?.id ?? "";
 
   const [aalRes, reportsRes, appealsRes, actionsRes] = await Promise.all([
@@ -443,6 +486,18 @@ export async function getProfileModerationConsoleData(paging?: {
       p_offset: (actionsPage - 1) * pageSize,
     }),
   ]);
+
+  const queryErrors = [
+    aalRes.error && `MFA assurance level (${aalRes.error.message})`,
+    reportsRes.error && `profile reports (${reportsRes.error.message})`,
+    appealsRes.error && `profile appeals (${appealsRes.error.message})`,
+    actionsRes.error && `moderation history (${actionsRes.error.message})`,
+  ].filter((msg): msg is string => Boolean(msg));
+
+  const loadError =
+    queryErrors.length > 0
+      ? `Unable to load some profile moderation queues: ${queryErrors.join("; ")}.`
+      : null;
 
   const rawReports = (reportsRes.data ?? []) as Array<Record<string, unknown>>;
   const rawAppeals = (appealsRes.data ?? []) as Array<Record<string, unknown>>;
@@ -601,5 +656,6 @@ export async function getProfileModerationConsoleData(paging?: {
       totalCount: actionsTotal,
       totalPages: Math.max(1, Math.ceil(actionsTotal / pageSize)),
     },
+    loadError,
   };
 }

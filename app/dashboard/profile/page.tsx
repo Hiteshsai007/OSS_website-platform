@@ -87,6 +87,9 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
       description="Change public profile fields, visibility settings, developer links, and external identities."
       title="Change member profile"
     >
+      {moderationData.loadError ? (
+        <Alert variant="error">{moderationData.loadError}</Alert>
+      ) : null}
       {activeRestrictions.length > 0 ? (
         <Alert variant="warning">
           Your contributor profile currently has {activeRestrictions.length} active moderation{" "}
