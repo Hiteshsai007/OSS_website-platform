@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Mail, ShieldCheck } from "lucide-react";
+import { GuestOnly } from "@/components/auth/guest-only";
 import { PageShell } from "@/components/layout/page-shell";
 import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -63,19 +64,21 @@ export default function PrivacyPage() {
             browser Do Not Track settings and never load on authenticated member, admin, or
             sign-in routes.
           </p>
-          <div className="mt-6 grid grid-cols-1 gap-3 border-t border-border pt-6 sm:grid-cols-2">
+          <div className="mt-6 flex flex-wrap gap-3 border-t border-border pt-6">
             <Link
-              className={buttonClasses({ variant: "primary", size: "sm", className: "w-full justify-center" })}
+              className={buttonClasses({ variant: "primary", size: "sm", className: "flex-1 justify-center" })}
               href="/contact"
             >
               Contact club maintainers
             </Link>
-            <Link
-              className={buttonClasses({ variant: "outline", size: "sm", className: "w-full justify-center" })}
-              href="/register"
-            >
-              Return to registration
-            </Link>
+            <GuestOnly>
+              <Link
+                className={buttonClasses({ variant: "outline", size: "sm", className: "flex-1 justify-center" })}
+                href="/register"
+              >
+                Return to registration
+              </Link>
+            </GuestOnly>
           </div>
         </Card>
       </div>

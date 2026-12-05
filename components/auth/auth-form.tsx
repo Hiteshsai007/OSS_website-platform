@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
 import type { AdaptiveCaptchaMode } from "@/lib/validation/platform-settings";
+import { notifyAuthSessionChanged } from "@/components/auth/auth-session-provider";
 import { TurnstileWidget } from "@/components/auth/turnstile-widget";
 import { Alert } from "@/components/ui/alert";
 import { Button, buttonClasses } from "@/components/ui/button";
@@ -293,6 +294,7 @@ export function AuthForm({
         }
 
         if (payload?.data?.verificationRequired === false) {
+          notifyAuthSessionChanged("signed_in");
           router.push(redirectTo);
           router.refresh();
           return;
@@ -364,6 +366,7 @@ export function AuthForm({
       }
 
       clearFailedAttempts(trimmedEmail);
+      notifyAuthSessionChanged("signed_in");
       router.push(payload?.data?.redirectTo ?? redirectTo);
       router.refresh();
     } catch (error) {

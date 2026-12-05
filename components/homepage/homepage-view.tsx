@@ -24,7 +24,9 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { HideIfAuthHref } from "@/components/auth/guest-only";
 import { HeroEmblem } from "@/components/brand/brand-lockup";
+import { HomepageCtaSection } from "@/components/homepage/homepage-cta-section";
 import { CoreTeamSection } from "@/components/team/core-team-section";
 import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { SiteFooter } from "@/components/layout/site-footer";
@@ -788,29 +790,7 @@ export function HomepageView({
     ),
     cta: (
       <Reveal>
-        <section className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
-            <div className="flex flex-col gap-6 rounded-md border border-border bg-surface p-6 sm:p-8 md:flex-row md:items-center md:justify-between">
-            <div className="max-w-2xl">
-              <p className="font-mono text-xs font-medium uppercase tracking-wider text-muted">
-                Open contribution
-              </p>
-              <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
-                {content.cta_heading}
-              </h2>
-              <p className="mt-2 max-w-[65ch] text-sm leading-6 text-muted">
-                {content.cta_description}
-              </p>
-            </div>
-            <div className="grid w-full shrink-0 grid-cols-1 gap-3 sm:grid-cols-2 md:w-[22rem]">
-              <Link className={buttonClasses({ variant: "primary", size: "md", className: "w-full justify-center" })} href={content.cta_primary_href}>
-                {content.cta_primary_label} <ArrowRight aria-hidden="true" className="size-4" />
-              </Link>
-              <Link className={buttonClasses({ variant: "outline", size: "md", className: "w-full justify-center" })} href={content.cta_secondary_href}>
-                {content.cta_secondary_label}
-              </Link>
-            </div>
-          </div>
-        </section>
+        <HomepageCtaSection content={content} />
       </Reveal>
     ),
   };
@@ -853,26 +833,30 @@ export function HomepageView({
                 {content.hero_description}
               </p>
               <div className="mt-7 grid grid-cols-1 gap-3.5 sm:max-w-[27rem] sm:grid-cols-2">
-                <Link
-                  className={buttonClasses({
-                    variant: "primary",
-                    size: "lg",
-                    className: "h-12 w-full justify-center px-6 text-sm font-semibold sm:text-base",
-                  })}
-                  href={content.hero_primary_href}
-                >
-                  {content.hero_primary_label} <ArrowRight aria-hidden="true" className="size-4" />
-                </Link>
-                <Link
-                  className={buttonClasses({
-                    variant: "secondary",
-                    size: "lg",
-                    className: "h-12 w-full justify-center px-6 text-sm font-semibold sm:text-base",
-                  })}
-                  href={content.hero_secondary_href}
-                >
-                  {content.hero_secondary_label}
-                </Link>
+                <HideIfAuthHref href={content.hero_primary_href}>
+                  <Link
+                    className={buttonClasses({
+                      variant: "primary",
+                      size: "lg",
+                      className: "h-12 w-full justify-center px-6 text-sm font-semibold sm:text-base",
+                    })}
+                    href={content.hero_primary_href}
+                  >
+                    {content.hero_primary_label} <ArrowRight aria-hidden="true" className="size-4" />
+                  </Link>
+                </HideIfAuthHref>
+                <HideIfAuthHref href={content.hero_secondary_href}>
+                  <Link
+                    className={buttonClasses({
+                      variant: "secondary",
+                      size: "lg",
+                      className: "h-12 w-full justify-center px-6 text-sm font-semibold sm:text-base",
+                    })}
+                    href={content.hero_secondary_href}
+                  >
+                    {content.hero_secondary_label}
+                  </Link>
+                </HideIfAuthHref>
               </div>
               <dl className="mt-8 grid max-w-[29rem] grid-cols-3 gap-4 border-t border-border/80 pt-5">
                 <div>

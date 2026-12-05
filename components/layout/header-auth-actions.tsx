@@ -2,38 +2,16 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bell, ChevronDown, LayoutDashboard, LogOut, Shield, UserRound } from "lucide-react";
+import {
+  useAuthSession,
+  type AuthSessionAccount,
+} from "@/components/auth/auth-session-provider";
 import { NotificationBell } from "@/components/layout/notification-bell";
 import { buttonClasses } from "@/components/ui/button";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
-export interface HeaderMePayload {
-  user: {
-    id: string;
-    email: string | null;
-    emailVerified: boolean;
-  };
-  profile: {
-    displayName: string | null;
-    username: string | null;
-    avatarUrl: string | null;
-    accountStatus: string;
-    studentVerified: boolean;
-  };
-  identities: {
-    activeProvider?: string;
-    providers: string[];
-    items?: Array<{
-      provider: string;
-      email: string | null;
-      username: string | null;
-      avatarUrl: string | null;
-    }>;
-    hasGitHub: boolean;
-    githubUsername: string | null;
-  };
-}
+export type HeaderMePayload = AuthSessionAccount;
 
 function getInitials(name: string | null, email: string | null): string {
   const source = (name || email || "Member").trim();
@@ -90,72 +68,11 @@ export function HeaderAuthActions({
   variant: "desktop" | "mobile";
   onNavigate?: () => void;
 }) {
-  const [account, setAccount] = useState<HeaderMePayload | null>(null);
+  const { status, account, clearSession } = useAuthSession();
   const [menuOpen, setMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const fetchGenerationRef = useRef(0);
-
-  const loadAccount = useCallback(async (isActive: () => boolean) => {
-    if (typeof fetch !== "function") return;
-    const generation = ++fetchGenerationRef.current;
-
-    try {
-      const response = await fetch("/api/auth/me", { credentials: "same-origin" });
-      if (!isActive() || generation !== fetchGenerationRef.current) return;
-
-      if (!response?.ok) {
-        setAccount(null);
-        return;
-      }
-
-      const payload = (await response.json().catch(() => null)) as {
-        success?: boolean;
-        data?: HeaderMePayload;
-      } | null;
-
-      if (!isActive() || generation !== fetchGenerationRef.current) return;
-
-      if (payload?.success && payload.data?.user) {
-        setAccount(payload.data);
-        setSignOutError(null);
-      } else {
-        setAccount(null);
-      }
-    } catch {
-      // Preserve fallback links if offline or mocked without fetch
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    const isActive = () => active;
-
-    async function syncSession() {
-      await loadAccount(isActive);
-    }
-
-    void syncSession();
-
-    const supabase = createSupabaseBrowserClient();
-    const subscription = supabase?.auth.onAuthStateChange((event) => {
-      if (!active) return;
-      if (event === "SIGNED_OUT") {
-        fetchGenerationRef.current += 1;
-        setAccount(null);
-        setMenuOpen(false);
-        setSignOutError(null);
-      } else if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "TOKEN_REFRESHED") {
-        void loadAccount(isActive);
-      }
-    });
-
-    return () => {
-      active = false;
-      subscription?.data.subscription.unsubscribe();
-    };
-  }, [loadAccount]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -193,17 +110,28 @@ export function HeaderAuthActions({
         return;
       }
 
-      fetchGenerationRef.current += 1;
-      setAccount(null);
       setMenuOpen(false);
+      clearSession({ redirectTo: "/" });
       onNavigate?.();
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.assign("/");
     } catch {
       setSignOutError("Could not reach the server to sign out. Please retry.");
     } finally {
       setSigningOut(false);
     }
+  }
+
+  if (status === "loading") {
+    if (variant === "mobile") {
+      return null;
+    }
+
+    return (
+      <div
+        aria-hidden="true"
+        className="h-9 w-[5.5rem] rounded-md bg-surface/60 sm:w-[11.5rem]"
+        data-testid="header-auth-loading"
+      />
+    );
   }
 
   if (!account) {

@@ -112,10 +112,14 @@ describe("SiteHeader navigation", () => {
     expect(screen.getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
   });
 
-  it("never renders the notification bell for unauthenticated visitors", async () => {
+  it("suppresses Sign in while session is restoring and never renders the notification bell for unauthenticated visitors", async () => {
     render(<HeaderAuthActions variant="desktop" />);
 
-    expect(screen.getByRole("link", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByTestId("header-auth-loading")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Sign in" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Notifications/i })).not.toBeInTheDocument();
+
+    expect(await screen.findByRole("link", { name: "Sign in" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Notifications/i })).not.toBeInTheDocument();
   });
 });
