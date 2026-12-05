@@ -106,11 +106,15 @@ export async function loadPublicVerificationBadgesMap(
       p_user_ids: uniqueIds,
     });
     if (error || !data) {
+      if (error) {
+        console.warn("Failed to load public verification badges:", error.code ?? error.message);
+      }
       return map;
     }
 
     const parsed = z.array(publicVerificationBadgeRowSchema).safeParse(data);
     if (!parsed.success) {
+      console.warn("Invalid public verification badges payload:", parsed.error.issues[0]?.message ?? "schema mismatch");
       return map;
     }
 
@@ -122,7 +126,11 @@ export async function loadPublicVerificationBadgesMap(
         membershipBadge: row.membership_badge,
       });
     }
-  } catch {
+  } catch (err) {
+    console.warn(
+      "Unexpected error loading public verification badges:",
+      err instanceof Error ? err.message : "unknown error",
+    );
     return map;
   }
 

@@ -92,7 +92,8 @@ insert into public.memberships (user_id, status, started_at, expires_at) values
 
 -- Seed public project & project_members
 insert into public.projects (
-  id, slug, title, summary, description, category, status, visibility, source
+  id, slug, title, summary, description, category, status, visibility, source,
+  repository_url, github_repository_id
 ) values (
   '87100000-0000-4000-8000-000000000001',
   'vb-test-project',
@@ -102,7 +103,9 @@ insert into public.projects (
   'developer_tools',
   'active',
   'public',
-  'github_org'
+  'github_org',
+  'https://github.com/oss-club/vb-test-project',
+  87100001
 );
 
 insert into public.project_members (project_id, user_id, role, status) values
