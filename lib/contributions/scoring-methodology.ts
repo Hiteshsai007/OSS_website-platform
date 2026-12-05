@@ -152,6 +152,20 @@ export const achievementDefinitionFormSchema = z
     }
   });
 
+function isValidHttpsUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return (
+      parsed.protocol === "https:" &&
+      parsed.hostname.length > 0 &&
+      parsed.hostname.includes(".") &&
+      !/[\s[\]]/.test(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const manualAchievementAwardSchema = z.object({
   achievementId: z.string().uuid("Select a valid achievement definition."),
   targetUserId: z.string().uuid("Select a valid contributor."),
@@ -161,7 +175,7 @@ export const manualAchievementAwardSchema = z.object({
     .trim()
     .optional()
     .transform((value) => (value && value.length > 0 ? value : null))
-    .refine((value) => value === null || /^https:\/\/\S+$/.test(value), {
+    .refine((value) => value === null || isValidHttpsUrl(value), {
       message: "Evidence URL must be a valid https:// URL.",
     }),
   visibility: z.enum(achievementVisibilities).default("public"),
@@ -224,9 +238,10 @@ export interface RankedSnapshotEntry {
 export function evaluateVerifiedActivityEvents(
   candidates: readonly ScoreActivityCandidate[],
   existingSourceKeys: ReadonlySet<string> = new Set(),
+  existingDailyCounts: ReadonlyMap<string, number> = new Map(),
 ): EvaluatedScoreEvent[] {
   const seenKeys = new Set<string>(existingSourceKeys);
-  const dailyCounts = new Map<string, number>();
+  const dailyCounts = new Map<string, number>(existingDailyCounts);
 
   const ordered = [...candidates].sort((a, b) => {
     const timeDiff = Date.parse(a.occurredAt) - Date.parse(b.occurredAt);

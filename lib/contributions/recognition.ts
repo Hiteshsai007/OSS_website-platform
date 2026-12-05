@@ -382,24 +382,26 @@ export async function getMemberPersonalRecognition(userId: string) {
     };
   }
 
-  const [{ data: allEventsRaw }, { data: awardsRaw }, { data: defsRaw }] = await Promise.all([
-    supabase
-      .from("contribution_score_events")
-      .select("id, source_type, title, points_awarded, cap_reason, occurred_at")
-      .eq("user_id", userId)
-      .order("occurred_at", { ascending: false })
-      .limit(1000),
-    supabase
-      .from("user_achievements")
-      .select(
-        "id, achievement_id, user_id, award_source, awarded_at, description, evidence_url, visibility, issuer_id, issuer_label, status, revoked_at, revocation_reason",
-      )
-      .eq("user_id", userId)
-      .order("awarded_at", { ascending: false }),
-    supabase.from("achievement_definitions").select("id, title, category"),
-  ]);
+  const [{ data: summaryRaw }, { data: recentEventsRaw }, { data: awardsRaw }, { data: defsRaw }] =
+    await Promise.all([
+      supabase.rpc("get_my_contribution_score_summary"),
+      supabase
+        .from("contribution_score_events")
+        .select("id, source_type, title, points_awarded, cap_reason, occurred_at")
+        .eq("user_id", userId)
+        .order("occurred_at", { ascending: false })
+        .limit(20),
+      supabase
+        .from("user_achievements")
+        .select(
+          "id, achievement_id, user_id, award_source, awarded_at, description, evidence_url, visibility, issuer_id, issuer_label, status, revoked_at, revocation_reason",
+        )
+        .eq("user_id", userId)
+        .order("awarded_at", { ascending: false }),
+      supabase.from("achievement_definitions").select("id, title, category"),
+    ]);
 
-  const allEvents = (allEventsRaw ?? []).map((e) => ({
+  const recentEvents = (recentEventsRaw ?? []).map((e) => ({
     id: String(e.id),
     source_type: String(e.source_type),
     title: String(e.title),
@@ -408,9 +410,18 @@ export async function getMemberPersonalRecognition(userId: string) {
     occurred_at: String(e.occurred_at),
   }));
 
-  const totalPoints = allEvents.reduce((sum, ev) => sum + ev.points_awarded, 0);
-  const verifiedEventsCount = allEvents.filter((ev) => ev.points_awarded > 0).length;
-  const recentEvents = allEvents.slice(0, 20);
+  const summary =
+    summaryRaw && typeof summaryRaw === "object"
+      ? (summaryRaw as { total_points?: number; verified_events_count?: number })
+      : null;
+  const totalPoints =
+    summary && typeof summary.total_points === "number"
+      ? summary.total_points
+      : recentEvents.reduce((sum, ev) => sum + ev.points_awarded, 0);
+  const verifiedEventsCount =
+    summary && typeof summary.verified_events_count === "number"
+      ? summary.verified_events_count
+      : recentEvents.filter((ev) => ev.points_awarded > 0).length;
 
   const defMap = new Map(
     (defsRaw ?? []).map((d) => [String(d.id), { title: String(d.title), category: String(d.category) }]),

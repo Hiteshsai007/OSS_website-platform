@@ -268,10 +268,39 @@ describe("contribution scoring methodology & anti-manipulation rules", () => {
     });
     expect(nonHttpsEvidence.success).toBe(false);
 
+    const malformedHttpsEvidence = manualAchievementAwardSchema.safeParse({
+      achievementId: "11111111-1111-4111-8111-111111111111",
+      targetUserId: "22222222-2222-4222-8222-222222222222",
+      description: "Mentored five contributors.",
+      evidenceUrl: "https://[",
+      visibility: "public",
+    });
+    expect(malformedHttpsEvidence.success).toBe(false);
+
     const shortReason = revokeAchievementSchema.safeParse({
       awardId: "11111111-1111-4111-8111-111111111111",
       reason: "no",
     });
     expect(shortReason.success).toBe(false);
+  });
+
+  it("enforces daily category caps across incremental runs when prior counts are provided", () => {
+    const existingDailyCounts = new Map<string, number>([["user-a:merged_pr:2026-12-04", 3]]);
+    const evaluated = evaluateVerifiedActivityEvents(
+      [
+        {
+          userId: "user-a",
+          sourceType: "merged_pr",
+          sourceRef: "gh_pr:99",
+          occurredAt: "2026-12-04T20:00:00Z",
+        },
+      ],
+      new Set(),
+      existingDailyCounts,
+    );
+    expect(evaluated[0]).toMatchObject({
+      pointsAwarded: 0,
+      capReason: "daily_category_cap",
+    });
   });
 });
