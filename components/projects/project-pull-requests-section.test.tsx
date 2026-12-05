@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ProjectPullRequestsSection } from "./project-pull-requests-section";
-import type { ProjectGithubWorkItem } from "@/lib/projects";
+import type { ProjectGithubWorkItem } from "@/lib/project-schema";
 
 const samplePullRequests: ProjectGithubWorkItem[] = [
   {
@@ -151,7 +151,7 @@ describe("ProjectPullRequestsSection", () => {
         error="GitHub API rate limit reached while loading pull requests."
         hasRepository
         pullRequests={[]}
-        repositoryUrl="https://github.com/OSS-SVIT/platform"
+        repositoryUrl="https://github.com/OSS-SVIT/platform.git"
         syncedAt={null}
       />,
     );

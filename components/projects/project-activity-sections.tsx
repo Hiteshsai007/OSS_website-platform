@@ -5,6 +5,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
+import { parseGitHubRepositoryUrl } from "@/lib/github/public-issues";
 import { listProjectGithubActivity, type Project } from "@/lib/projects";
 
 function formatProjectDate(value: string): string {
@@ -67,11 +68,12 @@ export async function ProjectGithubActivity({
         { items: [], error: null, rateLimited: false, source: "none" as const },
       ];
 
-  const safeRepoUrl = safeGitHubUrl(
-    project.repository_url ??
-      (fallbackRepoFullName ? `https://github.com/${fallbackRepoFullName}` : null),
-  );
-  const issuesUrl = safeRepoUrl ? `${safeRepoUrl.replace(/\/+$/, "")}/issues` : null;
+  const normalizedRepoUrl =
+    parseGitHubRepositoryUrl(project.repository_url)?.htmlUrl ??
+    (fallbackRepoFullName
+      ? parseGitHubRepositoryUrl(`https://github.com/${fallbackRepoFullName}`)?.htmlUrl ?? null
+      : null);
+  const issuesUrl = normalizedRepoUrl ? `${normalizedRepoUrl}/issues` : null;
 
   return (
     <div className="space-y-8">
@@ -195,7 +197,7 @@ export async function ProjectGithubActivity({
         hasRepository={hasRepository}
         key={project.id}
         pullRequests={pullRequestsResult.items}
-        repositoryUrl={safeRepoUrl}
+        repositoryUrl={normalizedRepoUrl}
         syncedAt={project.github_synced_at}
       />
     </div>

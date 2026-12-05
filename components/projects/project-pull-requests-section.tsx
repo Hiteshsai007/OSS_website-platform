@@ -12,9 +12,10 @@ import { Badge, StatusBadge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
   getProjectPullRequestStatus,
+  normalizeGitHubRepoUrl,
   type ProjectGithubWorkItem,
   type ProjectPullRequestStatus,
-} from "@/lib/projects";
+} from "@/lib/project-schema";
 
 type PullRequestFilter = "all" | ProjectPullRequestStatus;
 
@@ -105,8 +106,8 @@ export function ProjectPullRequestsSection({
     return pullRequests.filter((pr) => getProjectPullRequestStatus(pr) === filter);
   }, [filter, pullRequests]);
 
-  const safeRepoUrl = safeGitHubUrl(repositoryUrl);
-  const pullsUrl = safeRepoUrl ? `${safeRepoUrl.replace(/\/+$/, "")}/pulls` : null;
+  const safeRepoUrl = normalizeGitHubRepoUrl(repositoryUrl);
+  const pullsUrl = safeRepoUrl ? `${safeRepoUrl}/pulls` : null;
 
   const filterOptions: Array<{ key: PullRequestFilter; label: string; count: number }> = [
     { key: "all", label: "All", count: counts.all },

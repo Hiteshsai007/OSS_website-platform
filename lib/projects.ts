@@ -11,18 +11,26 @@ import {
   type PublicSetupIssue,
 } from "@/lib/supabase/public-fallback";
 import {
+  projectGithubWorkItemSchema,
   projectRowSchema,
   projectStatuses,
   type Project,
+  type ProjectGithubWorkItem,
+  type ProjectGithubWorkItemType,
   type ProjectStatus,
 } from "@/lib/project-schema";
 import { publicMembershipBadges } from "@/lib/verification-badges";
 
 export {
+  getProjectPullRequestStatus,
+  projectGithubWorkItemSchema,
   projectRowSchema,
   projectStatuses,
   projectStatusLabel,
   type Project,
+  type ProjectGithubWorkItem,
+  type ProjectGithubWorkItemType,
+  type ProjectPullRequestStatus,
   type ProjectStatus,
 } from "@/lib/project-schema";
 
@@ -88,41 +96,12 @@ export const projectColumns = [
   "updated_at",
 ].join(",");
 
-const projectGithubWorkItemSchema = z.object({
-  github_item_id: z.number().safe().int().positive(),
-  item_number: z.number().int().positive(),
-  item_type: z.enum(["issue", "pull_request"]),
-  title: z.string(),
-  html_url: z.string().url(),
-  state: z.enum(["open", "closed"]),
-  author_login: z.string().nullable(),
-  labels: z.array(z.string()),
-  is_draft: z.boolean().nullable(),
-  is_merged: z.boolean(),
-  merged_at: z.string().nullable(),
-  created_at: z.string(),
-  updated_at: z.string(),
-});
-
-export type ProjectGithubWorkItem = z.infer<typeof projectGithubWorkItemSchema>;
-export type ProjectGithubWorkItemType = ProjectGithubWorkItem["item_type"];
-export type ProjectPullRequestStatus = "open" | "merged" | "closed";
-
 export type ProjectActivityResult = {
   items: ProjectGithubWorkItem[];
   error: string | null;
   rateLimited: boolean;
   source: "database" | "github_api" | "none";
 };
-
-export function getProjectPullRequestStatus(
-  item: Pick<ProjectGithubWorkItem, "state" | "is_merged" | "merged_at">,
-): ProjectPullRequestStatus {
-  if (item.is_merged || item.merged_at !== null) {
-    return "merged";
-  }
-  return item.state === "open" ? "open" : "closed";
-}
 
 export type ProjectStatusFilter = ProjectStatus | "all" | "current";
 
@@ -402,44 +381,80 @@ export async function listProjectGithubActivity(
   itemType: ProjectGithubWorkItemType,
   options?: { fallbackRepoFullName?: string | null; limit?: number },
 ): Promise<ProjectActivityResult> {
-  const limit = options?.limit ?? (itemType === "pull_request" ? 20 : 12);
+  const issueLimit = options?.limit ?? 12;
+  const prPerStateLimit = options?.limit ?? 50;
   let dbQuerySucceeded = false;
   let dbErrorMessage: string | null = null;
 
   if (project.github_repository_id !== null) {
     try {
       const supabase = await getSupabaseClient();
-      let query = supabase
-        .from("github_work_items")
-        .select(githubWorkItemColumns)
-        .eq("github_repository_id", project.github_repository_id)
-        .eq("item_type", itemType)
-        .eq("is_deleted", false)
-        .order("updated_at", { ascending: false })
-        .limit(limit);
-
-      // Issues section continues showing open issues; Pull Requests section includes Open, Merged, and Closed PRs.
       if (itemType === "issue") {
-        query = query.eq("state", "open");
-      }
+        const { data, error } = await supabase
+          .from("github_work_items")
+          .select(githubWorkItemColumns)
+          .eq("github_repository_id", project.github_repository_id)
+          .eq("item_type", "issue")
+          .eq("state", "open")
+          .eq("is_deleted", false)
+          .order("updated_at", { ascending: false })
+          .limit(issueLimit);
 
-      const { data, error } = await query;
-
-      if (!error) {
-        dbQuerySucceeded = true;
-        if (data && data.length > 0) {
-          return {
-            items: z.array(projectGithubWorkItemSchema).parse(data),
-            error: null,
-            rateLimited: false,
-            source: "database",
-          };
+        if (!error) {
+          dbQuerySucceeded = true;
+          if (data && data.length > 0) {
+            return {
+              items: z.array(projectGithubWorkItemSchema).parse(data),
+              error: null,
+              rateLimited: false,
+              source: "database",
+            };
+          }
+        } else {
+          dbErrorMessage = "Could not load synced issues from the database.";
         }
       } else {
-        dbErrorMessage =
-          itemType === "pull_request"
-            ? "Could not load synced pull requests from the database."
-            : "Could not load synced issues from the database.";
+        // Fetch open and closed/merged PRs separately so recently updated closed/merged PRs
+        // cannot push older open PRs out of the result window.
+        const [openResult, closedResult] = await Promise.all([
+          supabase
+            .from("github_work_items")
+            .select(githubWorkItemColumns)
+            .eq("github_repository_id", project.github_repository_id)
+            .eq("item_type", "pull_request")
+            .eq("state", "open")
+            .eq("is_deleted", false)
+            .order("updated_at", { ascending: false })
+            .limit(prPerStateLimit),
+          supabase
+            .from("github_work_items")
+            .select(githubWorkItemColumns)
+            .eq("github_repository_id", project.github_repository_id)
+            .eq("item_type", "pull_request")
+            .eq("state", "closed")
+            .eq("is_deleted", false)
+            .order("updated_at", { ascending: false })
+            .limit(prPerStateLimit),
+        ]);
+
+        if (!openResult.error && !closedResult.error) {
+          dbQuerySucceeded = true;
+          const combined = [
+            ...z.array(projectGithubWorkItemSchema).parse(openResult.data ?? []),
+            ...z.array(projectGithubWorkItemSchema).parse(closedResult.data ?? []),
+          ].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+
+          if (combined.length > 0) {
+            return {
+              items: combined,
+              error: null,
+              rateLimited: false,
+              source: "database",
+            };
+          }
+        } else {
+          dbErrorMessage = "Could not load synced pull requests from the database.";
+        }
       }
     } catch {
       dbErrorMessage =
@@ -486,7 +501,7 @@ export async function listProjectGithubActivity(
     return {
       items: snapshot.issues
         .filter((issue) => issue.state === "open")
-        .slice(0, limit)
+        .slice(0, issueLimit)
         .map((issue) => ({
           github_item_id: issue.id,
           item_number: issue.number,
@@ -528,8 +543,20 @@ export async function listProjectGithubActivity(
     };
   }
 
+  // Keep open PRs and closed/merged PRs balanced so recently updated closed/merged PRs
+  // do not hide older open pull requests.
+  const openPulls = prSnapshot.pullRequests
+    .filter((pr) => pr.state === "open")
+    .slice(0, prPerStateLimit);
+  const closedPulls = prSnapshot.pullRequests
+    .filter((pr) => pr.state !== "open")
+    .slice(0, prPerStateLimit);
+  const balancedPulls = [...openPulls, ...closedPulls].sort(
+    (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at),
+  );
+
   return {
-    items: prSnapshot.pullRequests.slice(0, limit).map((pr) => ({
+    items: balancedPulls.map((pr) => ({
       github_item_id: pr.id,
       item_number: pr.number,
       item_type: "pull_request" as const,

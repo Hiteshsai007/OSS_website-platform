@@ -155,4 +155,49 @@ describe("project discovery filters", () => {
 
     prSpy.mockRestore();
   });
+
+  it("retains older open pull requests even when many newer closed or merged pull requests exist", async () => {
+    const newerClosedPrs = Array.from({ length: 25 }, (_, index) => ({
+      id: 6000 + index,
+      number: 100 + index,
+      title: `Merged PR #${100 + index}`,
+      html_url: `https://github.com/OSS-SVIT/demo-project/pull/${100 + index}`,
+      state: "closed" as const,
+      draft: false,
+      merged_at: "2026-12-03T12:00:00Z",
+      created_at: "2026-12-02T08:00:00Z",
+      updated_at: "2026-12-03T12:00:00Z",
+      user: { login: "contributor" },
+      labels: [],
+    }));
+    const olderOpenPr = {
+      id: 7001,
+      number: 5,
+      title: "Long-running open feature PR",
+      html_url: "https://github.com/OSS-SVIT/demo-project/pull/5",
+      state: "open" as const,
+      draft: false,
+      merged_at: null,
+      created_at: "2026-10-01T08:00:00Z",
+      updated_at: "2026-10-15T08:00:00Z",
+      user: { login: "maintainer" },
+      labels: [{ name: "feature" }],
+    };
+
+    const prSpy = vi
+      .spyOn(publicIssuesModule, "fetchPublicGitHubPullRequests")
+      .mockResolvedValue({
+        ok: true,
+        complete: true,
+        rateLimited: false,
+        fetchedAt: "2026-12-04T00:00:00Z",
+        pullRequests: [...newerClosedPrs, olderOpenPr],
+      });
+
+    const result = await listProjectGithubActivity(sampleProject, "pull_request", { limit: 20 });
+    expect(result.items.some((item) => item.item_number === 5 && item.state === "open")).toBe(true);
+    expect(result.items.filter((item) => item.state === "closed")).toHaveLength(20);
+
+    prSpy.mockRestore();
+  });
 });
