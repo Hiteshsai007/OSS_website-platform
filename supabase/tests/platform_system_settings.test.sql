@@ -1,6 +1,6 @@
 begin;
 
-select plan(38);
+select plan(40);
 
 -- =====================================================================
 -- Seed test users (UUID prefix 77000000-...)
@@ -557,6 +557,30 @@ select throws_ok(
   '42501',
   null,
   '38. Direct auth.users insert is rejected by handle_new_user when operations.public_registration is paused'
+);
+
+-- =====================================================================
+-- 39-40. Whitespace-only operational messages and null expected_version are rejected
+-- =====================================================================
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"77000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
+  true
+);
+
+select throws_ok(
+  $$select * from public.update_platform_setting('operations.public_registration', '{"enabled":false,"disabled_message":"\t\n  "}'::jsonb, 2, 'Reject whitespace-only pause message')$$,
+  '22023',
+  null,
+  '39. Tab/newline-only disabled_message is rejected by validate_platform_setting_value'
+);
+
+select throws_ok(
+  $$select * from public.update_platform_setting('operations.public_registration', '{"enabled":true,"disabled_message":"Reopened cleanly."}'::jsonb, null, 'Reject missing expected_version')$$,
+  '22023',
+  null,
+  '40. NULL expected_version is rejected to prevent bypassing optimistic concurrency'
 );
 
 select * from finish();

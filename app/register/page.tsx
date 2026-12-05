@@ -6,7 +6,10 @@ import { AuthForm } from "@/components/auth/auth-form";
 import { Alert } from "@/components/ui/alert";
 import { getVerifiedAccountContext } from "@/lib/auth/account-guard";
 import { getSafeReturnPath } from "@/lib/auth/redirect";
-import { getPublicRegistrationPolicy } from "@/lib/platform-settings";
+import {
+  getAdaptiveCaptchaPolicy,
+  getPublicRegistrationPolicy,
+} from "@/lib/platform-settings";
 
 export const metadata: Metadata = {
   title: "Create an account",
@@ -28,7 +31,10 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
     redirect(redirectTo);
   }
 
-  const registrationPolicyResult = await getPublicRegistrationPolicy();
+  const [registrationPolicyResult, captchaPolicy] = await Promise.all([
+    getPublicRegistrationPolicy(),
+    getAdaptiveCaptchaPolicy(),
+  ]);
 
   return (
     <AuthCard
@@ -50,7 +56,11 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
           </p>
         </div>
       ) : registrationPolicyResult.policy.enabled ? (
-        <AuthForm mode="register" redirectTo={redirectTo} />
+        <AuthForm
+          captchaMode={captchaPolicy.mode}
+          mode="register"
+          redirectTo={redirectTo}
+        />
       ) : (
         <div className="space-y-4">
           <Alert title="Registration paused" variant="warning">

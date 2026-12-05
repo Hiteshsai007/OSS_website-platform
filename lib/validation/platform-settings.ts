@@ -113,6 +113,7 @@ export type CommunityEditWindowPolicy = z.infer<typeof communityEditWindowPolicy
 export type ScoringWeightsPolicy = z.infer<typeof scoringWeightsSchema>;
 export type ScoringDailyCapsPolicy = z.infer<typeof scoringDailyCapsSchema>;
 export type AdaptiveCaptchaPolicy = z.infer<typeof adaptiveCaptchaPolicySchema>;
+export type AdaptiveCaptchaMode = AdaptiveCaptchaPolicy["mode"];
 export type PublicRegistrationPolicy = z.infer<typeof publicRegistrationPolicySchema>;
 export type MaintenanceNoticePolicy = z.infer<typeof maintenanceNoticePolicySchema>;
 

@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_PLATFORM_SETTINGS } from "@/lib/validation/platform-settings";
 import type { PlatformSettingRecord } from "@/lib/platform-settings";
@@ -124,5 +124,35 @@ describe("PlatformSettingsAdminClient", () => {
     expect(screen.getByText("1 recorded change")).toBeInTheDocument();
     expect(screen.getByText("v1 → v2")).toBeInTheDocument();
     expect(screen.getByText("Tighten editing window after moderation review")).toBeInTheDocument();
+  });
+
+  it("requires explicit confirmation before submitting a policy change and preserves drafts on cancel", () => {
+    render(
+      <PlatformSettingsAdminClient
+        history={[]}
+        historyPagination={{ page: 1, pageSize: 25, totalCount: 0, totalPages: 1 }}
+        settings={sampleSettings}
+      />,
+    );
+
+    const reasonInput = document.getElementById(
+      "reason-operations-public_registration",
+    ) as HTMLInputElement;
+    fireEvent.change(reasonInput, {
+      target: { value: "Pause signups for annual member audit" },
+    });
+
+    const saveButtons = screen.getAllByRole("button", { name: "Save setting" });
+    fireEvent.click(saveButtons[0]);
+
+    expect(
+      screen.getByRole("button", { name: "Confirm & save" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(
+      screen.queryByRole("button", { name: "Confirm & save" }),
+    ).not.toBeInTheDocument();
+    expect(reasonInput.value).toBe("Pause signups for annual member audit");
   });
 });

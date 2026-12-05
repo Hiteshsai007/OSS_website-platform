@@ -4,6 +4,7 @@ import { Mail } from "lucide-react";
 import { AuthCard } from "@/components/auth/auth-card";
 import { VerificationResendForm } from "@/components/auth/verification-resend-form";
 import { getSafeReturnPath } from "@/lib/auth/redirect";
+import { getAdaptiveCaptchaPolicy } from "@/lib/platform-settings";
 
 export const metadata: Metadata = {
   title: "Verify your email",
@@ -17,7 +18,10 @@ type VerifyEmailPageProps = {
 export const instant = false;
 
 export default async function VerifyEmailPage({ searchParams }: VerifyEmailPageProps) {
-  const { returnTo } = await searchParams;
+  const [{ returnTo }, captchaPolicy] = await Promise.all([
+    searchParams,
+    getAdaptiveCaptchaPolicy(),
+  ]);
   const redirectTo = getSafeReturnPath(typeof returnTo === "string" ? returnTo : null, "http://localhost");
   const loginHref = redirectTo === "/dashboard"
     ? "/login"
@@ -35,7 +39,10 @@ export default async function VerifyEmailPage({ searchParams }: VerifyEmailPageP
         </span>
         <span>Enter your registered email address to request a new confirmation link.</span>
       </div>
-      <VerificationResendForm redirectTo={redirectTo} />
+      <VerificationResendForm
+        captchaMode={captchaPolicy.mode}
+        redirectTo={redirectTo}
+      />
       <p className="mt-6 text-center text-sm text-muted">
         Already verified?{" "}
         <Link className="font-semibold text-accent-fg hover:underline" href={loginHref}>

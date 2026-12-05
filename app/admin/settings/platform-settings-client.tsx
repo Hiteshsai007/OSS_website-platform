@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState, type MouseEvent } from "react";
 import { History, Lock, Settings2, ShieldCheck, Sliders, Wrench } from "lucide-react";
 import {
   updatePlatformSettingAction,
@@ -85,8 +85,18 @@ function SettingReasonFooter({
   pending: boolean;
   state: PlatformSettingActionState;
 }) {
+  const [confirming, setConfirming] = useState(false);
   const reasonId = `reason-${settingKey.replace(/\./g, "-")}`;
   const effectiveVersion = Math.max(version, state.newVersion ?? 0);
+
+  function handleRequestConfirm(event: MouseEvent<HTMLButtonElement>) {
+    const form = event.currentTarget.form;
+    if (form && !form.reportValidity()) {
+      return;
+    }
+    setConfirming(true);
+  }
+
   return (
     <div className="mt-4 space-y-3 border-t border-border pt-4">
       <input name="settingKey" type="hidden" value={settingKey} />
@@ -111,11 +121,53 @@ function SettingReasonFooter({
           {state.message}
         </Alert>
       ) : null}
-      <div className="flex justify-end">
-        <Button disabled={pending} size="sm" type="submit" variant="primary">
-          {pending ? "Saving…" : "Save setting"}
-        </Button>
-      </div>
+      {confirming ? (
+        <div
+          className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-foreground"
+          role="region"
+          aria-label={`Confirm change to ${settingKey}`}
+        >
+          <p className="font-medium">
+            Confirm live update to <span className="font-mono">{settingKey}</span> (v
+            {effectiveVersion})?
+          </p>
+          <p className="mt-1 text-muted">
+            This policy takes effect immediately and is permanently recorded in the audit history.
+          </p>
+          <div className="mt-3 flex flex-wrap justify-end gap-2">
+            <Button
+              disabled={pending}
+              onClick={() => setConfirming(false)}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={pending}
+              onClick={() => setConfirming(false)}
+              size="sm"
+              type="submit"
+              variant="primary"
+            >
+              {pending ? "Saving…" : "Confirm & save"}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex justify-end">
+          <Button
+            disabled={pending}
+            onClick={handleRequestConfirm}
+            size="sm"
+            type="button"
+            variant="primary"
+          >
+            {pending ? "Saving…" : "Save setting"}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

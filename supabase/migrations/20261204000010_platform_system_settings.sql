@@ -273,7 +273,7 @@ begin
     if jsonb_typeof(p_value -> 'disabled_message') <> 'string' then
       raise exception 'disabled_message must be a string' using errcode = '22023';
     end if;
-    str_val := btrim(p_value ->> 'disabled_message');
+    str_val := btrim(p_value ->> 'disabled_message', E' \t\r\n\f\v');
     if char_length(str_val) not between 1 and 300 then
       raise exception 'disabled_message must be between 1 and 300 characters'
         using errcode = '22023';
@@ -298,7 +298,7 @@ begin
     if jsonb_typeof(p_value -> 'severity') <> 'string' then
       raise exception 'severity must be info or warning' using errcode = '22023';
     end if;
-    sev_val := lower(btrim(p_value ->> 'severity'));
+    sev_val := lower(btrim(p_value ->> 'severity', E' \t\r\n\f\v'));
     if sev_val not in ('info', 'warning') then
       raise exception 'severity must be info or warning' using errcode = '22023';
     end if;
@@ -306,7 +306,7 @@ begin
     if jsonb_typeof(p_value -> 'message') <> 'string' then
       raise exception 'message must be a string' using errcode = '22023';
     end if;
-    str_val := btrim(p_value ->> 'message');
+    str_val := btrim(p_value ->> 'message', E' \t\r\n\f\v');
     if char_length(str_val) > 300 then
       raise exception 'message must be 300 characters or fewer' using errcode = '22023';
     end if;
@@ -318,7 +318,7 @@ begin
     if jsonb_typeof(p_value -> 'link_url') = 'null' then
       url_val := null;
     elsif jsonb_typeof(p_value -> 'link_url') = 'string' then
-      url_val := nullif(btrim(p_value ->> 'link_url'), '');
+      url_val := nullif(btrim(p_value ->> 'link_url', E' \t\r\n\f\v'), '');
       if url_val is not null then
         if char_length(url_val) > 500
           or not (
@@ -470,13 +470,11 @@ create policy system_settings_history_president_read
 on public.system_settings_history for select to authenticated
 using (public.can_manage_platform_settings());
 
-revoke all on public.system_settings from anon, authenticated;
-grant select on public.system_settings to authenticated;
-grant select, insert, update on public.system_settings to service_role;
+revoke all on public.system_settings from anon, authenticated, service_role;
+grant select on public.system_settings to authenticated, service_role;
 
-revoke all on public.system_settings_history from anon, authenticated;
-grant select on public.system_settings_history to authenticated;
-grant select, insert on public.system_settings_history to service_role;
+revoke all on public.system_settings_history from anon, authenticated, service_role;
+grant select on public.system_settings_history to authenticated, service_role;
 
 -- =====================================================================
 -- 5. Read & Write RPCs
@@ -651,7 +649,12 @@ begin
       using errcode = '22023';
   end if;
 
-  if p_expected_version is not null and existing_row.version <> p_expected_version then
+  if p_expected_version is null then
+    raise exception 'expected_version is required to prevent concurrent overwrites'
+      using errcode = '22023';
+  end if;
+
+  if existing_row.version <> p_expected_version then
     raise exception 'Setting "%" was modified by another session (expected version %, current version %). Reload and retry.',
       p_key, p_expected_version, existing_row.version
       using errcode = '40001';
@@ -1046,20 +1049,20 @@ declare
   year_start timestamptz := date_trunc('year', ref_time at time zone 'UTC') at time zone 'UTC';
   year_end timestamptz := (date_trunc('year', ref_time at time zone 'UTC') + interval '1 year') at time zone 'UTC';
   year_key text := to_char(ref_time at time zone 'UTC', 'YYYY');
-  weights_json jsonb := coalesce(public.internal_get_system_setting('scoring.weights'), '{}'::jsonb);
-  caps_json jsonb := coalesce(public.internal_get_system_setting('scoring.daily_caps'), '{}'::jsonb);
-  w_merged_pr integer := coalesce(nullif((weights_json ->> 'merged_pr')::integer, 0), 30);
-  w_pr_review integer := coalesce(nullif((weights_json ->> 'pr_review')::integer, 0), 12);
-  w_contrib_req integer := coalesce(nullif((weights_json ->> 'approved_contribution_request')::integer, 0), 15);
-  w_task integer := coalesce(nullif((weights_json ->> 'completed_project_task')::integer, 0), 10);
-  w_event_att integer := coalesce(nullif((weights_json ->> 'event_attendance')::integer, 0), 8);
-  w_event_cert integer := coalesce(nullif((weights_json ->> 'event_certificate')::integer, 0), 10);
-  c_merged_pr integer := coalesce(nullif((caps_json ->> 'merged_pr')::integer, 0), 3);
-  c_pr_review integer := coalesce(nullif((caps_json ->> 'pr_review')::integer, 0), 5);
-  c_contrib_req integer := coalesce(nullif((caps_json ->> 'approved_contribution_request')::integer, 0), 3);
-  c_task integer := coalesce(nullif((caps_json ->> 'completed_project_task')::integer, 0), 4);
-  c_event_att integer := coalesce(nullif((caps_json ->> 'event_attendance')::integer, 0), 2);
-  c_event_cert integer := coalesce(nullif((caps_json ->> 'event_certificate')::integer, 0), 2);
+  weights_json jsonb;
+  caps_json jsonb;
+  w_merged_pr integer;
+  w_pr_review integer;
+  w_contrib_req integer;
+  w_task integer;
+  w_event_att integer;
+  w_event_cert integer;
+  c_merged_pr integer;
+  c_pr_review integer;
+  c_contrib_req integer;
+  c_task integer;
+  c_event_att integer;
+  c_event_cert integer;
   inserted_events integer := 0;
   awarded_achievements integer := 0;
   revoked_dates timestamptz[] := '{}'::timestamptz[];
@@ -1094,6 +1097,22 @@ begin
 
   -- Serialize recalculations cleanly so concurrent runs never violate unique published snapshot index
   perform pg_advisory_xact_lock(hashtext('recalculate_contribution_scores_and_snapshots'));
+
+  -- Read scoring settings AFTER acquiring the lock so updates committed while waiting are applied
+  weights_json := coalesce(public.internal_get_system_setting('scoring.weights'), '{}'::jsonb);
+  caps_json := coalesce(public.internal_get_system_setting('scoring.daily_caps'), '{}'::jsonb);
+  w_merged_pr := coalesce(nullif((weights_json ->> 'merged_pr')::integer, 0), 30);
+  w_pr_review := coalesce(nullif((weights_json ->> 'pr_review')::integer, 0), 12);
+  w_contrib_req := coalesce(nullif((weights_json ->> 'approved_contribution_request')::integer, 0), 15);
+  w_task := coalesce(nullif((weights_json ->> 'completed_project_task')::integer, 0), 10);
+  w_event_att := coalesce(nullif((weights_json ->> 'event_attendance')::integer, 0), 8);
+  w_event_cert := coalesce(nullif((weights_json ->> 'event_certificate')::integer, 0), 10);
+  c_merged_pr := coalesce(nullif((caps_json ->> 'merged_pr')::integer, 0), 3);
+  c_pr_review := coalesce(nullif((caps_json ->> 'pr_review')::integer, 0), 5);
+  c_contrib_req := coalesce(nullif((caps_json ->> 'approved_contribution_request')::integer, 0), 3);
+  c_task := coalesce(nullif((caps_json ->> 'completed_project_task')::integer, 0), 4);
+  c_event_att := coalesce(nullif((caps_json ->> 'event_attendance')::integer, 0), 2);
+  c_event_cert := coalesce(nullif((caps_json ->> 'event_certificate')::integer, 0), 2);
 
   -- Revoke points and badge eligibility on ALL non-revoked events whose backing source was invalidated.
   with revoked as (
