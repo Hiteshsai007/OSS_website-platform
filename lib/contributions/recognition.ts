@@ -15,6 +15,10 @@ import {
   throwSupabaseQueryError,
   type PublicSetupIssue,
 } from "@/lib/supabase/public-fallback";
+import {
+  loadPublicVerificationBadgesMap,
+  type PublicMembershipBadge,
+} from "@/lib/verification-badges";
 
 const leaderboardSnapshotSchema = z.object({
   id: z.string().uuid(),
@@ -93,11 +97,17 @@ export interface PublicAchievementAward extends UserAchievementRecord {
   recipientUsername: string | null;
 }
 
+export type LeaderboardEntryWithBadges = LeaderboardSnapshotEntry & {
+  githubVerified: boolean;
+  githubUsername: string | null;
+  membershipBadge: PublicMembershipBadge;
+};
+
 export interface LeaderboardPageData {
   periodType: LeaderboardPeriodType;
   availableSnapshots: LeaderboardSnapshot[];
   selectedSnapshot: LeaderboardSnapshot | null;
-  entries: LeaderboardSnapshotEntry[];
+  entries: LeaderboardEntryWithBadges[];
 }
 
 export interface AchievementsDirectoryData {
@@ -174,12 +184,24 @@ export async function getLeaderboardPageData(
 
       throwSupabaseQueryError("load leaderboard entries", entriesError);
       const entries = z.array(leaderboardEntrySchema).parse(entriesRaw ?? []);
+      const badgeMap = await loadPublicVerificationBadgesMap(
+        supabase,
+        entries.map((entry) => entry.user_id),
+      );
 
       return {
         periodType,
         availableSnapshots,
         selectedSnapshot,
-        entries,
+        entries: entries.map((entry) => {
+          const badges = badgeMap.get(entry.user_id);
+          return {
+            ...entry,
+            githubVerified: badges?.githubVerified ?? false,
+            githubUsername: badges?.githubUsername ?? null,
+            membershipBadge: badges?.membershipBadge ?? "none",
+          };
+        }),
       };
     },
   });

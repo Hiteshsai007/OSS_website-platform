@@ -1,6 +1,10 @@
 import { getPublicPlatformSettings } from "@/lib/platform-settings";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { CommunityEditWindowPolicy } from "@/lib/validation/platform-settings";
+import {
+  loadPublicVerificationBadgesMap,
+  type PublicMembershipBadge,
+} from "@/lib/verification-badges";
 
 export function resolveEffectiveEditWindowMinutes(
   channelEditWindowMinutes: number,
@@ -41,6 +45,9 @@ export interface AuthorSummary {
   id: string;
   displayName: string;
   username: string | null;
+  githubVerified?: boolean;
+  githubUsername?: string | null;
+  membershipBadge?: PublicMembershipBadge;
 }
 
 export interface CommunityChannelSummary {
@@ -243,16 +250,24 @@ async function loadAuthorMap(
     return map;
   }
 
-  const { data } = await supabase
-    .from("profiles")
-    .select("id, display_name, username")
-    .in("id", uniqueIds);
+  const [{ data }, badgeMap] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("id, display_name, username")
+      .in("id", uniqueIds),
+    loadPublicVerificationBadgesMap(supabase, uniqueIds),
+  ]);
 
   for (const row of data ?? []) {
-    map.set(row.id as string, {
-      id: row.id as string,
+    const id = row.id as string;
+    const badges = badgeMap.get(id);
+    map.set(id, {
+      id,
       displayName: (row.display_name as string) || "Community Member",
       username: (row.username as string | null) ?? null,
+      githubVerified: badges?.githubVerified ?? false,
+      githubUsername: badges?.githubUsername ?? null,
+      membershipBadge: badges?.membershipBadge ?? "none",
     });
   }
   return map;

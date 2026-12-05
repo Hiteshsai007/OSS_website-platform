@@ -16,9 +16,10 @@ import { Badge, Chip, StatusBadge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { VerificationBadges } from "@/components/ui/verification-badges";
 import {
   getProjectBySlug,
-  listPublicProjectMaintainers,
+  listPublicProjectContributors,
   listProjectGithubWorkItems,
   projectCategoryLabel,
   projectStatusLabel,
@@ -62,9 +63,9 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
   if (!project) notFound();
 
   const supabase = await createSupabaseServerClient();
-  const [workItems, maintainers, linkedRepositories, participationViewer] = await Promise.all([
+  const [workItems, contributors, linkedRepositories, participationViewer] = await Promise.all([
     listProjectGithubWorkItems(project, activityType),
-    listPublicProjectMaintainers(project.id),
+    listPublicProjectContributors(project.id),
     listRepositoriesForProject(supabase, project.id),
     getProjectParticipationViewerState(project.id, supabase),
   ]);
@@ -125,24 +126,58 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
 
             <Reveal delayMs={40}>
               <section aria-labelledby="project-maintainers-heading">
-                <h2 className="text-lg font-semibold" id="project-maintainers-heading">Project maintainers</h2>
-                {maintainers.length > 0 ? (
+                <h2 className="text-lg font-semibold" id="project-maintainers-heading">
+                  Project leads &amp; contributors
+                </h2>
+                {contributors.length > 0 ? (
                   <ul className="mt-3 grid gap-3 sm:grid-cols-2">
-                    {maintainers.map((maintainer, index) => (
+                    {contributors.map((contributor) => (
                       <li
-                        className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4"
-                        key={`${maintainer.role}-${index}`}
+                        className="flex flex-col gap-2 rounded-xl border border-border bg-surface p-4"
+                        key={`${contributor.user_id}-${contributor.role}`}
                       >
-                        <span className="font-medium text-foreground">{maintainer.display_name}</span>
-                        <Badge tone={maintainer.role === "lead" ? "accent" : "neutral"}>
-                          {maintainer.role === "lead" ? "Project lead" : "Maintainer"}
-                        </Badge>
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <Link
+                              className="font-medium text-foreground hover:text-accent-fg hover:underline"
+                              href={`/contributors/${contributor.user_id}`}
+                            >
+                              {contributor.display_name}
+                            </Link>
+                            {contributor.username ? (
+                              <p className="font-mono text-xs text-muted">
+                                @{contributor.username}
+                              </p>
+                            ) : null}
+                          </div>
+                          <Badge
+                            tone={
+                              contributor.role === "lead"
+                                ? "accent"
+                                : contributor.role === "maintainer"
+                                  ? "neutral"
+                                  : "muted"
+                            }
+                          >
+                            {contributor.role === "lead"
+                              ? "Project lead"
+                              : contributor.role === "maintainer"
+                                ? "Maintainer"
+                                : "Contributor"}
+                          </Badge>
+                        </div>
+                        <VerificationBadges
+                          githubUsername={contributor.github_username}
+                          githubVerified={contributor.github_verified}
+                          membershipBadge={contributor.membership_badge}
+                          size="sm"
+                        />
                       </li>
                     ))}
                   </ul>
                 ) : (
                   <p className="mt-3 text-sm leading-6 text-muted">
-                    No maintainers have opted in to a public profile for this project yet.
+                    No project leads or contributors have opted in to a public profile for this project yet.
                   </p>
                 )}
               </section>

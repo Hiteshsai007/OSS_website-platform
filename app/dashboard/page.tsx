@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { StatusBadge } from "@/components/ui/badge";
+import { VerificationBadges } from "@/components/ui/verification-badges";
 import { getVerifiedAccountContext } from "@/lib/auth/account-guard";
 import { buildAuthMePayload } from "@/lib/auth/route-helpers";
 
@@ -186,6 +187,14 @@ export default async function DashboardPage() {
             Account Record
           </h2>
           <div className="flex flex-wrap items-center gap-2">
+            <VerificationBadges
+              githubUsername={me.identities.githubUsername}
+              githubVerified={me.eligibility.isGithubVerified}
+              membershipBadge={me.eligibility.membershipBadge}
+              privateMembershipStatus={me.eligibility.activeMembershipStatus}
+              showInactiveStatus
+              size="sm"
+            />
             <StatusBadge tone={me.profile.accountStatus === "active" ? "success" : "warning"}>
               {me.profile.accountStatus}
             </StatusBadge>

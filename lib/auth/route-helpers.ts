@@ -6,6 +6,10 @@ import { getAdaptiveCaptchaPolicy } from "@/lib/platform-settings";
 import { consumeSharedRateLimit, extractClientIp } from "@/lib/security/rate-limit";
 import { verifyTurnstileToken } from "@/lib/security/turnstile";
 import { createSupabaseSecretClient } from "@/lib/supabase/secret";
+import {
+  resolveMembershipBadgeFromStatus,
+  resolvePrivateMembershipStatus,
+} from "@/lib/verification-badges";
 import type { VerifiedAccountProfile } from "./account-guard";
 
 export interface RateLimitRule {
@@ -448,17 +452,42 @@ export async function buildAuthMePayload({
     getIdentitySummary(supabase, user),
     supabase
       .from("memberships")
-      .select("status")
+      .select("status, expires_at")
       .eq("user_id", user.id)
-      .in("status", ["pending", "active", "suspended"])
+      .in("status", [
+        "pending",
+        "approved",
+        "active",
+        "alumni",
+        "expired",
+        "suspended",
+        "revoked",
+        "rejected",
+        "withdrawn",
+      ])
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
     isPrivilegedAccount(supabase),
   ]);
 
-  const activeMembershipStatus =
+  const rawMembershipStatus =
     typeof membership?.status === "string" ? membership.status : "none";
+  const membershipExpiresAt =
+    typeof (membership as { expires_at?: unknown } | null)?.expires_at === "string"
+      ? ((membership as { expires_at: string }).expires_at)
+      : null;
+  const activeMembershipStatus = resolvePrivateMembershipStatus(
+    rawMembershipStatus,
+    membershipExpiresAt,
+  );
+  const membershipBadge = resolveMembershipBadgeFromStatus(
+    rawMembershipStatus,
+    membershipExpiresAt,
+  );
+  const isGithubVerified = Boolean(
+    profile.github_verified_at || identitySummary.hasGitHub,
+  );
 
   const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
   const resolvedDisplayName =
@@ -515,6 +544,8 @@ export async function buildAuthMePayload({
         profile.account_status === "active" &&
         identitySummary.hasGitHub,
       activeMembershipStatus,
+      membershipBadge,
+      isGithubVerified,
       requiresMfaForAdmin: privilegeResult.ok ? privilegeResult.privileged : true,
     },
   };

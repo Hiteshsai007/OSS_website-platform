@@ -14,6 +14,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { VerificationBadges } from "@/components/ui/verification-badges";
 import type {
   CommunityCommentRecord,
   CommunityEditRevision,
@@ -326,6 +327,14 @@ export function CommunityThreadClient({ view }: { view: CommunityThreadView }) {
             {comment.author?.username ? (
               <span>@{comment.author.username}</span>
             ) : null}
+            {comment.author ? (
+              <VerificationBadges
+                githubUsername={comment.author.githubUsername}
+                githubVerified={Boolean(comment.author.githubVerified)}
+                membershipBadge={comment.author.membershipBadge ?? "none"}
+                size="sm"
+              />
+            ) : null}
             <span>· {new Date(comment.createdAt).toLocaleString()}</span>
             {comment.editedAt ? <span>· Edited</span> : null}
             {isAccepted ? <Badge tone="success">Accepted Answer</Badge> : null}
@@ -568,13 +577,23 @@ export function CommunityThreadClient({ view }: { view: CommunityThreadView }) {
             <h1 className="text-2xl font-semibold tracking-tight text-[var(--foreground)]">
               {post.title}
             </h1>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted-foreground)]">
-              <span>
-                By{" "}
-                <strong className="text-[var(--foreground)]">
-                  {post.author?.displayName ?? "Former Member"}
-                </strong>
-                {post.author?.username ? ` (@${post.author.username})` : ""}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[var(--muted-foreground)]">
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                <span>
+                  By{" "}
+                  <strong className="text-[var(--foreground)]">
+                    {post.author?.displayName ?? "Former Member"}
+                  </strong>
+                  {post.author?.username ? ` (@${post.author.username})` : ""}
+                </span>
+                {post.author ? (
+                  <VerificationBadges
+                    githubUsername={post.author.githubUsername}
+                    githubVerified={Boolean(post.author.githubVerified)}
+                    membershipBadge={post.author.membershipBadge ?? "none"}
+                    size="sm"
+                  />
+                ) : null}
               </span>
               <span>· {new Date(post.createdAt).toLocaleString()}</span>
               {post.editedAt ? (

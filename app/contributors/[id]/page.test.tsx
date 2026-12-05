@@ -102,8 +102,9 @@ describe("ContributorProfilePage", () => {
     expect(screen.getByText("@ada_l")).toBeInTheDocument();
     expect(screen.getByText("Members directory")).toBeInTheDocument();
     expect(screen.getByText("Tech Lead")).toBeInTheDocument();
-    expect(screen.getByText("Club Member")).toBeInTheDocument();
-    expect(screen.getByText(/Verified GitHub: @ada-gh/)).toBeInTheDocument();
+    expect(screen.getByText("OSS Club Member")).toBeInTheDocument();
+    expect(screen.getByText("GitHub Verified")).toBeInTheDocument();
+    expect(screen.getByText(/GitHub: @ada-gh/)).toBeInTheDocument();
     expect(screen.getByText("OSS Indexer")).toBeInTheDocument();
     expect(screen.getByText("Certificate of Excellence")).toBeInTheDocument();
     expect(screen.getByText("OSS-2026-0042")).toBeInTheDocument();

@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { VerificationBadges } from "@/components/ui/verification-badges";
 import { getLeaderboardPageData } from "@/lib/contributions/recognition";
 import {
   leaderboardPeriodTypes,
@@ -199,6 +200,12 @@ export default async function LeaderboardPage({
                               @{entry.username_snapshot}
                             </span>
                           ) : null}
+                          <VerificationBadges
+                            githubUsername={entry.githubUsername}
+                            githubVerified={entry.githubVerified}
+                            membershipBadge={entry.membershipBadge}
+                            size="sm"
+                          />
                           {entry.entry_visibility === "members" ? (
                             <Badge tone="accent">Members only</Badge>
                           ) : null}

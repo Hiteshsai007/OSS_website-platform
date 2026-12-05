@@ -19,6 +19,7 @@ import { PageShell } from "@/components/layout/page-shell";
 import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { VerificationBadges } from "@/components/ui/verification-badges";
 import { getContributorRecognitionSummary } from "@/lib/contributions/recognition";
 import {
   getContributorViewerContext,
@@ -81,6 +82,12 @@ export default async function ContributorProfilePage({
   const projects = contributor.projects ?? [];
   const certificates = contributor.certificates ?? [];
   const skills = contributor.skills ?? [];
+  const isGithubVerified = Boolean(
+    contributor.github_verified_at || contributor.github_username,
+  );
+  const membershipBadge =
+    contributor.membership_badge ??
+    (contributor.is_active_club_member ? "member" : "none");
   const showReportControl =
     viewer.canReport && viewer.viewerId !== null && viewer.viewerId !== contributor.id;
 
@@ -120,9 +127,12 @@ export default async function ContributorProfilePage({
                       ? "Members directory"
                       : "Public profile"}
                   </Badge>
-                  {contributor.is_active_club_member ? (
-                    <Badge tone="success">Club Member</Badge>
-                  ) : null}
+                  <VerificationBadges
+                    githubUsername={contributor.github_username}
+                    githubVerified={isGithubVerified}
+                    membershipBadge={membershipBadge}
+                    size="sm"
+                  />
                   {designations.map((designation) => (
                     <Badge key={designation.role_key} tone="accent">
                       {designation.role_name}
@@ -140,7 +150,7 @@ export default async function ContributorProfilePage({
                 target="_blank"
               >
                 <GitBranch aria-hidden="true" className="size-3.5 text-accent-fg" />
-                <span>Verified GitHub: @{contributor.github_username}</span>
+                <span>GitHub: @{contributor.github_username}</span>
                 <BadgeCheck aria-hidden="true" className="size-3.5 text-accent-fg" />
                 <ExternalLink aria-hidden="true" className="size-3 text-muted" />
               </a>

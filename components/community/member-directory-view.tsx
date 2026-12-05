@@ -4,6 +4,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge, Chip } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { VerificationBadges } from "@/components/ui/verification-badges";
 import type {
   DirectoryMemberItem,
   DirectoryPagination,
@@ -256,19 +257,22 @@ export function MemberDirectoryView({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {member.leadershipRoleName ? (
                       <Badge tone="accent">{member.leadershipRoleName}</Badge>
                     ) : null}
-                    {member.isOssClubMember ? (
-                      <Badge tone="success">OSS Club Member</Badge>
-                    ) : null}
-                    {member.isAlumni ? (
-                      <Badge tone="neutral">Alumni</Badge>
-                    ) : null}
-                    {member.isGithubVerified ? (
-                      <Badge tone="accent">GitHub Verified</Badge>
-                    ) : null}
+                    <VerificationBadges
+                      githubUsername={member.githubUsername}
+                      githubVerified={member.isGithubVerified}
+                      membershipBadge={
+                        member.isOssClubMember
+                          ? "member"
+                          : member.isAlumni
+                            ? "alumni"
+                            : "none"
+                      }
+                      size="sm"
+                    />
                     {member.effectiveVisibility === "members" ? (
                       <Badge tone="warning">Members Only</Badge>
                     ) : null}
