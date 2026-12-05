@@ -1,12 +1,10 @@
 import type { Metadata } from "next";
 import { HomepageView } from "@/components/homepage/homepage-view";
-import { listPublishedEvents } from "@/lib/events";
-import { listPublicGithubActivity } from "@/lib/github-activity";
+import { loadHomepageLiveData } from "@/lib/homepage/live-data";
 import {
   homepageContentSchema,
   parsedDefaultHomepageContent,
 } from "@/lib/homepage-content-schema";
-import { listFeaturedProjects } from "@/lib/projects";
 import {
   runPublicSupabaseQuery,
   throwSupabaseQueryError,
@@ -26,10 +24,8 @@ export default async function HomePage() {
     setupIssue ??= issue;
   };
 
-  const [featuredProjects, githubActivity, upcomingEvents, content] = await Promise.all([
-    listFeaturedProjects(6, { onSetupIssue: recordSetupIssue }),
-    listPublicGithubActivity(5, { onSetupIssue: recordSetupIssue }),
-    listPublishedEvents({ onSetupIssue: recordSetupIssue }),
+  const [liveData, content] = await Promise.all([
+    loadHomepageLiveData({ onSetupIssue: recordSetupIssue }),
     runPublicSupabaseQuery({
       fallback: parsedDefaultHomepageContent,
       operation: "Homepage content",
@@ -44,11 +40,15 @@ export default async function HomePage() {
 
   return (
     <HomepageView
+      achievements={liveData.achievements}
+      announcements={liveData.announcements}
       content={content}
-      featuredProjects={featuredProjects}
-      githubActivity={githubActivity}
+      featuredProjects={liveData.featuredProjects}
+      githubActivity={liveData.githubActivity}
+      leaderboardEntries={liveData.leaderboardEntries}
       setupIssue={setupIssue}
-      upcomingEvents={upcomingEvents}
+      sponsors={liveData.sponsors}
+      upcomingEvents={liveData.upcomingEvents}
     />
   );
 }

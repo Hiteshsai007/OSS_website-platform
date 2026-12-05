@@ -3,10 +3,8 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { HomepageView } from "@/components/homepage/homepage-view";
 import { requireHomepageManager } from "@/lib/auth/require-homepage-manager";
-import { listPublishedEvents } from "@/lib/events";
-import { listPublicGithubActivity } from "@/lib/github-activity";
+import { loadHomepageLiveData } from "@/lib/homepage/live-data";
 import { homepageContentSchema } from "@/lib/homepage-content-schema";
-import { listFeaturedProjects } from "@/lib/projects";
 
 export const metadata: Metadata = {
   title: "Homepage preview",
@@ -26,11 +24,9 @@ export default async function HomepagePreviewPage({
   }
 
   const supabase = await requireHomepageManager();
-  const [{ data, error }, featuredProjects, githubActivity, upcomingEvents] = await Promise.all([
+  const [{ data, error }, liveData] = await Promise.all([
     supabase.rpc("get_homepage_content_version", { target_id: id }),
-    listFeaturedProjects(),
-    listPublicGithubActivity(),
-    listPublishedEvents(),
+    loadHomepageLiveData(),
   ]);
   if (error) {
     if (error.code === "22023") notFound();
@@ -39,11 +35,15 @@ export default async function HomepagePreviewPage({
 
   return (
     <HomepageView
+      achievements={liveData.achievements}
+      announcements={liveData.announcements}
       content={homepageContentSchema.parse(data)}
-      featuredProjects={featuredProjects}
-      githubActivity={githubActivity}
+      featuredProjects={liveData.featuredProjects}
+      githubActivity={liveData.githubActivity}
+      leaderboardEntries={liveData.leaderboardEntries}
       preview
-      upcomingEvents={upcomingEvents}
+      sponsors={liveData.sponsors}
+      upcomingEvents={liveData.upcomingEvents}
     />
   );
 }

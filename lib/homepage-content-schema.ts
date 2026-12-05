@@ -84,6 +84,7 @@ export const homepageContentSchema = z.object({
   cta_primary_href: homepageHrefSchema,
   cta_secondary_label: z.string().trim().min(1).max(50),
   cta_secondary_href: homepageHrefSchema,
+  featured_event_ids: z.array(z.string().uuid("Select valid events to feature.")).max(6, "Feature at most 6 events.").default([]),
   sections: z.array(homepageSectionSchema).length(homepageSectionKeys.length),
 }).superRefine((content, context) => {
   const keys = content.sections.map(({ key }) => key);
@@ -101,6 +102,17 @@ export const homepageContentSchema = z.object({
       code: "custom",
       message: "Each homepage section must have a unique order.",
       path: ["sections"],
+    });
+  }
+
+  if (
+    new Set(content.featured_event_ids.map((id) => id.toLowerCase())).size
+    !== content.featured_event_ids.length
+  ) {
+    context.addIssue({
+      code: "custom",
+      message: "Each featured event may only be selected once.",
+      path: ["featured_event_ids"],
     });
   }
 
@@ -134,7 +146,7 @@ export const defaultHomepageContent: HomepageContent = {
   events_link_label: "View all events",
   events_link_href: "/events",
   announcements_heading: "Club announcements",
-  announcements_description: "There are no public announcements right now. Confirmed news and updates will appear here.",
+  announcements_description: "Official public updates, release announcements, and key dates from the OSS Club.",
   pathways_heading: "Find a way to take part",
   pathways_description: "Whether you are writing your first line of code or bringing experience to a team, there is more than one way to get involved.",
   about_heading: "Open source is better together",
@@ -142,11 +154,11 @@ export const defaultHomepageContent: HomepageContent = {
   team_heading: "Meet the core team",
   team_description: "The public roster will appear after current roles and profile visibility are confirmed.",
   leaderboard_heading: "Contributor recognition",
-  leaderboard_description: "A public leaderboard will be available when contribution scoring is verified and participants can opt in.",
+  leaderboard_description: "Opted-in public contributors recognized for verified pull requests, peer reviews, project tasks, and event participation.",
   sponsors_heading: "Our partners",
-  sponsors_description: "Approved sponsor and partner details will be shared here when confirmed.",
+  sponsors_description: "Approved organizations and community partners supporting open-source learning at SVIT.",
   achievements_heading: "Community achievements",
-  achievements_description: "Verified milestones and success stories will be published here as they are confirmed.",
+  achievements_description: "Recent public milestones and badges earned by contributors across club projects and events.",
   community_heading: "A community built by showing up",
   community_description: "Workshops, project collaboration and shared learning are part of the journey. Find out about the club, its achievements and ways to get involved.",
   cta_heading: "Your next idea can start here.",
@@ -155,6 +167,7 @@ export const defaultHomepageContent: HomepageContent = {
   cta_primary_href: "/register",
   cta_secondary_label: "How membership works",
   cta_secondary_href: "/join",
+  featured_event_ids: [],
   sections: [
     { key: "featured_projects", enabled: true, order: 1 },
     { key: "github_activity", enabled: true, order: 2 },

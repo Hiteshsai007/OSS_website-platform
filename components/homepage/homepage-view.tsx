@@ -8,10 +8,17 @@ import {
   Award,
   BookOpen,
   Building2,
+  CalendarCheck,
   Code2,
+  ExternalLink,
+  Eye,
+  Flame,
   GitBranch,
   GitPullRequest,
   Megaphone,
+  Pin,
+  ShieldCheck,
+  Sparkles,
   Star,
   Trophy,
   Users,
@@ -30,9 +37,17 @@ import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SectionHeader } from "@/components/ui/section-header";
+import type { AchievementBadgeIcon } from "@/lib/contributions/scoring-methodology";
 import { formatEventDate } from "@/lib/event-schema";
 import type { listPublishedEvents } from "@/lib/events";
 import type { listPublicGithubActivity } from "@/lib/github-activity";
+import {
+  selectHomepageEvents,
+  type HomepageAchievementAward,
+  type HomepageAnnouncement,
+  type HomepageLeaderboardEntry,
+  type HomepageSponsor,
+} from "@/lib/homepage/live-data";
 import { homepageSectionKeys, type HomepageContent } from "@/lib/homepage-content-schema";
 import { projectCategoryLabel, projectStatusLabel } from "@/lib/projects";
 import type { listFeaturedProjects } from "@/lib/projects";
@@ -70,9 +85,43 @@ type HomepageViewProps = {
   featuredProjects: Awaited<ReturnType<typeof listFeaturedProjects>>;
   githubActivity: Awaited<ReturnType<typeof listPublicGithubActivity>>;
   upcomingEvents: Awaited<ReturnType<typeof listPublishedEvents>>;
+  announcements?: HomepageAnnouncement[];
+  leaderboardEntries?: HomepageLeaderboardEntry[];
+  sponsors?: HomepageSponsor[];
+  achievements?: HomepageAchievementAward[];
   preview?: boolean;
   setupIssue?: PublicSetupIssue | null;
 };
+
+function HomepageAchievementIcon({ icon }: { icon: AchievementBadgeIcon }) {
+  switch (icon) {
+    case "git-pull-request":
+      return <GitPullRequest aria-hidden="true" className="size-4 text-accent-fg" />;
+    case "eye":
+      return <Eye aria-hidden="true" className="size-4 text-accent-fg" />;
+    case "calendar-check":
+      return <CalendarCheck aria-hidden="true" className="size-4 text-accent-fg" />;
+    case "trophy":
+      return <Trophy aria-hidden="true" className="size-4 text-accent-fg" />;
+    case "sparkles":
+      return <Sparkles aria-hidden="true" className="size-4 text-accent-fg" />;
+    case "shield-check":
+      return <ShieldCheck aria-hidden="true" className="size-4 text-accent-fg" />;
+    case "flame":
+      return <Flame aria-hidden="true" className="size-4 text-accent-fg" />;
+    default:
+      return <Award aria-hidden="true" className="size-4 text-accent-fg" />;
+  }
+}
+
+function formatUtcMediumDate(value: string): string {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return new Intl.DateTimeFormat("en", {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).format(parsed);
+}
 
 function PublicInfoSection({
   label,
@@ -121,9 +170,20 @@ export function HomepageView({
   featuredProjects,
   githubActivity,
   upcomingEvents,
+  announcements = [],
+  leaderboardEntries = [],
+  sponsors = [],
+  achievements = [],
   preview = false,
   setupIssue = null,
 }: HomepageViewProps) {
+  const highlightedEvents = selectHomepageEvents(
+    upcomingEvents,
+    content.featured_event_ids,
+    3,
+  );
+  const leaderboardPeriodLabel = leaderboardEntries[0]?.period_label ?? null;
+
   const sections: Record<(typeof homepageSectionKeys)[number], ReactNode> = {
     featured_projects: (
       <Reveal>
@@ -274,13 +334,21 @@ export function HomepageView({
             id="upcoming-events-heading"
             title={content.events_heading}
           />
-          {upcomingEvents.length > 0 ? (
+          {highlightedEvents.length > 0 ? (
             <div className="mt-8 grid gap-4 md:grid-cols-3">
-              {upcomingEvents.slice(0, 3).map((event) => (
+              {highlightedEvents.map((event) => (
                 <Card className="flex h-full flex-col" interactive key={event.id}>
-                  <p className="font-mono text-xs font-medium text-accent-fg">
-                    {formatEventDate(event.starts_at)}
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-mono text-xs font-medium text-accent-fg">
+                      {formatEventDate(event.starts_at)}
+                    </p>
+                    {event.isFeatured ? (
+                      <span className="inline-flex items-center gap-1 font-mono text-xs font-medium text-accent-fg">
+                        <Star aria-label="Featured event" className="size-3.5" />
+                        Featured
+                      </span>
+                    ) : null}
+                  </div>
                   <h3 className="mt-3 text-lg font-semibold tracking-tight">
                     <Link className="transition-colors hover:text-accent-fg" href={`/events/${event.slug}`}>
                       {event.title}
@@ -317,14 +385,74 @@ export function HomepageView({
       </Reveal>
     ),
     announcements: (
-      <PublicInfoSection
-        description={content.announcements_description}
-        heading={content.announcements_heading}
-        href="/announcements"
-        icon={Megaphone}
-        label="Announcements"
-        linkLabel="Read club announcements"
-      />
+      <Reveal>
+        <section
+          aria-labelledby="announcements-heading"
+          className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
+        >
+          <SectionHeader
+            actionHref="/announcements"
+            actionLabel="All announcements"
+            description={content.announcements_description}
+            eyebrow="Announcements"
+            id="announcements-heading"
+            title={content.announcements_heading}
+          />
+          {announcements.length > 0 ? (
+            <div className="mt-8 grid gap-4 md:grid-cols-3">
+              {announcements.map((item) => (
+                <Card className="flex h-full flex-col" key={item.announcement_id}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {item.pinned ? (
+                      <Badge tone="accent">
+                        <Pin aria-hidden="true" className="size-3" />
+                        Pinned
+                      </Badge>
+                    ) : (
+                      <Badge tone="neutral">Public update</Badge>
+                    )}
+                    <time
+                      className="font-mono text-xs text-muted"
+                      dateTime={item.published_at}
+                    >
+                      {formatUtcMediumDate(item.published_at)}
+                    </time>
+                  </div>
+                  <h3 className="mt-3 text-lg font-semibold tracking-tight">
+                    <Link
+                      className="transition-colors hover:text-accent-fg"
+                      href="/announcements"
+                    >
+                      {item.title}
+                    </Link>
+                  </h3>
+                  <p className="mt-2 flex-1 text-sm leading-6 text-muted">
+                    {item.summary}
+                  </p>
+                  <div className="mt-5 border-t border-border pt-4">
+                    <Link
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent-fg hover:underline"
+                      href="/announcements"
+                    >
+                      Read announcement
+                      <ArrowRight aria-hidden="true" className="size-3.5" />
+                    </Link>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          ) : (
+            <EmptyState
+              actionHref="/announcements"
+              actionLabel="View announcements page"
+              className="mt-8"
+              description="There are no public announcements right now. Confirmed news and updates will appear here."
+              icon={Megaphone}
+              title="No public announcements yet"
+            />
+          )}
+        </section>
+      </Reveal>
     ),
     pathways: (
       <Reveal>
@@ -397,34 +525,233 @@ export function HomepageView({
       </Reveal>
     ),
     leaderboard: (
-      <PublicInfoSection
-        description={content.leaderboard_description}
-        heading={content.leaderboard_heading}
-        href="/leaderboard"
-        icon={Trophy}
-        label="Contributor recognition"
-        linkLabel="Recognition details"
-      />
+      <Reveal>
+        <section
+          aria-labelledby="leaderboard-heading"
+          className="border-y border-border bg-surface"
+        >
+          <div className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+            <SectionHeader
+              actionHref="/leaderboard"
+              actionLabel="Full leaderboard"
+              description={content.leaderboard_description}
+              eyebrow={
+                leaderboardPeriodLabel
+                  ? `Contributor recognition · ${leaderboardPeriodLabel}`
+                  : "Contributor recognition"
+              }
+              id="leaderboard-heading"
+              title={content.leaderboard_heading}
+            />
+            {leaderboardEntries.length > 0 ? (
+              <ol className="mt-8 divide-y divide-border rounded-md border border-border bg-background">
+                {leaderboardEntries.map((entry) => (
+                  <li
+                    className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6"
+                    key={entry.user_id}
+                  >
+                    <div className="flex min-w-0 items-center gap-4">
+                      <span className="grid size-8 shrink-0 place-items-center rounded-md border border-border bg-surface font-mono text-xs font-semibold text-accent-fg">
+                        #{entry.public_rank}
+                      </span>
+                      <div className="min-w-0">
+                        <Link
+                          className="block truncate font-semibold text-foreground transition-colors hover:text-accent-fg hover:underline"
+                          href={`/contributors/${entry.user_id}`}
+                        >
+                          {entry.display_name}
+                        </Link>
+                        <p className="truncate font-mono text-xs text-muted">
+                          {entry.username ? `@${entry.username} · ` : ""}
+                          {entry.verified_activity_count} verified{" "}
+                          {entry.verified_activity_count === 1
+                            ? "activity"
+                            : "activities"}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      {entry.merged_pr_points > 0 ? (
+                        <Badge tone="success">PRs +{entry.merged_pr_points}</Badge>
+                      ) : null}
+                      {entry.pr_review_points > 0 ? (
+                        <Badge tone="accent">Reviews +{entry.pr_review_points}</Badge>
+                      ) : null}
+                      <span className="font-mono text-sm font-semibold text-foreground">
+                        {entry.total_points} pts
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <EmptyState
+                actionHref="/leaderboard"
+                actionLabel="View leaderboard & scoring"
+                className="mt-8 bg-background"
+                description="Opted-in public contributors will appear here after verified contributions are scored and published."
+                icon={Trophy}
+                title="No public leaderboard rankings yet"
+              />
+            )}
+          </div>
+        </section>
+      </Reveal>
     ),
     sponsors: (
-      <PublicInfoSection
-        description={content.sponsors_description}
-        heading={content.sponsors_heading}
-        href="/sponsors"
-        icon={Building2}
-        label="Sponsors and partners"
-        linkLabel="Partner information"
-      />
+      <Reveal>
+        <section
+          aria-labelledby="sponsors-heading"
+          className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
+        >
+          <SectionHeader
+            actionHref="/sponsors"
+            actionLabel="All sponsors & partners"
+            description={content.sponsors_description}
+            eyebrow="Sponsors and partners"
+            id="sponsors-heading"
+            title={content.sponsors_heading}
+          />
+          {sponsors.length > 0 ? (
+            <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {sponsors.map((sponsor) => (
+                <li className="flex" key={sponsor.sponsor_id}>
+                  <Card className="flex w-full flex-col justify-between gap-4">
+                    <div>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          {sponsor.logo_url ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              alt={`${sponsor.organization_name} logo`}
+                              className="mb-3 h-10 max-w-36 object-contain object-left"
+                              referrerPolicy="no-referrer"
+                              src={sponsor.logo_url}
+                            />
+                          ) : null}
+                          {sponsor.tier_name ? (
+                            <p className="font-mono text-xs font-medium text-accent-fg">
+                              {sponsor.tier_name}
+                            </p>
+                          ) : null}
+                          <h3 className="mt-1 truncate text-base font-semibold text-foreground">
+                            {sponsor.organization_name}
+                          </h3>
+                        </div>
+                        {sponsor.website_url ? (
+                          <a
+                            className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-accent-fg hover:underline"
+                            href={sponsor.website_url}
+                            rel="noopener noreferrer"
+                            target="_blank"
+                          >
+                            Visit
+                            <ExternalLink aria-hidden="true" className="size-3.5" />
+                          </a>
+                        ) : null}
+                      </div>
+                      {sponsor.public_description ? (
+                        <p className="mt-2 line-clamp-3 text-sm leading-6 text-muted">
+                          {sponsor.public_description}
+                        </p>
+                      ) : null}
+                    </div>
+                    {sponsor.approved_benefits.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 border-t border-border pt-3">
+                        {sponsor.approved_benefits.slice(0, 3).map((benefit) => (
+                          <Badge key={benefit}>{benefit}</Badge>
+                        ))}
+                      </div>
+                    ) : null}
+                  </Card>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyState
+              actionHref="/sponsors"
+              actionLabel="Partnership information"
+              className="mt-8"
+              description="Approved sponsor and partner organizations will be featured here as partnerships are confirmed."
+              icon={Building2}
+              title="No approved sponsors published yet"
+            />
+          )}
+        </section>
+      </Reveal>
     ),
     achievements: (
-      <PublicInfoSection
-        description={content.achievements_description}
-        heading={content.achievements_heading}
-        href="/achievements"
-        icon={Award}
-        label="Achievements"
-        linkLabel="Recognition details"
-      />
+      <Reveal>
+        <section
+          aria-labelledby="achievements-heading"
+          className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
+        >
+          <SectionHeader
+            actionHref="/achievements"
+            actionLabel="Explore achievements"
+            description={content.achievements_description}
+            eyebrow="Achievements"
+            id="achievements-heading"
+            title={content.achievements_heading}
+          />
+          {achievements.length > 0 ? (
+            <ul className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {achievements.map((award) => (
+                <li className="flex" key={award.award_id}>
+                  <Card className="flex w-full flex-col justify-between gap-4">
+                    <div>
+                      <div className="flex items-start justify-between gap-3">
+                        <span className="grid size-9 shrink-0 place-items-center rounded-md border border-border bg-background">
+                          <HomepageAchievementIcon icon={award.badge_icon} />
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          <Badge tone={award.badge_tone}>
+                            {award.achievement_category}
+                          </Badge>
+                          <Badge tone="neutral">
+                            {award.award_source === "automated"
+                              ? "Automated"
+                              : "Leadership"}
+                          </Badge>
+                        </div>
+                      </div>
+                      <h3 className="mt-4 text-base font-semibold tracking-tight text-foreground">
+                        {award.achievement_title}
+                      </h3>
+                      <p className="mt-1.5 line-clamp-3 text-sm leading-6 text-muted">
+                        {award.description}
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted">
+                      <Link
+                        className="truncate font-medium text-foreground hover:text-accent-fg hover:underline"
+                        href={`/contributors/${award.recipient_user_id}`}
+                      >
+                        {award.recipient_display_name}
+                      </Link>
+                      <time
+                        className="shrink-0 font-mono"
+                        dateTime={award.awarded_at}
+                      >
+                        {formatUtcMediumDate(award.awarded_at)}
+                      </time>
+                    </div>
+                  </Card>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyState
+              actionHref="/achievements"
+              actionLabel="View achievement catalog"
+              className="mt-8"
+              description="Recent public contributor badges and leadership-verified milestones will appear here."
+              icon={Award}
+              title="No public achievements awarded yet"
+            />
+          )}
+        </section>
+      </Reveal>
     ),
     community: (
       <Reveal>

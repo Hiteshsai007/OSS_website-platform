@@ -15,6 +15,12 @@ function formString(formData: FormData, key: string): string {
 }
 
 function parseHomepageForm(formData: FormData) {
+  const rawFeaturedEvents = formData
+    .getAll("featured_event_ids")
+    .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+    .map((value) => value.trim());
+  const featuredEventIds = Array.from(new Set(rawFeaturedEvents));
+
   return homepageContentSchema.safeParse({
     hero_title: formString(formData, "hero_title"),
     hero_emphasis: formString(formData, "hero_emphasis"),
@@ -57,6 +63,7 @@ function parseHomepageForm(formData: FormData) {
     cta_primary_href: formString(formData, "cta_primary_href"),
     cta_secondary_label: formString(formData, "cta_secondary_label"),
     cta_secondary_href: formString(formData, "cta_secondary_href"),
+    featured_event_ids: featuredEventIds,
     sections: homepageSectionKeys.map((key) => ({
       key,
       enabled: formData.get(`section.${key}.enabled`) === "on",
