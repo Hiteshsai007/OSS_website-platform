@@ -7,6 +7,8 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { NotificationItem } from "./safe-href";
 
 const SYNC_EVENT_NAME = "oss:notifications-sync";
+const RECONCILE_RETRY_DELAY_MS = 1500;
+const MAX_RECONCILE_BACKOFF_RETRIES = 3;
 
 type SyncEventDetail =
   | { type: "mark_read"; userId: string; id: string; readAt: string }
@@ -66,18 +68,42 @@ export function useRealtimeNotifications({
   // Incremented on every live Realtime event, in-tab sync, or optimistic mutation so
   // an older in-flight snapshot query can never overwrite newer state.
   const mutationEpochRef = useRef(0);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryCountRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (retryTimerRef.current !== null) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     notificationsRef.current = notifications;
     unreadCountRef.current = unreadCount;
   }, [notifications, unreadCount]);
 
-  const fetchLatest = useCallback(async (): Promise<void> => {
-    if (!userId) return;
+  const clearScheduledRetry = useCallback(() => {
+    if (retryTimerRef.current !== null) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }, []);
+
+  const runFetchLatest = useCallback(async (): Promise<{
+    applied: boolean;
+    needsRetry: boolean;
+  }> => {
+    if (!userId) return { applied: false, needsRetry: false };
     const supabase = createSupabaseBrowserClient();
     if (!supabase) {
       setLoading(false);
-      return;
+      return { applied: false, needsRetry: false };
     }
 
     const generation = ++fetchGenerationRef.current;
@@ -103,7 +129,9 @@ export function useRealtimeNotifications({
           .is("read_at", null);
 
         const [listRes, countRes] = await Promise.all([listQuery, countQuery]);
-        if (generation !== fetchGenerationRef.current) return;
+        if (!mountedRef.current || generation !== fetchGenerationRef.current) {
+          return { applied: false, needsRetry: false };
+        }
 
         // Live Realtime events or local mutations occurred while this snapshot was in flight.
         // Do not overwrite newer state with a stale snapshot; retry cleanly.
@@ -113,7 +141,7 @@ export function useRealtimeNotifications({
 
         if (listRes.error) {
           setError("Unable to load notifications.");
-          return;
+          return { applied: false, needsRetry: true };
         }
 
         const parsed = z
@@ -129,19 +157,70 @@ export function useRealtimeNotifications({
           unreadCountRef.current = nextCount;
           setUnreadCount(nextCount);
           setError(null);
+          retryCountRef.current = 0;
+          return { applied: true, needsRetry: false };
         }
-        return;
+        return { applied: false, needsRetry: false };
       }
+
+      // All immediate attempts overlapped with live mutations: schedule a deferred reconciliation
+      // so missed/reconnected changes are never dropped.
+      return { applied: false, needsRetry: true };
     } catch {
-      if (generation === fetchGenerationRef.current) {
+      if (mountedRef.current && generation === fetchGenerationRef.current) {
         setError("Unable to load notifications.");
       }
+      return { applied: false, needsRetry: true };
     } finally {
-      if (generation === fetchGenerationRef.current) {
+      if (mountedRef.current && generation === fetchGenerationRef.current) {
         setLoading(false);
       }
     }
   }, [limit, userId]);
+
+  const fetchLatest = useCallback(
+    async (scheduleRetryOnFailure = true): Promise<boolean> => {
+      clearScheduledRetry();
+      const result = await runFetchLatest();
+      if (result.applied) {
+        return true;
+      }
+
+      if (
+        scheduleRetryOnFailure &&
+        result.needsRetry &&
+        mountedRef.current &&
+        userId &&
+        retryCountRef.current < MAX_RECONCILE_BACKOFF_RETRIES
+      ) {
+        retryCountRef.current += 1;
+        const delay = RECONCILE_RETRY_DELAY_MS * retryCountRef.current;
+        retryTimerRef.current = setTimeout(() => {
+          retryTimerRef.current = null;
+          if (mountedRef.current) {
+            void runFetchLatest().then((retryRes) => {
+              if (
+                retryRes.needsRetry &&
+                mountedRef.current &&
+                retryCountRef.current < MAX_RECONCILE_BACKOFF_RETRIES
+              ) {
+                retryCountRef.current += 1;
+                retryTimerRef.current = setTimeout(() => {
+                  retryTimerRef.current = null;
+                  if (mountedRef.current) {
+                    void runFetchLatest();
+                  }
+                }, RECONCILE_RETRY_DELAY_MS * retryCountRef.current);
+              }
+            });
+          }
+        }, delay);
+      }
+
+      return false;
+    },
+    [clearScheduledRetry, runFetchLatest, userId],
+  );
 
   const resyncUnreadCount = useCallback(async (): Promise<void> => {
     if (!userId) return;
@@ -157,6 +236,7 @@ export function useRealtimeNotifications({
         .eq("user_id", userId)
         .is("read_at", null);
 
+      if (!mountedRef.current) return;
       if (mutationEpochRef.current !== startEpoch) {
         continue;
       }
@@ -167,25 +247,42 @@ export function useRealtimeNotifications({
       }
       return;
     }
-  }, [userId]);
+
+    // Immediate count resyncs overlapped with live events; defer full reconciliation.
+    void fetchLatest(true);
+  }, [fetchLatest, userId]);
 
   // Subscribe strictly when authenticated; never open Realtime channels for unauthenticated visitors
   useEffect(() => {
     if (!userId) {
       fetchGenerationRef.current += 1;
+      clearScheduledRetry();
       return;
     }
 
     if (!hasInitialData) {
       async function loadInitial() {
-        await fetchLatest();
+        await fetchLatest(true);
       }
       void loadInitial();
     }
 
+    const handleOnline = () => {
+      retryCountRef.current = 0;
+      void fetchLatest(true);
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener("online", handleOnline);
+    }
+
     const supabase = createSupabaseBrowserClient();
     if (!supabase || typeof supabase.channel !== "function") {
-      return;
+      return () => {
+        if (typeof window !== "undefined") {
+          window.removeEventListener("online", handleOnline);
+        }
+        clearScheduledRetry();
+      };
     }
 
     const channel = supabase
@@ -320,14 +417,19 @@ export function useRealtimeNotifications({
         // Reconcile any notifications created between initial snapshot and channel join,
         // or missed while the browser was disconnected.
         if (status === "SUBSCRIBED") {
-          void fetchLatest();
+          retryCountRef.current = 0;
+          void fetchLatest(true);
         }
       });
 
     return () => {
+      if (typeof window !== "undefined") {
+        window.removeEventListener("online", handleOnline);
+      }
+      clearScheduledRetry();
       void supabase.removeChannel(channel);
     };
-  }, [fetchLatest, hasInitialData, limit, resyncUnreadCount, userId]);
+  }, [clearScheduledRetry, fetchLatest, hasInitialData, limit, resyncUnreadCount, userId]);
 
   // Keep HeaderBell and /dashboard/notifications synchronized within the same tab
   useEffect(() => {
@@ -380,7 +482,7 @@ export function useRealtimeNotifications({
         }
 
         // Reconcile authoritative list and unread count against the database
-        void fetchLatest();
+        void fetchLatest(true);
       }
     }
 
@@ -420,9 +522,27 @@ export function useRealtimeNotifications({
         .is("read_at", null);
 
       if (updateError) {
-        // Reload confirmed database state rather than blindly reverting, so a failed
-        // request can never undo another concurrent update that succeeded.
-        await fetchLatest();
+        // Reload confirmed database state first so a failed request never undoes
+        // a concurrent successful update; if the reload ALSO fails (e.g. offline),
+        // revert ONLY the row still carrying this action's exact optimistic timestamp.
+        const reloaded = await fetchLatest(true);
+        if (!reloaded && wasTrackedUnread) {
+          let reverted = false;
+          const nextList = notificationsRef.current.map((item) => {
+            if (item.id === id && item.read_at === now) {
+              reverted = true;
+              return { ...item, read_at: null };
+            }
+            return item;
+          });
+          if (reverted) {
+            mutationEpochRef.current += 1;
+            notificationsRef.current = nextList;
+            setNotifications(nextList);
+            unreadCountRef.current += 1;
+            setUnreadCount((prev) => prev + 1);
+          }
+        }
         setError("Unable to mark notification as read.");
         return false;
       }
@@ -443,6 +563,7 @@ export function useRealtimeNotifications({
       .filter((item) => !item.read_at)
       .map((item) => item.id);
     const targetIdSet = new Set(targetIds);
+    const prevCount = unreadCountRef.current;
 
     setError(null);
     mutationEpochRef.current += 1;
@@ -461,8 +582,27 @@ export function useRealtimeNotifications({
       .is("read_at", null);
 
     if (updateError) {
-      // Reload confirmed database state instead of locally reverting stale IDs.
-      await fetchLatest();
+      // Reload confirmed database state first; if the reload also fails while offline,
+      // revert only rows still carrying this action's exact optimistic timestamp.
+      const reloaded = await fetchLatest(true);
+      if (!reloaded) {
+        let revertedCount = 0;
+        const restored = notificationsRef.current.map((item) => {
+          if (targetIdSet.has(item.id) && item.read_at === now) {
+            revertedCount += 1;
+            return { ...item, read_at: null };
+          }
+          return item;
+        });
+        if (revertedCount > 0 || prevCount > 0) {
+          mutationEpochRef.current += 1;
+          notificationsRef.current = restored;
+          setNotifications(restored);
+          const restoredDelta = Math.max(revertedCount, prevCount);
+          unreadCountRef.current += restoredDelta;
+          setUnreadCount((prev) => prev + restoredDelta);
+        }
+      }
       setError("Unable to mark all notifications as read.");
       return false;
     }
@@ -477,7 +617,7 @@ export function useRealtimeNotifications({
   }, [fetchLatest, userId]);
 
   const refresh = useCallback(async () => {
-    await fetchLatest();
+    await fetchLatest(true);
   }, [fetchLatest]);
 
   if (!userId) {

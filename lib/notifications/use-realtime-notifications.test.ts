@@ -46,6 +46,7 @@ function buildMockSupabase({
   let subscribeCb: SubscribeCallback | null = null;
   let currentRows = [...initialRows];
   let currentUnread = unreadTotal;
+  let fetchError: { message: string } | null = null;
   let fetchCalls = 0;
 
   const removeChannel = vi.fn().mockResolvedValue("ok");
@@ -83,6 +84,9 @@ function buildMockSupabase({
           order: vi.fn(() => ({
             limit: vi.fn(async () => {
               fetchCalls += 1;
+              if (fetchError) {
+                return { data: null, error: fetchError };
+              }
               return { data: currentRows, error: null };
             }),
           })),
@@ -114,6 +118,9 @@ function buildMockSupabase({
     setServerState: (rows: typeof initialRows, unread: number) => {
       currentRows = rows;
       currentUnread = unread;
+    },
+    setFetchError: (err: { message: string } | null) => {
+      fetchError = err;
     },
     triggerStatus: (status: string) => subscribeCb?.(status),
     getFetchCalls: () => fetchCalls,
@@ -299,5 +306,35 @@ describe("useRealtimeNotifications", () => {
     expect(result.current.notifications[1].read_at).toBe(
       "2026-12-04T11:01:00Z",
     );
+  });
+
+  it("performs guarded rollback when both markAsRead and recovery reload fail offline", async () => {
+    const mock = buildMockSupabase({
+      initialRows: [NOTIF_1],
+      unreadTotal: 1,
+      updateError: { message: "Network offline" },
+    });
+    createClientMock.mockReturnValue(mock.client);
+
+    const { result } = renderHook(() =>
+      useRealtimeNotifications({ userId: USER_ID }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    // Simulate complete offline outage where recovery query ALSO fails
+    mock.setFetchError({ message: "Network offline" });
+
+    let ok = true;
+    await act(async () => {
+      ok = await result.current.markAsRead(NOTIF_1.id);
+    });
+
+    expect(ok).toBe(false);
+    expect(result.current.unreadCount).toBe(1);
+    expect(result.current.notifications[0].read_at).toBeNull();
+    expect(result.current.error).toMatch(/unable to mark notification/i);
   });
 });
