@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { notFound } from "next/navigation";
+import { getContributorRecognitionSummary } from "@/lib/contributions/recognition";
 import { getVisibleContributorById } from "@/lib/contributors";
 import ContributorProfilePage from "./page";
 
@@ -25,6 +26,10 @@ vi.mock("@/lib/contributors", () => ({
   getVisibleContributorSummaryForMetadata: vi.fn(),
 }));
 
+vi.mock("@/lib/contributions/recognition", () => ({
+  getContributorRecognitionSummary: vi.fn(),
+}));
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -39,6 +44,10 @@ describe("ContributorProfilePage", () => {
       bio: "Open-source contributor focusing on search indexing.",
       profile_visibility: "members",
       created_at: "2026-11-10T09:00:00Z",
+    });
+    vi.mocked(getContributorRecognitionSummary).mockResolvedValue({
+      allTimeEntry: null,
+      achievements: [],
     });
 
     render(
