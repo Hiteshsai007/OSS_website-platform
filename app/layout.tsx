@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Bricolage_Grotesque, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { Suspense, type ReactNode } from "react";
 import { PrivacyAnalytics } from "@/components/analytics/privacy-analytics";
+import { AuthSessionProvider } from "@/components/auth/auth-session-provider";
 import { MaintenanceBanner } from "@/components/layout/maintenance-banner";
 import { getPrivacyAnalyticsConfig } from "@/lib/privacy-analytics";
 import "./globals.css";
@@ -73,10 +74,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <a className="skip-link" href="#main">
           Skip to main content
         </a>
-        <Suspense fallback={null}>
-          <MaintenanceBanner />
-        </Suspense>
-        {children}
+        <AuthSessionProvider>
+          <Suspense fallback={null}>
+            <MaintenanceBanner />
+          </Suspense>
+          {children}
+        </AuthSessionProvider>
         {privacyAnalyticsConfig ? (
           <Suspense fallback={null}>
             <PrivacyAnalytics config={privacyAnalyticsConfig} />

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, CircleCheck, CircleUserRound, GitPullRequest, ShieldCheck } from "lucide-react";
+import { GuestOnly } from "@/components/auth/guest-only";
 import { PageShell } from "@/components/layout/page-shell";
 import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -28,11 +29,13 @@ export default function JoinPage() {
               You do not need to be an official club member to discover public projects or contribute to open-source repositories. Create a platform account when you are ready to take part in account-based features.
             </p>
           </div>
-          <div className="mt-6 grid grid-cols-1 gap-3 border-t border-border pt-6 sm:grid-cols-2">
-            <Link className={buttonClasses({ variant: "primary", size: "md", className: "w-full justify-center" })} href="/register">
-              Create an account <ArrowRight aria-hidden="true" className="size-4" />
-            </Link>
-            <Link className={buttonClasses({ variant: "outline", size: "md", className: "w-full justify-center" })} href="/projects">
+          <div className="mt-6 flex flex-wrap gap-3 border-t border-border pt-6">
+            <GuestOnly>
+              <Link className={buttonClasses({ variant: "primary", size: "md", className: "flex-1 justify-center" })} href="/register">
+                Create an account <ArrowRight aria-hidden="true" className="size-4" />
+              </Link>
+            </GuestOnly>
+            <Link className={buttonClasses({ variant: "outline", size: "md", className: "flex-1 justify-center" })} href="/projects">
               Browse projects
             </Link>
           </div>

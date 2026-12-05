@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { notifyAuthSessionChanged } from "@/components/auth/auth-session-provider";
 import { Alert } from "@/components/ui/alert";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -179,6 +180,7 @@ export function AccountSecurityControls() {
       }
       setDisconnectPwd("");
       setStatusMsg({ variant: "success", text: `Disconnected ${provider} sign-in provider.` });
+      notifyAuthSessionChanged("refresh");
       await loadAccountOverview();
     } catch {
       setStatusMsg({
@@ -197,6 +199,7 @@ export function AccountSecurityControls() {
       const endpoint = scope === "global" ? "/api/auth/logout-all" : "/api/auth/logout";
       const res = await fetch(endpoint, { method: "POST" });
       if (res.ok) {
+        notifyAuthSessionChanged("signed_out");
         router.push("/login");
         router.refresh();
         return;
@@ -291,6 +294,7 @@ export function AccountSecurityControls() {
         await loadAccountOverview();
         return;
       }
+      notifyAuthSessionChanged("signed_out");
       router.push("/login?error=account-restricted");
       router.refresh();
     } catch {

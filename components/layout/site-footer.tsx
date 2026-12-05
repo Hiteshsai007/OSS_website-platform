@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
+import { GuestOnly } from "@/components/auth/guest-only";
 import { BrandLockup } from "@/components/brand/brand-lockup";
 
 const footerGroups = [
@@ -42,14 +43,16 @@ export function SiteFooter() {
           <p className="mt-4 max-w-xs text-sm leading-6 text-muted">
             The official Open Source Software Club of Sai Vidya Institute of Technology, Bengaluru.
           </p>
-          <div className="mt-5 flex flex-wrap gap-4 text-sm">
-            <Link className="inline-flex min-h-10 items-center font-medium text-accent-fg hover:underline" href="/login">
-              Sign in
-            </Link>
-            <Link className="inline-flex min-h-10 items-center font-medium text-muted hover:text-foreground" href="/register">
-              Create account
-            </Link>
-          </div>
+          <GuestOnly>
+            <div className="mt-5 flex flex-wrap gap-4 text-sm">
+              <Link className="inline-flex min-h-10 items-center font-medium text-accent-fg hover:underline" href="/login">
+                Sign in
+              </Link>
+              <Link className="inline-flex min-h-10 items-center font-medium text-muted hover:text-foreground" href="/register">
+                Create account
+              </Link>
+            </div>
+          </GuestOnly>
         </div>
 
         {footerGroups.map((group) => (
