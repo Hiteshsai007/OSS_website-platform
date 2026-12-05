@@ -1851,11 +1851,13 @@ begin
           previous_field_values = '{}'::jsonb
       where id = restriction_row.id;
 
-      -- Restore backed-up fields ONLY if the account is NOT deleted/deletion_pending,
+      -- Restore backed-up fields ONLY if the account has NOT completed deletion,
       -- this restriction had not already expired, no other active redaction covers the field,
-      -- AND the field is still empty (never clobber newer edits or undo account deletion).
+      -- AND the field is still empty (never clobber newer edits or undo completed account deletion).
+      -- (If account_status is deletion_pending, restoring is safe: a cancelled deletion preserves
+      -- the won appeal, while a completed deletion subsequently erases all profile fields.)
       if restriction_row.restriction_type = 'redact_fields'
-        and coalesce(appellant_account_status, 'deleted') not in ('deletion_pending', 'deleted')
+        and coalesce(appellant_account_status, 'deleted') <> 'deleted'
         and (restriction_row.expires_at is null or restriction_row.expires_at > now()) then
         restore_bio := 'bio' = any(restriction_row.redacted_fields)
           and not public.internal_is_profile_field_redacted(appeal_row.appellant_id, 'bio');
