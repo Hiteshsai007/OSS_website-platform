@@ -21,6 +21,7 @@ export const PROFILE_MODERATION_ACTION_TYPES = [
   "redact_fields",
   "limit_to_members",
   "hide_profile",
+  "suppress_directory",
   "lift_restriction",
 ] as const;
 

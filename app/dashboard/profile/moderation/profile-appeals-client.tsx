@@ -18,6 +18,7 @@ const ACTION_LABELS: Record<UserProfileNoticeRecord["actionType"], string> = {
   redact_fields: "Profile Fields Redacted",
   limit_to_members: "Visibility Limited to Club Members",
   hide_profile: "Profile Temporarily Hidden",
+  suppress_directory: "Suppressed from Member Directory",
   lift_restriction: "Restriction Lifted",
 };
 
@@ -96,9 +97,11 @@ export function ProfileAppealsClient({
                     <span className="text-sm font-semibold text-foreground">
                       {item.restrictionType === "hide_profile"
                         ? "Profile hidden from public & member surfaces"
-                        : item.restrictionType === "limit_to_members"
-                          ? "Profile restricted to active club members"
-                          : `Redacted fields: ${item.redactedFields.join(", ")}`}
+                        : item.restrictionType === "suppress_directory"
+                          ? "Profile suppressed from community member directory"
+                          : item.restrictionType === "limit_to_members"
+                            ? "Profile restricted to active club members"
+                            : `Redacted fields: ${item.redactedFields.join(", ")}`}
                     </span>
                   </div>
                   <span className="text-xs text-muted">

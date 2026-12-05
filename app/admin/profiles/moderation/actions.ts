@@ -52,6 +52,7 @@ export async function applyProfileModerationAction(input: {
     | "redact_fields"
     | "limit_to_members"
     | "hide_profile"
+    | "suppress_directory"
     | "lift_restriction";
   reason: string;
   userNotice: string;
@@ -87,6 +88,9 @@ export async function applyProfileModerationAction(input: {
   revalidatePath("/dashboard/profile/moderation");
   revalidatePath("/dashboard/profile");
   revalidatePath(`/contributors/${parsed.data.targetUserId}`);
+  revalidatePath("/community");
+  revalidatePath("/community/members");
+  revalidatePath("/community/activity");
   revalidatePath("/team");
   revalidatePath("/search");
   return {
@@ -123,6 +127,9 @@ export async function reviewProfileAppealAction(input: {
   revalidatePath("/admin/profiles/moderation");
   revalidatePath("/dashboard/profile/moderation");
   revalidatePath("/dashboard/profile");
+  revalidatePath("/community");
+  revalidatePath("/community/members");
+  revalidatePath("/community/activity");
   revalidatePath("/team");
   revalidatePath("/search");
   return {

@@ -67,6 +67,18 @@ const workspaceModules = [
     actionLabel: "Open",
   },
   {
+    name: "Member Directory",
+    description: "Search visible OSS Club contributors, alumni, and skills.",
+    href: "/community/members",
+    actionLabel: "Browse",
+  },
+  {
+    name: "Community Activity Feed",
+    description: "Recent permitted discussions, collaboration posts, projects, and milestones.",
+    href: "/community/activity",
+    actionLabel: "View",
+  },
+  {
     name: "Recruitment Application",
     description: "Submitted application state and interview schedule.",
     href: "/recruitment",

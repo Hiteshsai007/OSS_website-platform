@@ -87,6 +87,16 @@ describe("profile moderation validation schemas", () => {
         durationHours: 5000,
       }).success,
     ).toBe(false);
+
+    expect(
+      profileModerationActionSchema.safeParse({
+        targetUserId: VALID_UUID,
+        actionType: "suppress_directory",
+        reason: "Temporary directory suppression for off-topic promotional bio.",
+        userNotice: "Your profile has been temporarily suppressed from the directory.",
+        durationHours: 48,
+      }).success,
+    ).toBe(true);
   });
 
   it("requires resolution summaries when closing a profile report", () => {
