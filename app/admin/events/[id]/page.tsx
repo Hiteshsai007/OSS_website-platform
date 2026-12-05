@@ -124,10 +124,20 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
   return (
     <main className="mx-auto max-w-4xl px-5 py-12 sm:px-8">
       <Link className="text-sm font-semibold text-[#56d364] hover:underline" href="/admin/events">Back to event management</Link>
-      <h1 className="mt-3 text-3xl font-semibold">Edit event</h1>
-      <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
-        Update event details and publication status.
-      </p>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-semibold">Edit event</h1>
+          <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
+            Update event details and publication status.
+          </p>
+        </div>
+        <Link
+          className="rounded-md border border-border bg-surface px-4 py-2 text-sm font-semibold text-foreground transition hover:border-foreground/40"
+          href={`/admin/events/${event.id}/engagement`}
+        >
+          Manage feedback &amp; photo gallery
+        </Link>
+      </div>
       {saved && (
         <p className="mt-5 rounded-md border border-green-500/40 bg-green-950/20 px-4 py-3 text-sm text-green-200" role="status">
           Event {saved === "created" ? "created" : "updated"}.
