@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ContributorPullRequestList } from "@/components/contributions/contributor-pr-list";
 import { SiteHeader } from "@/components/layout/site-header";
 import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
 import {
@@ -6,6 +7,7 @@ import {
   type ContributionRequestHistory,
 } from "@/lib/contribution-schema";
 import { listContributionRequestHistory, listContributionRequests } from "@/lib/contributions";
+import { listMyContributorPullRequests } from "@/lib/contributions/pull-requests";
 import { getMemberPersonalRecognition } from "@/lib/contributions/recognition";
 import { AchievementVisibilityForm } from "./achievement-visibility-form";
 import { RequestWithdrawalForm } from "./request-withdrawal-form";
@@ -22,11 +24,21 @@ export default async function DashboardContributionsPage({ searchParams }: Dashb
     data: { user },
   } = await supabase.auth.getUser();
 
-  const [{ updated }, requests, recognition] = await Promise.all([
+  const [{ updated }, requests, recognition, pullRequests, githubAccountResult] = await Promise.all([
     searchParams,
     listContributionRequests(),
     user ? getMemberPersonalRecognition(user.id) : Promise.resolve(null),
+    user ? listMyContributorPullRequests({ includePrivate: true, limit: 50 }) : Promise.resolve([]),
+    user
+      ? supabase
+          .from("github_accounts")
+          .select("username")
+          .eq("user_id", user.id)
+          .is("disconnected_at", null)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
   ]);
+  const verifiedGithubUsername = githubAccountResult.data?.username ?? null;
   const histories = await listContributionRequestHistory(requests.map((request) => request.id));
 
   return (
@@ -155,6 +167,30 @@ export default async function DashboardContributionsPage({ searchParams }: Dashb
             ) : null}
           </section>
         ) : null}
+
+        <section aria-labelledby="pull-requests-heading" className="mt-10 space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-semibold" id="pull-requests-heading">
+                My pull requests &amp; review status
+              </h2>
+              <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
+                Synced read-only from GitHub across authorized repositories. Follow each pull
+                request from open and maintainer review through merge and verified recognition
+                eligibility (the platform never writes back to GitHub).
+              </p>
+            </div>
+            {verifiedGithubUsername ? (
+              <span className="font-mono text-xs text-[var(--muted)]">
+                GitHub: @{verifiedGithubUsername}
+              </span>
+            ) : null}
+          </div>
+          <ContributorPullRequestList
+            pullRequests={pullRequests}
+            verifiedGithubUsername={verifiedGithubUsername}
+          />
+        </section>
 
         <h2 className="mt-10 text-xl font-semibold">Contribution requests</h2>
 

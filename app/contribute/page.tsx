@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { ArrowLeft, ArrowRight, ArrowUpRight, CircleDot, MessageSquare, Search, Tag } from "lucide-react";
+import { ContributorPullRequestList } from "@/components/contributions/contributor-pr-list";
 import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { PageShell } from "@/components/layout/page-shell";
 import { Badge, Chip } from "@/components/ui/badge";
@@ -17,6 +18,7 @@ import {
   parseContributionFilters,
 } from "@/lib/contribution-schema";
 import { listOpenContributionIssues } from "@/lib/contributions";
+import { listMyContributorPullRequests } from "@/lib/contributions/pull-requests";
 import { listActivePublicGithubProjects, projectCategoryLabel, type Project } from "@/lib/projects";
 import {
   runPublicSupabaseQuery,
@@ -98,6 +100,16 @@ export default async function ContributePage({ searchParams }: ContributePagePro
 
   const { user, isVerifiedUser, verifiedGithubUsername } = viewerState;
 
+  // On the public /contribute hub, never expose private repository pull requests.
+  const myPublicPullRequests =
+    isVerifiedUser && verifiedGithubUsername
+      ? await listMyContributorPullRequests({
+          includePrivate: false,
+          limit: 6,
+          onSetupIssue: recordSetupIssue,
+        })
+      : [];
+
   const categories = [...new Set(projects.map((project) => project.category))].sort();
   const technologies = [...new Set(projects.flatMap((project) => project.technologies))].sort();
   const hasFilters = Boolean(
@@ -151,11 +163,38 @@ export default async function ContributePage({ searchParams }: ContributePagePro
           <Step number="02" title="Request the issue">
             Open the issue on GitHub, then submit a request here. Wait for maintainer review before treating it as assigned.
           </Step>
-          <Step number="03" title="Build and share">
-            Follow the project workflow, open a pull request, and track your request and review feedback from your dashboard.
+          <Step number="03" title="Submit a PR &amp; track review">
+            Open a pull request on GitHub following the project workflow. Review states (open, in
+            review, changes requested, approved, and merged) and verified recognition sync
+            read-only to your contribution dashboard—we never write back to GitHub.
           </Step>
         </ol>
       </section>
+
+      {isVerifiedUser ? (
+        <section aria-labelledby="contribute-pr-status-heading" className="mt-10">
+          <SectionHeader
+            actionHref="/dashboard/contributions"
+            actionLabel="View full PR & recognition history"
+            as="h3"
+            eyebrow="Read-only GitHub PR tracking"
+            id="contribute-pr-status-heading"
+            title="Your pull request review status"
+          />
+          <p className="mt-2 text-xs leading-5 text-muted">
+            Showing your recent public-repository pull requests. Private project pull requests and
+            full linked issue history are available exclusively in your authenticated contribution
+            dashboard.
+          </p>
+          <div className="mt-4">
+            <ContributorPullRequestList
+              compact
+              pullRequests={myPublicPullRequests}
+              verifiedGithubUsername={verifiedGithubUsername}
+            />
+          </div>
+        </section>
+      ) : null}
 
       <section aria-labelledby="official-repositories-heading" className="mt-12">
         <SectionHeader
