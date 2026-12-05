@@ -180,6 +180,7 @@ export function AccountSecurityControls() {
       }
       setDisconnectPwd("");
       setStatusMsg({ variant: "success", text: `Disconnected ${provider} sign-in provider.` });
+      notifyAuthSessionChanged("refresh");
       await loadAccountOverview();
     } catch {
       setStatusMsg({

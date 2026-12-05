@@ -178,7 +178,7 @@ function useAuthSessionState(options?: { syncRouter?: boolean }): AuthSessionCon
     }, 0);
 
     const supabase = createSupabaseBrowserClient();
-    const subscription = supabase?.auth.onAuthStateChange((event, session) => {
+    const subscription = supabase?.auth.onAuthStateChange((event) => {
       if (!mountedRef.current) return;
 
       if (event === "SIGNED_OUT") {
@@ -191,12 +191,7 @@ function useAuthSessionState(options?: { syncRouter?: boolean }): AuthSessionCon
         return;
       }
 
-      if (
-        event === "SIGNED_IN"
-        || event === "USER_UPDATED"
-        || event === "TOKEN_REFRESHED"
-        || (event === "INITIAL_SESSION" && session)
-      ) {
+      if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "TOKEN_REFRESHED") {
         void loadSession();
         if (syncRouter && event === "SIGNED_IN") {
           routerRef.current.refresh();
@@ -329,7 +324,7 @@ function useStandaloneFallbackSession(enabled: boolean): AuthSessionContextValue
     }, 0);
 
     const supabase = createSupabaseBrowserClient();
-    const subscription = supabase?.auth.onAuthStateChange((event, session) => {
+    const subscription = supabase?.auth.onAuthStateChange((event) => {
       if (!mountedRef.current) return;
       if (event === "SIGNED_OUT") {
         generationRef.current += 1;
@@ -339,7 +334,6 @@ function useStandaloneFallbackSession(enabled: boolean): AuthSessionContextValue
         event === "SIGNED_IN"
         || event === "USER_UPDATED"
         || event === "TOKEN_REFRESHED"
-        || (event === "INITIAL_SESSION" && session)
       ) {
         void loadSession();
       }

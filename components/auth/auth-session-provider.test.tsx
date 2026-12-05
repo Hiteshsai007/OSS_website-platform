@@ -143,6 +143,11 @@ describe("AuthSessionProvider and conditional authentication UI", () => {
       ).toBe(1);
     });
 
+    // Supabase INITIAL_SESSION firing on startup must not trigger a duplicate /api/auth/me request
+    await act(async () => {
+      capturedAuthCallback?.("INITIAL_SESSION", { user: { id: "user-session-1" } });
+    });
+
     // Resolve as authenticated
     await act(async () => {
       resolveFetch(createJsonResponse(true, { success: true, data: signedInAccount }));

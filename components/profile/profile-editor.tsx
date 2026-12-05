@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
 import { updateProfileAction, type ProfileActionState } from "@/app/dashboard/profile/actions";
+import { notifyAuthSessionChanged } from "@/components/auth/auth-session-provider";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/form-controls";
@@ -17,6 +18,12 @@ const visibilityLabels: Record<(typeof profileVisibilityOptions)[number], string
 
 export function ProfileEditor({ profile }: { profile: Profile }) {
   const [state, formAction, pending] = useActionState(updateProfileAction, initialState);
+
+  useEffect(() => {
+    if (state.success) {
+      notifyAuthSessionChanged("refresh");
+    }
+  }, [state]);
 
   return (
     <form action={formAction} className="space-y-5">
