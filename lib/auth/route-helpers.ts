@@ -2,6 +2,7 @@ import { after, type NextRequest } from "next/server";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { sendAuthNotification } from "@/lib/email/auth-notifications";
 import { apiError } from "@/lib/http/api-response";
+import { getAdaptiveCaptchaPolicy } from "@/lib/platform-settings";
 import { consumeSharedRateLimit, extractClientIp } from "@/lib/security/rate-limit";
 import { verifyTurnstileToken } from "@/lib/security/turnstile";
 import { createSupabaseSecretClient } from "@/lib/supabase/secret";
@@ -191,16 +192,20 @@ export async function enforceProtection({
   rateLimits: RateLimitRule[];
 }): Promise<Response | null> {
   const remoteIp = extractClientIp(request);
-  const captcha = await verifyTurnstileToken({
-    token: turnstileToken,
-    remoteIp,
-  });
-  if (!captcha.valid) {
-    return apiError(
-      "BOT_VERIFICATION_FAILED",
-      captcha.reason ?? "Bot verification failed. Please retry.",
-      400,
-    );
+  const captchaPolicy = await getAdaptiveCaptchaPolicy();
+
+  if (captchaPolicy.mode === "always") {
+    const captcha = await verifyTurnstileToken({
+      token: turnstileToken,
+      remoteIp,
+    });
+    if (!captcha.valid) {
+      return apiError(
+        "BOT_VERIFICATION_FAILED",
+        captcha.reason ?? "Bot verification failed. Please retry.",
+        400,
+      );
+    }
   }
 
   const limitClient = createSupabaseSecretClient() ?? supabase ?? null;
@@ -226,6 +231,47 @@ export async function enforceProtection({
         429,
         { "Retry-After": String(result.retryAfterSeconds) },
       );
+    }
+  }
+
+  if (captchaPolicy.mode === "adaptive") {
+    const hasToken = Boolean(turnstileToken && turnstileToken.trim().length > 0);
+    let shouldVerify = hasToken || remoteIp === "unknown";
+
+    if (!shouldVerify) {
+      const observationWindowSeconds = captchaPolicy.window_minutes * 60;
+      const adaptiveBucket = await consumeSharedRateLimit({
+        supabase: limitClient,
+        scope: "adaptive_captcha:ip",
+        identifier: remoteIp,
+        maxAttempts: captchaPolicy.failure_threshold,
+        windowSeconds: observationWindowSeconds,
+        lockSeconds: 0,
+      });
+      const observedAttempts = Math.max(
+        1,
+        captchaPolicy.failure_threshold - adaptiveBucket.remaining,
+      );
+      if (
+        !adaptiveBucket.allowed ||
+        observedAttempts >= captchaPolicy.failure_threshold
+      ) {
+        shouldVerify = true;
+      }
+    }
+
+    if (shouldVerify) {
+      const captcha = await verifyTurnstileToken({
+        token: turnstileToken,
+        remoteIp,
+      });
+      if (!captcha.valid) {
+        return apiError(
+          "BOT_VERIFICATION_FAILED",
+          captcha.reason ?? "Bot verification failed. Please retry.",
+          400,
+        );
+      }
     }
   }
 

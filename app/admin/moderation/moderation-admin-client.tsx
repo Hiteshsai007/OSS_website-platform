@@ -79,6 +79,8 @@ export function ModerationAdminClient({
   appeals,
   appealsPagination,
   channels,
+  defaultEditWindowMinutes = 30,
+  editWindowCapActive = false,
 }: {
   initialTab?: TabId;
   mfaVerified: boolean;
@@ -89,6 +91,8 @@ export function ModerationAdminClient({
   appeals: ModeratorAppealItem[];
   appealsPagination?: PaginationMeta;
   channels: CommunityChannelSummary[];
+  defaultEditWindowMinutes?: number;
+  editWindowCapActive?: boolean;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -128,7 +132,7 @@ export function ModerationAdminClient({
   const [chDescription, setChDescription] = useState("");
   const [chVisibility, setChVisibility] = useState<ChannelVisibility>("public");
   const [chKind, setChKind] = useState<ChannelKind>("discussion");
-  const [chEditWindow, setChEditWindow] = useState("30");
+  const [chEditWindow, setChEditWindow] = useState("");
   const [chLocked, setChLocked] = useState(false);
   const [chArchived, setChArchived] = useState(false);
   const [chOrder, setChOrder] = useState("0");
@@ -246,7 +250,7 @@ export function ModerationAdminClient({
     setChDescription("");
     setChVisibility("public");
     setChKind("discussion");
-    setChEditWindow("30");
+    setChEditWindow("");
     setChLocked(false);
     setChArchived(false);
     setChOrder("0");
@@ -255,6 +259,7 @@ export function ModerationAdminClient({
   function handleSaveChannel(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBanner(null);
+    const trimmedEditWindow = chEditWindow.trim();
     startTransition(async () => {
       const res = await upsertCommunityChannelAction({
         channelId: editingChannelId,
@@ -263,7 +268,8 @@ export function ModerationAdminClient({
         description: chDescription,
         visibility: chVisibility,
         channelKind: chKind,
-        editWindowMinutes: Number(chEditWindow),
+        editWindowMinutes:
+          trimmedEditWindow === "" ? null : Number(trimmedEditWindow),
         isLocked: chLocked,
         isArchived: chArchived,
         displayOrder: Number(chOrder),
@@ -938,9 +944,16 @@ export function ModerationAdminClient({
                     min={5}
                     max={10080}
                     value={chEditWindow}
+                    placeholder={`Default (${defaultEditWindowMinutes}m)`}
                     onChange={(e) => setChEditWindow(e.target.value)}
                     className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)]"
                   />
+                  <span className="block text-[11px] text-[var(--muted-foreground)]">
+                    Leave blank to inherit the platform default ({defaultEditWindowMinutes}m)
+                    {editWindowCapActive
+                      ? `; global cap of ${defaultEditWindowMinutes}m is active.`
+                      : "."}
+                  </span>
                 </label>
               </div>
 

@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
+import type { AdaptiveCaptchaMode } from "@/lib/validation/platform-settings";
 import { TurnstileWidget } from "@/components/auth/turnstile-widget";
 import { Alert } from "@/components/ui/alert";
 import { Button, buttonClasses } from "@/components/ui/button";
@@ -41,9 +42,11 @@ function getAttemptStorageKey(email: string) {
 export function AuthForm({
   mode,
   redirectTo,
+  captchaMode = "always",
 }: {
   mode: "login" | "register";
   redirectTo: string;
+  captchaMode?: AdaptiveCaptchaMode;
 }) {
   const router = useRouter();
   const isRegister = mode === "register";
@@ -67,10 +70,15 @@ export function AuthForm({
   const [lockoutState, setLockoutState] = useState<{ email: string; until: number } | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [challengeRequired, setChallengeRequired] = useState(
+    captchaMode === "always",
+  );
   const [resendingVerification, setResendingVerification] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const currentEmailRef = useRef("");
-  const requiresTurnstile = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
+  const hasTurnstileSiteKey = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
+  const requiresTurnstile =
+    hasTurnstileSiteKey && captchaMode !== "disabled" && challengeRequired;
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -258,7 +266,7 @@ export function AuthForm({
             institutionalRole,
             usn: institutionalRole === "student" && usn.trim() ? usn.trim().toUpperCase() : null,
             department: department.trim() || null,
-            turnstileToken,
+            turnstileToken: requiresTurnstile ? turnstileToken : null,
             redirectPath: redirectTo,
           }),
         });
@@ -269,6 +277,17 @@ export function AuthForm({
         } | null;
 
         if (!response.ok) {
+          if (
+            payload?.error?.code === "BOT_VERIFICATION_FAILED" &&
+            captchaMode === "adaptive" &&
+            hasTurnstileSiteKey
+          ) {
+            setChallengeRequired(true);
+            setErrorMessage(
+              "Additional security verification is required. Complete the check below and try again.",
+            );
+            return;
+          }
           setErrorMessage(payload?.error?.message ?? "Could not create your account.");
           return;
         }
@@ -295,7 +314,7 @@ export function AuthForm({
         body: JSON.stringify({
           email: trimmedEmail,
           password,
-          turnstileToken,
+          turnstileToken: requiresTurnstile ? turnstileToken : null,
           redirectPath: redirectTo,
         }),
       });
@@ -307,6 +326,17 @@ export function AuthForm({
 
       if (!response.ok) {
         const errorCode = payload?.error?.code;
+        if (
+          errorCode === "BOT_VERIFICATION_FAILED" &&
+          captchaMode === "adaptive" &&
+          hasTurnstileSiteKey
+        ) {
+          setChallengeRequired(true);
+          setErrorMessage(
+            "Additional security verification is required. Complete the check below and try again.",
+          );
+          return;
+        }
         if (errorCode === "EMAIL_NOT_VERIFIED") {
           setNeedsEmailVerification(true);
           setErrorMessage(
@@ -370,16 +400,27 @@ export function AuthForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email: email.trim(),
-          turnstileToken,
+          turnstileToken: requiresTurnstile ? turnstileToken : null,
           redirectPath: redirectTo,
         }),
       });
 
       const payload = (await response.json().catch(() => null)) as {
-        error?: { message?: string };
+        error?: { code?: string; message?: string };
       } | null;
 
       if (!response.ok) {
+        if (
+          payload?.error?.code === "BOT_VERIFICATION_FAILED" &&
+          captchaMode === "adaptive" &&
+          hasTurnstileSiteKey
+        ) {
+          setChallengeRequired(true);
+          setErrorMessage(
+            "Additional security verification is required. Complete the check below and try again.",
+          );
+          return;
+        }
         setErrorMessage(payload?.error?.message ?? "Could not resend verification email.");
         return;
       }
@@ -634,7 +675,12 @@ export function AuthForm({
           </label>
         )}
 
-        <TurnstileWidget onToken={setTurnstileToken} resetKey={turnstileResetKey} />
+        {requiresTurnstile ? (
+          <TurnstileWidget
+            onToken={setTurnstileToken}
+            resetKey={turnstileResetKey}
+          />
+        ) : null}
 
         <Button
           className="w-full"

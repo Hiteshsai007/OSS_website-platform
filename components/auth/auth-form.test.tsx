@@ -150,4 +150,94 @@ describe("AuthForm", () => {
       }),
     );
   });
+
+  it("does not block sign-in when captchaMode is disabled even with Turnstile site key configured", async () => {
+    const previousKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+    process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = "1x00000000000000000000AA";
+    try {
+      fetchMock.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: { redirectTo: "/dashboard" },
+          error: null,
+        }),
+      });
+
+      render(<AuthForm captchaMode="disabled" mode="login" redirectTo="/dashboard" />);
+
+      const submitButton = screen.getByRole("button", { name: "Sign in" });
+      expect(submitButton).not.toBeDisabled();
+
+      fireEvent.change(screen.getByLabelText("Email address"), {
+        target: { value: "student@svit.edu.in" },
+      });
+      fireEvent.change(screen.getByLabelText("Password"), {
+        target: { value: "Password123" },
+      });
+
+      await act(async () => {
+        fireEvent.submit(submitButton.closest("form")!);
+      });
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/auth/login",
+        expect.objectContaining({
+          method: "POST",
+          body: expect.stringContaining('"turnstileToken":null'),
+        }),
+      );
+    } finally {
+      if (previousKey === undefined) {
+        delete process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+      } else {
+        process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = previousKey;
+      }
+    }
+  });
+
+  it("only requires Turnstile in adaptive mode after server returns BOT_VERIFICATION_FAILED", async () => {
+    const previousKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+    process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = "1x00000000000000000000AA";
+    try {
+      fetchMock.mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        json: async () => ({
+          success: false,
+          data: null,
+          error: {
+            code: "BOT_VERIFICATION_FAILED",
+            message: "Bot verification failed.",
+          },
+        }),
+      });
+
+      render(<AuthForm captchaMode="adaptive" mode="login" redirectTo="/dashboard" />);
+
+      const submitButton = screen.getByRole("button", { name: "Sign in" });
+      expect(submitButton).not.toBeDisabled();
+
+      fireEvent.change(screen.getByLabelText("Email address"), {
+        target: { value: "student@svit.edu.in" },
+      });
+      fireEvent.change(screen.getByLabelText("Password"), {
+        target: { value: "Password123" },
+      });
+
+      await act(async () => {
+        fireEvent.submit(submitButton.closest("form")!);
+      });
+
+      expect(screen.getByText(/Additional security verification is required/i)).toBeInTheDocument();
+      expect(submitButton).toBeDisabled();
+    } finally {
+      if (previousKey === undefined) {
+        delete process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+      } else {
+        process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = previousKey;
+      }
+    }
+  });
 });

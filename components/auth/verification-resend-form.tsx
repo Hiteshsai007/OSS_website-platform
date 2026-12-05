@@ -5,16 +5,28 @@ import { TurnstileWidget } from "@/components/auth/turnstile-widget";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form-controls";
+import type { AdaptiveCaptchaMode } from "@/lib/validation/platform-settings";
 
-export function VerificationResendForm({ redirectTo = "/dashboard" }: { redirectTo?: string }) {
+export function VerificationResendForm({
+  redirectTo = "/dashboard",
+  captchaMode = "always",
+}: {
+  redirectTo?: string;
+  captchaMode?: AdaptiveCaptchaMode;
+}) {
   const [email, setEmail] = useState("");
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [challengeRequired, setChallengeRequired] = useState(
+    captchaMode === "always",
+  );
   const [message, setMessage] = useState("");
   const [variant, setVariant] = useState<"success" | "error">("success");
   const [busy, setBusy] = useState(false);
 
-  const requiresTurnstile = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
+  const hasTurnstileSiteKey = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
+  const requiresTurnstile =
+    hasTurnstileSiteKey && captchaMode !== "disabled" && challengeRequired;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -34,16 +46,28 @@ export function VerificationResendForm({ redirectTo = "/dashboard" }: { redirect
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email,
-          turnstileToken,
+          turnstileToken: requiresTurnstile ? turnstileToken : null,
           redirectPath: redirectTo,
         }),
       });
       const payload = (await response.json().catch(() => null)) as {
         data?: { message?: string };
-        error?: { message?: string };
+        error?: { code?: string; message?: string };
       } | null;
 
       if (!response.ok) {
+        if (
+          payload?.error?.code === "BOT_VERIFICATION_FAILED" &&
+          captchaMode === "adaptive" &&
+          hasTurnstileSiteKey
+        ) {
+          setChallengeRequired(true);
+          setVariant("error");
+          setMessage(
+            "Additional security verification is required. Complete the check below and try again.",
+          );
+          return;
+        }
         throw new Error(payload?.error?.message ?? "Could not send a verification email.");
       }
 
@@ -74,7 +98,12 @@ export function VerificationResendForm({ redirectTo = "/dashboard" }: { redirect
           onChange={(event) => setEmail(event.target.value)}
         />
       </Field>
-      <TurnstileWidget onToken={setTurnstileToken} resetKey={turnstileResetKey} />
+      {requiresTurnstile ? (
+        <TurnstileWidget
+          onToken={setTurnstileToken}
+          resetKey={turnstileResetKey}
+        />
+      ) : null}
       {message ? <Alert variant={variant}>{message}</Alert> : null}
       <Button
         className="w-full"
