@@ -478,6 +478,9 @@ where id = '73000000-0000-0000-0000-000000000001';
 insert into public.projects (id, slug, title, summary, status, visibility, source)
 values ('74000000-0000-0000-0000-000000000001', 'score-test-proj', 'Score Test Project', 'Testing completed task credit', 'active', 'public', 'approved_external');
 
+insert into public.project_members (project_id, user_id, role, status)
+values ('74000000-0000-0000-0000-000000000001', '71000000-0000-0000-0000-000000000003', 'contributor', 'active');
+
 insert into public.project_tasks (id, project_id, title, status, assignee_id, completed_at)
 values ('75000000-0000-0000-0000-000000000001', '74000000-0000-0000-0000-000000000001', 'Finished Task', 'done', '71000000-0000-0000-0000-000000000003', '2026-12-03T10:00:00Z');
 
