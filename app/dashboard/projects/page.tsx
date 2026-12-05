@@ -1,6 +1,11 @@
 import Link from "next/link";
 import { PageShell } from "@/components/layout/page-shell";
+import { MyParticipationRequests } from "@/components/projects/my-participation-requests";
 import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
+import {
+  listMyProjectParticipationRequests,
+  listMyReviewableParticipationProjects,
+} from "@/lib/project-participation";
 import {
   listMyProjectMemberships,
   projectCategoryLabel,
@@ -10,8 +15,13 @@ import {
 export const instant = false;
 
 export default async function DashboardProjectsPage() {
-  await requireVerifiedUser();
-  const memberships = await listMyProjectMemberships();
+  const supabase = await requireVerifiedUser();
+  const [memberships, participationRequests, reviewableProjects] =
+    await Promise.all([
+      listMyProjectMemberships(),
+      listMyProjectParticipationRequests(supabase),
+      listMyReviewableParticipationProjects(supabase),
+    ]);
 
   return (
     <PageShell
@@ -94,6 +104,13 @@ export default async function DashboardProjectsPage() {
           ))}
         </ul>
       )}
+
+      <div className="mt-10">
+        <MyParticipationRequests
+          requests={participationRequests}
+          reviewableProjects={reviewableProjects}
+        />
+      </div>
     </PageShell>
   );
 }

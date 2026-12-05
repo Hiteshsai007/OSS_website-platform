@@ -105,6 +105,14 @@ export default async function ProjectMembersPage({
         <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--muted)]">
           Add verified accounts, set team roles, and remove access when a member leaves. Task assignments are cleared when access is removed.
         </p>
+        <div className="mt-3">
+          <Link
+            className="text-sm font-semibold text-[#56d364] hover:underline"
+            href={`/dashboard/projects/${id}/requests`}
+          >
+            Review participation requests
+          </Link>
+        </div>
       </header>
 
       {savedMessage && (

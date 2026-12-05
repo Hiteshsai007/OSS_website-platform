@@ -26,6 +26,7 @@ export default async function EditProjectPage({ params, searchParams }: EditProj
       </p>
       <nav aria-label="Project workspace actions" className="mt-5 flex flex-wrap gap-4 text-sm font-semibold">
         <Link className="text-[#56d364] hover:underline" href={`/admin/projects/${id}/members`}>Manage team</Link>
+        <Link className="text-[#56d364] hover:underline" href={`/dashboard/projects/${id}/requests`}>Participation requests</Link>
         <Link className="text-[#56d364] hover:underline" href={`/dashboard/projects/${id}/tasks`}>Open task board</Link>
       </nav>
       {saved && (

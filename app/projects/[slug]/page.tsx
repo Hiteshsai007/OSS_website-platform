@@ -26,7 +26,9 @@ import {
 } from "@/lib/projects";
 import { parseGitHubRepositoryUrl } from "@/lib/github/public-issues";
 import { listRepositoriesForProject } from "@/lib/issues/repository-service";
+import { getProjectParticipationViewerState } from "@/lib/project-participation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { ParticipationRequestPanel } from "@/components/projects/participation-request-panel";
 
 export const instant = false;
 
@@ -60,10 +62,11 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
   if (!project) notFound();
 
   const supabase = await createSupabaseServerClient();
-  const [workItems, maintainers, linkedRepositories] = await Promise.all([
+  const [workItems, maintainers, linkedRepositories, participationViewer] = await Promise.all([
     listProjectGithubWorkItems(project, activityType),
     listPublicProjectMaintainers(project.id),
     listRepositoriesForProject(supabase, project.id),
+    getProjectParticipationViewerState(project.id, supabase),
   ]);
   const primaryRepository = linkedRepositories[0] ?? null;
   // Match GitHub activity work items against the project's actual GitHub repository link
@@ -381,6 +384,15 @@ export default async function ProjectDetailPage({ params, searchParams }: Projec
                 )}
               </div>
             </Card>
+
+            <ParticipationRequestPanel
+              projectId={project.id}
+              projectSlug={project.slug}
+              projectStatus={project.status}
+              projectTitle={project.title}
+              projectVisibility={project.visibility}
+              viewer={participationViewer}
+            />
 
             {project.source === "github_org" && (
               <Card>
