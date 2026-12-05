@@ -51,8 +51,8 @@ select '77000000-0000-0000-0000-000000000005', id, '77000000-0000-0000-0000-0000
 from public.roles where key = 'president';
 
 -- Even if VP receives an explicit settings.manage override, PRD 4.2 reserves platform settings to the President
-insert into public.user_permissions (user_id, permission_id, effect, granted_by, reason)
-select '77000000-0000-0000-0000-000000000002', id, 'grant', '77000000-0000-0000-0000-000000000001', 'Test non-president override rejection'
+insert into public.user_permissions (user_id, permission_id, effect, granted_by)
+select '77000000-0000-0000-0000-000000000002', id, 'grant', '77000000-0000-0000-0000-000000000001'
 from public.permissions where key = 'settings.manage';
 
 -- =====================================================================
@@ -360,6 +360,7 @@ select set_config(
   'test.settings_post_id',
   public.create_community_post(
     current_setting('test.settings_ch_id')::uuid,
+    'discussion',
     'Testing global edit window cap',
     'Initial post body for cap check.'
   )::text,
@@ -420,15 +421,16 @@ select is(
 
 -- Seed two attended events on the same UTC day for member 04; recalculation should award 25 pts to first and cap second at 0
 reset role;
-insert into public.events (id, slug, title, description, starts_at, ends_at, location, status) values
-  ('77200000-0000-0000-0000-000000000001', 'settings-score-evt-1', 'Settings Score Event 1', 'Weight check event 1.', now() - interval '2 hours', now() - interval '1 hour', 'SVIT Lab', 'published'),
-  ('77200000-0000-0000-0000-000000000002', 'settings-score-evt-2', 'Settings Score Event 2', 'Weight check event 2.', now() - interval '90 minutes', now() - interval '30 minutes', 'SVIT Lab', 'published');
+insert into public.events (id, slug, title, summary, description, starts_at, ends_at, location, status) values
+  ('77200000-0000-0000-0000-000000000001', 'settings-score-evt-1', 'Settings Score Event 1', 'Weight check summary 1.', 'Weight check event 1.', now() - interval '2 hours', now() - interval '1 hour', 'SVIT Lab', 'published'),
+  ('77200000-0000-0000-0000-000000000002', 'settings-score-evt-2', 'Settings Score Event 2', 'Weight check summary 2.', 'Weight check event 2.', now() - interval '90 minutes', now() - interval '30 minutes', 'SVIT Lab', 'published');
 
 insert into public.event_registrations (id, event_id, user_id, status) values
   ('77300000-0000-0000-0000-000000000001', '77200000-0000-0000-0000-000000000001', '77000000-0000-0000-0000-000000000004', 'attended'),
   ('77300000-0000-0000-0000-000000000002', '77200000-0000-0000-0000-000000000002', '77000000-0000-0000-0000-000000000004', 'attended');
 
 set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 select public.recalculate_contribution_scores_and_snapshots(now(), 'scheduled_cron');
 
 reset role;
