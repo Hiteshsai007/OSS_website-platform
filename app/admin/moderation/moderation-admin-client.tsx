@@ -611,6 +611,56 @@ export function ModerationAdminClient({
                   {appeal.appealStatement}
                 </p>
 
+                <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-[var(--foreground)]">
+                        Original decision:
+                      </span>
+                      <Badge tone="neutral">
+                        {appeal.actionType.replace(/_/g, " ")}
+                      </Badge>
+                      <span className="text-[var(--muted-foreground)]">
+                        Target: {appeal.actionTargetType} ({appeal.actionTargetId})
+                      </span>
+                    </div>
+                    <span className="text-[var(--muted-foreground)]">
+                      Action ID: {appeal.moderationActionId} ·{" "}
+                      {new Date(appeal.actionCreatedAt).toLocaleString()}
+                    </span>
+                  </div>
+                  <p className="text-[var(--foreground)]">
+                    <strong className="font-medium">Moderator reason:</strong>{" "}
+                    {appeal.actionReason}
+                  </p>
+                  <p className="text-[var(--muted-foreground)]">
+                    <strong className="font-medium text-[var(--foreground)]">
+                      Notice sent to user:
+                    </strong>{" "}
+                    {appeal.actionUserNotice}
+                  </p>
+                  {appeal.actionReportId ? (
+                    <details className="rounded border border-[var(--border)] bg-[var(--surface)] p-2">
+                      <summary className="cursor-pointer font-medium text-[var(--foreground)]">
+                        Linked report #{appeal.actionReportId}
+                        {appeal.reportCategory
+                          ? ` (${appeal.reportCategory.replace(/_/g, " ")})`
+                          : ""}
+                      </summary>
+                      {appeal.reportDetails ? (
+                        <p className="mt-1.5 text-[var(--foreground)]">
+                          {appeal.reportDetails}
+                        </p>
+                      ) : null}
+                      {appeal.reportEvidenceSnapshot ? (
+                        <pre className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap text-[var(--muted-foreground)]">
+                          {JSON.stringify(appeal.reportEvidenceSnapshot, null, 2)}
+                        </pre>
+                      ) : null}
+                    </details>
+                  ) : null}
+                </div>
+
                 {appeal.status === "pending" ? (
                   appeal.canCurrentModeratorReview ? (
                     reviewingAppealId === appeal.id ? (

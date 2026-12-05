@@ -9,30 +9,12 @@ import {
   communityPostEditSchema,
   communityPostSchema,
   communityReportSchema,
-  extractMentionUsernames,
 } from "@/lib/validation/community";
 
 export interface CommunityActionResult {
   ok: boolean;
   message: string;
   id?: string;
-}
-
-async function resolveMentionUserIds(
-  supabase: Awaited<ReturnType<typeof requireVerifiedUser>>,
-  markdown: string,
-): Promise<string[]> {
-  const usernames = extractMentionUsernames(markdown);
-  if (usernames.length === 0) {
-    return [];
-  }
-
-  const { data } = await supabase
-    .from("profiles")
-    .select("id, username")
-    .in("username", usernames);
-
-  return (data ?? []).map((row) => row.id as string);
 }
 
 export async function createCommunityPostAction(input: {
@@ -51,14 +33,13 @@ export async function createCommunityPostAction(input: {
   }
 
   const supabase = await requireVerifiedUser();
-  const mentions = await resolveMentionUserIds(supabase, parsed.data.bodyMarkdown);
 
   const { data, error } = await supabase.rpc("create_community_post", {
     p_channel_id: parsed.data.channelId,
     p_post_type: parsed.data.postType,
     p_title: parsed.data.title,
     p_body_markdown: parsed.data.bodyMarkdown,
-    p_mentions: mentions,
+    p_mentions: [],
   });
 
   if (error) {
@@ -89,13 +70,12 @@ export async function editCommunityPostAction(input: {
   }
 
   const supabase = await requireVerifiedUser();
-  const mentions = await resolveMentionUserIds(supabase, parsed.data.bodyMarkdown);
 
   const { error } = await supabase.rpc("edit_community_post", {
     p_post_id: parsed.data.postId,
     p_title: parsed.data.title,
     p_body_markdown: parsed.data.bodyMarkdown,
-    p_mentions: mentions,
+    p_mentions: [],
   });
 
   if (error) {
@@ -122,13 +102,12 @@ export async function createCommunityCommentAction(input: {
   }
 
   const supabase = await requireVerifiedUser();
-  const mentions = await resolveMentionUserIds(supabase, parsed.data.bodyMarkdown);
 
   const { data, error } = await supabase.rpc("create_community_comment", {
     p_post_id: parsed.data.postId,
     p_parent_comment_id: parsed.data.parentCommentId ?? null,
     p_body_markdown: parsed.data.bodyMarkdown,
-    p_mentions: mentions,
+    p_mentions: [],
   });
 
   if (error) {
@@ -159,12 +138,11 @@ export async function editCommunityCommentAction(input: {
   }
 
   const supabase = await requireVerifiedUser();
-  const mentions = await resolveMentionUserIds(supabase, parsed.data.bodyMarkdown);
 
   const { error } = await supabase.rpc("edit_community_comment", {
     p_comment_id: parsed.data.commentId,
     p_body_markdown: parsed.data.bodyMarkdown,
-    p_mentions: mentions,
+    p_mentions: [],
   });
 
   if (error) {

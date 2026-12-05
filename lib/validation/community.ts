@@ -39,6 +39,12 @@ export const COMMUNITY_MODERATION_ACTION_TYPES = [
 
 export const COMMUNITY_APPEAL_DECISIONS = ["upheld", "overturned"] as const;
 
+export const RESERVED_COMMUNITY_CHANNEL_SLUGS = new Set([
+  "appeals",
+  "new",
+  "admin",
+]);
+
 export const communityChannelSchema = z.object({
   channelId: z.string().uuid().optional().nullable(),
   slug: z
@@ -46,7 +52,11 @@ export const communityChannelSchema = z.object({
     .trim()
     .toLowerCase()
     .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Use lowercase letters, numbers, and hyphens.")
-    .max(60, "Slug must be 60 characters or fewer."),
+    .max(60, "Slug must be 60 characters or fewer.")
+    .refine(
+      (slug) => !RESERVED_COMMUNITY_CHANNEL_SLUGS.has(slug),
+      "That channel slug is reserved for a platform route.",
+    ),
   title: z
     .string()
     .trim()

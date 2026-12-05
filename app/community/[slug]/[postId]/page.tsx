@@ -17,18 +17,19 @@ export default async function CommunityThreadPage({
   searchParams,
 }: {
   params: Promise<{ slug: string; postId: string }>;
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{ page?: string; comment?: string }>;
 }) {
   await connection();
-  const [{ slug, postId }, { page: pageParam }] = await Promise.all([
-    params,
-    searchParams,
-  ]);
-  const parsedPage = Number.parseInt(pageParam ?? "1", 10);
+  const [{ slug, postId }, { page: pageParam, comment: focusCommentId }] =
+    await Promise.all([params, searchParams]);
+  const parsedPage = pageParam ? Number.parseInt(pageParam, 10) : undefined;
   const view = await getCommunityThreadView(
     slug,
     postId,
-    Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1,
+    parsedPage !== undefined && Number.isFinite(parsedPage) && parsedPage > 0
+      ? parsedPage
+      : undefined,
+    focusCommentId,
   );
 
   if (!view) {

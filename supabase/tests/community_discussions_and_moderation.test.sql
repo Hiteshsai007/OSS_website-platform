@@ -1,6 +1,6 @@
 begin;
 
-select plan(48);
+select plan(51);
 
 -- Seed test users:
 -- 1: Moderator A (president -> has community.moderate)
@@ -770,6 +770,78 @@ select is(
   '42c. Overturning an older hide appeal does not undo a newer independent removal action'
 );
 
+-- 42d. Suspended moderator with active AAL2 session is blocked from private report queue
+update public.profiles
+set account_status = 'suspended'
+where id = '56000000-0000-0000-0000-000000000001';
+
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"56000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
+  true
+);
+select throws_ok(
+  $$select * from public.list_community_reports_for_moderation()$$,
+  '42501',
+  null,
+  '42d. Suspended moderator with AAL2 MFA cannot read private moderation reports'
+);
+
+reset role;
+update public.profiles
+set account_status = 'active'
+where id = '56000000-0000-0000-0000-000000000001';
+
+-- 42e. Server-side @username resolution delivers mention notification to a private profile
+update public.profiles
+set username = 'private_dev', profile_visibility = 'private'
+where id = '56000000-0000-0000-0000-000000000005';
+
+delete from public.notifications where user_id = '56000000-0000-0000-0000-000000000005';
+
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"56000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
+  true
+);
+select public.create_community_post(
+  (select id from public.community_channels where slug = 'welcome'),
+  'discussion',
+  'Mentioning private profile user',
+  'Hello @private_dev, thanks for your help!',
+  '{}'::uuid[]
+);
+
+reset role;
+select is(
+  (
+    select count(*)::integer
+    from public.notifications
+    where user_id = '56000000-0000-0000-0000-000000000005'
+      and category = 'community'
+      and title = 'You were mentioned in a community discussion'
+  ),
+  1,
+  '42e. Private-profile user receives mention notification via server-side @username resolution'
+);
+
+-- 42f. Reserved route slug ("appeals") is rejected when creating a channel
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"56000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
+  true
+);
+select throws_ok(
+  $$select public.upsert_community_channel(null, 'appeals', 'Appeals', 'Conflicts with route', 'public', 'discussion', 30, false, false, 10)$$,
+  '22023',
+  null,
+  '42f. Reserved channel slug "appeals" is rejected by upsert_community_channel'
+);
+
+reset role;
 select lives_ok(
   $$delete from auth.users where id = '56000000-0000-0000-0000-000000000001'$$,
   '43. Hard-deleting a moderator from auth.users preserves history via ON DELETE SET NULL without constraint errors'

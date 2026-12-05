@@ -39,10 +39,7 @@ security definer
 set search_path = ''
 as $$
   select
-    (
-      auth.role() = 'authenticated'
-      and public.has_permission('community.moderate')
-    )
+    public.can_moderate_community_mfa()
     or (
       not coalesce(p_is_archived, false)
       and (
@@ -68,7 +65,12 @@ grant execute on function public.can_read_community_channel(text, boolean) to an
 create table public.community_channels (
   id uuid primary key default gen_random_uuid(),
   slug text not null unique
-    check (slug = lower(slug) and slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(slug) <= 60),
+    check (
+      slug = lower(slug)
+      and slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'
+      and char_length(slug) <= 60
+      and slug not in ('appeals', 'new', 'admin')
+    ),
   title text not null check (char_length(btrim(title)) between 1 and 80),
   description text not null default '' check (char_length(description) <= 500),
   visibility text not null default 'public'
@@ -204,7 +206,7 @@ using (
         and public.can_read_community_channel(c.visibility, c.is_archived)
     )
   )
-  or public.has_permission('community.moderate')
+  or public.can_moderate_community_mfa()
 );
 
 revoke all on public.community_posts from anon, authenticated;
@@ -280,7 +282,7 @@ using (
         and public.can_read_community_channel(c.visibility, c.is_archived)
     )
   )
-  or public.has_permission('community.moderate')
+  or public.can_moderate_community_mfa()
 );
 
 revoke all on public.community_comments from anon, authenticated;
@@ -352,7 +354,7 @@ using (
             )
           )
         )
-        or public.has_permission('community.moderate')
+        or public.can_moderate_community_mfa()
       )
   )
 );
@@ -381,7 +383,7 @@ create policy community_mentions_visible_read
 on public.community_mentions for select to authenticated
 using (
   mentioned_user_id = (select auth.uid())
-  or public.has_permission('community.moderate')
+  or public.can_moderate_community_mfa()
 );
 
 revoke all on public.community_mentions from anon, authenticated;
@@ -507,7 +509,7 @@ alter table public.community_user_restrictions enable row level security;
 
 create policy community_user_restrictions_owner_read
 on public.community_user_restrictions for select to authenticated
-using (user_id = (select auth.uid()) or public.has_permission('community.moderate'));
+using (user_id = (select auth.uid()) or public.can_moderate_community_mfa());
 
 revoke all on public.community_user_restrictions from anon, authenticated;
 grant select (
@@ -589,7 +591,7 @@ begin
     return false;
   end if;
 
-  if ch.is_locked and not public.has_permission('community.moderate') then
+  if ch.is_locked and not public.can_moderate_community_mfa() then
     return false;
   end if;
 
@@ -605,7 +607,7 @@ begin
   end if;
 
   if ch.visibility = 'members' then
-    return public.is_active_member(actor_id) or public.has_permission('community.moderate');
+    return public.is_active_member(actor_id) or public.can_moderate_community_mfa();
   end if;
 
   return true;
@@ -615,7 +617,7 @@ $$;
 revoke all on function public.can_post_in_community_channel(uuid) from public;
 grant execute on function public.can_post_in_community_channel(uuid) to authenticated;
 
--- Internal helper: resolve @username mentions and deliver preference-aware community notifications
+-- Internal helper: resolve explicit UUIDs + @username mentions (including private profiles) and deliver preference-aware community notifications
 create or replace function public.notify_community_mentions(
   p_target_type text,
   p_target_id uuid,
@@ -624,7 +626,8 @@ create or replace function public.notify_community_mentions(
   p_channel_visibility text,
   p_author_id uuid,
   p_mention_user_ids uuid[],
-  p_summary text
+  p_summary text,
+  p_body_markdown text default ''
 )
 returns void
 language plpgsql
@@ -632,18 +635,50 @@ security definer
 set search_path = ''
 as $$
 declare
+  parsed_usernames text[];
+  resolved_ids uuid[];
   eligible_ids uuid[];
   existing_ids uuid[];
   new_ids uuid[];
+  target_href text;
 begin
   if coalesce(array_length(p_mention_user_ids, 1), 0) > 15 then
     raise exception 'At most 15 users may be mentioned in a single post or reply'
       using errcode = '22023';
   end if;
 
+  -- Extract up to 15 unique lowercase @username handles from markdown (excluding email addresses)
+  select coalesce(array_agg(handle), '{}'::text[])
+  into parsed_usernames
+  from (
+    select distinct lower(m[1]) as handle
+    from regexp_matches(
+      coalesce(p_body_markdown, ''),
+      '(?:^|[^a-zA-Z0-9._%+-])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})(?=$|[^a-zA-Z0-9_-])',
+      'g'
+    ) as m
+    limit 15
+  ) h;
+
+  select coalesce(array_agg(distinct uid), '{}'::uuid[])
+  into resolved_ids
+  from (
+    select unnest(coalesce(p_mention_user_ids, '{}'::uuid[])) as uid
+    union
+    select pr.id as uid
+    from public.profiles pr
+    where pr.username is not null
+      and lower(pr.username) = any(parsed_usernames)
+  ) combined;
+
+  if coalesce(array_length(resolved_ids, 1), 0) > 15 then
+    raise exception 'At most 15 users may be mentioned in a single post or reply'
+      using errcode = '22023';
+  end if;
+
   select coalesce(array_agg(distinct u.id), '{}'::uuid[])
   into eligible_ids
-  from unnest(coalesce(p_mention_user_ids, '{}'::uuid[])) as m(uid)
+  from unnest(resolved_ids) as m(uid)
   join auth.users u on u.id = m.uid
   join public.profiles pr on pr.id = u.id
   where u.email_confirmed_at is not null
@@ -682,13 +717,21 @@ begin
   where uid <> p_author_id
     and not (uid = any(existing_ids));
 
+  target_href := case
+    when p_target_type = 'comment' then
+      '/community/' || p_channel_slug || '/' || p_post_id::text
+      || '?comment=' || p_target_id::text || '#comment-' || p_target_id::text
+    else
+      '/community/' || p_channel_slug || '/' || p_post_id::text
+  end;
+
   insert into public.notifications (user_id, category, title, body, href)
   select
     uid,
     'community',
     'You were mentioned in a community discussion',
     left(p_summary, 280),
-    '/community/' || p_channel_slug || '/' || p_post_id::text
+    target_href
   from unnest(new_ids) as uid
   where coalesce((
     select np.in_app_enabled
@@ -699,7 +742,7 @@ begin
 end;
 $$;
 
-revoke all on function public.notify_community_mentions(text, uuid, uuid, text, text, uuid, uuid[], text) from public, anon, authenticated;
+revoke all on function public.notify_community_mentions(text, uuid, uuid, text, text, uuid, uuid[], text, text) from public, anon, authenticated;
 
 -- 10. Moderator RPC: Create or update a community channel (AAL2 + community.moderate)
 create or replace function public.upsert_community_channel(
@@ -732,6 +775,9 @@ begin
 
   if normalized_slug !~ '^[a-z0-9]+(-[a-z0-9]+)*$' or char_length(normalized_slug) > 60 then
     raise exception 'Channel slug must be lowercase alphanumeric with hyphens' using errcode = '22023';
+  end if;
+  if normalized_slug in ('appeals', 'new', 'admin') then
+    raise exception 'That channel slug is reserved' using errcode = '22023';
   end if;
   if char_length(normalized_title) not between 1 and 80 then
     raise exception 'Channel title must be between 1 and 80 characters' using errcode = '22023';
@@ -862,7 +908,8 @@ begin
     ch.visibility,
     actor_id,
     p_mentions,
-    'You were mentioned in "' || normalized_title || '" in ' || ch.title || '.'
+    'You were mentioned in "' || normalized_title || '" in ' || ch.title || '.',
+    normalized_body
   );
 
   return post_id;
@@ -950,7 +997,8 @@ begin
     ch.visibility,
     actor_id,
     p_mentions,
-    'You were mentioned in an updated post "' || normalized_title || '" in ' || ch.title || '.'
+    'You were mentioned in an updated post "' || normalized_title || '" in ' || ch.title || '.',
+    normalized_body
   );
 
   return post_row.id;
@@ -992,7 +1040,7 @@ begin
     raise exception 'Post not found or unavailable' using errcode = '22023';
   end if;
 
-  if post_row.is_locked and not public.has_permission('community.moderate') then
+  if post_row.is_locked and not public.can_moderate_community_mfa() then
     raise exception 'This thread is locked and no longer accepting replies' using errcode = '42501';
   end if;
 
@@ -1039,7 +1087,8 @@ begin
     ch.visibility,
     actor_id,
     p_mentions,
-    'You were mentioned in a reply on "' || post_row.title || '".'
+    'You were mentioned in a reply on "' || post_row.title || '".',
+    normalized_body
   );
 
   -- Notify post author & parent comment author of new replies (respecting community notification preferences)
@@ -1049,7 +1098,7 @@ begin
     'community',
     'New reply on "' || left(post_row.title, 80) || '"',
     'Someone replied in ' || ch.title || '.',
-    '/community/' || ch.slug || '/' || post_row.id::text || '#comment-' || comment_id::text
+    '/community/' || ch.slug || '/' || post_row.id::text || '?comment=' || comment_id::text || '#comment-' || comment_id::text
   from unnest(array[post_row.author_id, parent_row.author_id]) as recipient_id
   where recipient_id is not null
     and recipient_id <> actor_id
@@ -1158,7 +1207,8 @@ begin
     ch.visibility,
     actor_id,
     p_mentions,
-    'You were mentioned in an edited reply on "' || post_row.title || '".'
+    'You were mentioned in an edited reply on "' || post_row.title || '".',
+    normalized_body
   );
 
   return comment_row.id;
@@ -1966,7 +2016,7 @@ $$;
 revoke all on function public.review_community_appeal(uuid, text, text) from public, anon;
 grant execute on function public.review_community_appeal(uuid, text, text) to authenticated;
 
--- 21. Moderator read-only paginated queue RPCs (strictly gated by community.moderate)
+-- 21. Moderator read-only paginated queue RPCs (strictly gated by active MFA moderator check)
 create or replace function public.list_community_reports_for_moderation(
   p_limit integer default 50,
   p_offset integer default 0
@@ -1998,8 +2048,8 @@ declare
   safe_limit integer := least(greatest(coalesce(p_limit, 50), 1), 100);
   safe_offset integer := greatest(coalesce(p_offset, 0), 0);
 begin
-  if not public.has_permission('community.moderate') then
-    raise exception 'Community moderation permission is required' using errcode = '42501';
+  if not public.can_moderate_community_mfa() then
+    raise exception 'Active community moderator account with MFA is required' using errcode = '42501';
   end if;
 
   return query
@@ -2049,8 +2099,8 @@ declare
   safe_limit integer := least(greatest(coalesce(p_limit, 50), 1), 100);
   safe_offset integer := greatest(coalesce(p_offset, 0), 0);
 begin
-  if not public.has_permission('community.moderate') then
-    raise exception 'Community moderation permission is required' using errcode = '42501';
+  if not public.can_moderate_community_mfa() then
+    raise exception 'Active community moderator account with MFA is required' using errcode = '42501';
   end if;
 
   return query
@@ -2084,6 +2134,16 @@ returns table (
   reviewed_at timestamptz,
   created_at timestamptz,
   updated_at timestamptz,
+  action_type text,
+  action_target_type text,
+  action_target_id uuid,
+  action_reason text,
+  action_user_notice text,
+  action_created_at timestamptz,
+  action_report_id uuid,
+  report_category text,
+  report_details text,
+  report_evidence_snapshot jsonb,
   total_count bigint
 )
 language plpgsql
@@ -2095,8 +2155,8 @@ declare
   safe_limit integer := least(greatest(coalesce(p_limit, 50), 1), 100);
   safe_offset integer := greatest(coalesce(p_offset, 0), 0);
 begin
-  if not public.has_permission('community.moderate') then
-    raise exception 'Community moderation permission is required' using errcode = '42501';
+  if not public.can_moderate_community_mfa() then
+    raise exception 'Active community moderator account with MFA is required' using errcode = '42501';
   end if;
 
   return query
@@ -2104,8 +2164,20 @@ begin
     ap.id, ap.moderation_action_id, ap.appellant_id, ap.original_moderator_id,
     ap.appeal_statement, ap.status, ap.reviewer_id, ap.review_decision_notes,
     ap.reviewed_at, ap.created_at, ap.updated_at,
+    a.action_type,
+    a.target_type as action_target_type,
+    a.target_id as action_target_id,
+    a.reason as action_reason,
+    a.user_notice as action_user_notice,
+    a.created_at as action_created_at,
+    a.report_id as action_report_id,
+    r.category as report_category,
+    r.details as report_details,
+    r.evidence_snapshot as report_evidence_snapshot,
     count(*) over () as total_count
   from public.community_moderation_appeals ap
+  join public.community_moderation_actions a on a.id = ap.moderation_action_id
+  left join public.community_reports r on r.id = a.report_id
   order by
     case when ap.status = 'pending' then 0 else 1 end asc,
     case when ap.status = 'pending' then ap.created_at end asc,

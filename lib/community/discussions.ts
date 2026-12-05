@@ -197,6 +197,16 @@ export interface ModeratorAppealItem {
   reviewDecisionNotes: string | null;
   reviewedAt: string | null;
   createdAt: string;
+  actionType: ModerationActionType;
+  actionTargetType: ReportTargetType;
+  actionTargetId: string;
+  actionReason: string;
+  actionUserNotice: string;
+  actionCreatedAt: string;
+  actionReportId: string | null;
+  reportCategory: ReportCategory | null;
+  reportDetails: string | null;
+  reportEvidenceSnapshot: Record<string, unknown> | null;
   canCurrentModeratorReview: boolean;
 }
 
@@ -293,9 +303,7 @@ export async function listCommunityDirectory(): Promise<{
       .select("channel_id")
       .eq("moderation_status", "visible"),
     user
-      ? supabase.rpc("has_permission", {
-          required_permission: "community.moderate",
-        })
+      ? supabase.rpc("can_moderate_community_mfa")
       : Promise.resolve({ data: false }),
     user ? getActiveMuteExpiresAt(supabase, user.id, nowMs) : Promise.resolve(null),
   ]);
@@ -384,9 +392,7 @@ export async function getCommunityChannelView(
         })
       : Promise.resolve({ data: false }),
     user
-      ? supabase.rpc("has_permission", {
-          required_permission: "community.moderate",
-        })
+      ? supabase.rpc("can_moderate_community_mfa")
       : Promise.resolve({ data: false }),
     user ? getActiveMuteExpiresAt(supabase, user.id, nowMs) : Promise.resolve(null),
   ]);
@@ -467,10 +473,14 @@ export async function getCommunityChannelView(
   };
 }
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function getCommunityThreadView(
   slug: string,
   postId: string,
-  rawPage = 1,
+  rawPage?: number,
+  focusCommentId?: string,
 ): Promise<CommunityThreadView | null> {
   const supabase = await createSupabaseServerClient();
   if (!supabase) {
@@ -478,9 +488,10 @@ export async function getCommunityThreadView(
   }
 
   const pageSize = 50;
-  const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
-  const from = (page - 1) * pageSize;
-  const to = from + pageSize - 1;
+  let page =
+    rawPage !== undefined && Number.isFinite(rawPage) && rawPage >= 1
+      ? Math.floor(rawPage)
+      : 1;
 
   const nowMs = Date.now();
   const {
@@ -512,6 +523,36 @@ export async function getCommunityThreadView(
     return null;
   }
 
+  // If a notification link targets a specific comment and no explicit page was provided,
+  // resolve the exact comment page so deep links work past the first 50 replies.
+  if (
+    rawPage === undefined &&
+    focusCommentId &&
+    UUID_PATTERN.test(focusCommentId)
+  ) {
+    const { data: targetComment } = await supabase
+      .from("community_comments")
+      .select("id, created_at")
+      .eq("id", focusCommentId)
+      .eq("post_id", postRow.id)
+      .maybeSingle();
+
+    if (targetComment?.created_at) {
+      const { count: earlierCount } = await supabase
+        .from("community_comments")
+        .select("id", { count: "exact", head: true })
+        .eq("post_id", postRow.id)
+        .lt("created_at", targetComment.created_at);
+
+      if (typeof earlierCount === "number" && earlierCount >= 0) {
+        page = Math.floor(earlierCount / pageSize) + 1;
+      }
+    }
+  }
+
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+
   const [commentsRes, historyRes, canPostRes, modRes, activeMuteExpiresAt] =
     await Promise.all([
       supabase
@@ -522,6 +563,7 @@ export async function getCommunityThreadView(
         )
         .eq("post_id", postRow.id)
         .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
         .range(from, to),
       supabase
         .from("community_edit_history")
@@ -534,9 +576,7 @@ export async function getCommunityThreadView(
           })
         : Promise.resolve({ data: false }),
       user
-        ? supabase.rpc("has_permission", {
-            required_permission: "community.moderate",
-          })
+        ? supabase.rpc("can_moderate_community_mfa")
         : Promise.resolve({ data: false }),
       user ? getActiveMuteExpiresAt(supabase, user.id, nowMs) : Promise.resolve(null),
     ]);
@@ -929,6 +969,17 @@ export async function getModerationConsoleData(paging?: {
       reviewDecisionNotes: (ap.review_decision_notes as string | null) ?? null,
       reviewedAt: (ap.reviewed_at as string | null) ?? null,
       createdAt: ap.created_at as string,
+      actionType: ap.action_type as ModerationActionType,
+      actionTargetType: ap.action_target_type as ReportTargetType,
+      actionTargetId: ap.action_target_id as string,
+      actionReason: ap.action_reason as string,
+      actionUserNotice: ap.action_user_notice as string,
+      actionCreatedAt: ap.action_created_at as string,
+      actionReportId: (ap.action_report_id as string | null) ?? null,
+      reportCategory: (ap.report_category as ReportCategory | null) ?? null,
+      reportDetails: (ap.report_details as string | null) ?? null,
+      reportEvidenceSnapshot:
+        (ap.report_evidence_snapshot as Record<string, unknown> | null) ?? null,
       canCurrentModeratorReview:
         status === "pending" &&
         Boolean(currentModeratorId) &&

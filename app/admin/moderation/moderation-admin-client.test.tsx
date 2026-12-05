@@ -29,6 +29,16 @@ const appeals: ModeratorAppealItem[] = [
     reviewDecisionNotes: null,
     reviewedAt: null,
     createdAt: "2026-12-04T11:00:00Z",
+    actionType: "hide_content",
+    actionTargetType: "post",
+    actionTargetId: "88888888-8888-4888-8888-888888888888",
+    actionReason: "Repeated off-topic promotional links.",
+    actionUserNotice: "Your post was hidden under community guidelines.",
+    actionCreatedAt: "2026-12-04T10:00:00Z",
+    actionReportId: "99999999-9999-4999-8999-999999999999",
+    reportCategory: "spam",
+    reportDetails: "Multiple external affiliate links posted.",
+    reportEvidenceSnapshot: { title: "Promo thread" },
     canCurrentModeratorReview: false,
   },
   {
@@ -45,12 +55,22 @@ const appeals: ModeratorAppealItem[] = [
     reviewDecisionNotes: null,
     reviewedAt: null,
     createdAt: "2026-12-04T11:05:00Z",
+    actionType: "mute_user",
+    actionTargetType: "user",
+    actionTargetId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    actionReason: "Heated language toward fellow contributors.",
+    actionUserNotice: "You have been muted for 24 hours.",
+    actionCreatedAt: "2026-12-04T10:30:00Z",
+    actionReportId: null,
+    reportCategory: null,
+    reportDetails: null,
+    reportEvidenceSnapshot: null,
     canCurrentModeratorReview: true,
   },
 ];
 
 describe("ModerationAdminClient", () => {
-  it("enforces separation-of-duties notice for own decisions and enables independent review for others", () => {
+  it("enforces separation-of-duties notice for own decisions, shows original action context, and enables independent review for others", () => {
     render(
       <ModerationAdminClient
         mfaVerified={true}
@@ -65,6 +85,12 @@ describe("ModerationAdminClient", () => {
 
     expect(
       screen.getByText(/separation of duties: because you issued the original/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/repeated off-topic promotional links/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/linked report #99999999-9999-4999-8999-999999999999/i),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /review appeal independently/i }),

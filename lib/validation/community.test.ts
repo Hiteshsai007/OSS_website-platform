@@ -38,6 +38,19 @@ describe("community validation schemas", () => {
       displayOrder: 0,
     });
     expect(bad.success).toBe(false);
+
+    const reserved = communityChannelSchema.safeParse({
+      slug: "appeals",
+      title: "Appeals Channel",
+      description: "",
+      visibility: "public",
+      channelKind: "discussion",
+      editWindowMinutes: 30,
+      isLocked: false,
+      isArchived: false,
+      displayOrder: 0,
+    });
+    expect(reserved.success).toBe(false);
   });
 
   it("validates community posts and reports", () => {
