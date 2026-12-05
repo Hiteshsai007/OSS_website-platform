@@ -26,6 +26,7 @@ export type ProfileModerationActionType =
   | "redact_fields"
   | "limit_to_members"
   | "hide_profile"
+  | "suppress_directory"
   | "lift_restriction";
 
 export type ProfileRedactableField = "bio" | "links" | "skills" | "avatar";
@@ -198,7 +199,11 @@ export interface UserProfileNoticeRecord {
 export interface UserProfileRestrictionRecord {
   id: string;
   moderationActionId: string;
-  restrictionType: "redact_fields" | "limit_to_members" | "hide_profile";
+  restrictionType:
+    | "redact_fields"
+    | "limit_to_members"
+    | "hide_profile"
+    | "suppress_directory";
   redactedFields: ProfileRedactableField[];
   status: "active" | "lifted";
   expiresAt: string | null;

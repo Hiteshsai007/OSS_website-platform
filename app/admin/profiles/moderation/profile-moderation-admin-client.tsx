@@ -171,7 +171,7 @@ export function ProfileModerationAdminClient({
     const trimmedDuration = durationHours.trim();
     const parsedDuration =
       trimmedDuration &&
-      ["redact_fields", "limit_to_members", "hide_profile"].includes(actionType)
+      ["redact_fields", "limit_to_members", "hide_profile", "suppress_directory"].includes(actionType)
         ? Number.parseInt(trimmedDuration, 10)
         : null;
 
@@ -521,13 +521,21 @@ export function ProfileModerationAdminClient({
                           <option value="hide_profile">
                             Temporarily hide profile
                           </option>
+                          <option value="suppress_directory">
+                            Suppress from member directory
+                          </option>
                           <option value="lift_restriction">
                             Lift active visibility restrictions
                           </option>
                         </select>
                       </div>
 
-                      {["redact_fields", "limit_to_members", "hide_profile"].includes(
+                      {[
+                        "redact_fields",
+                        "limit_to_members",
+                        "hide_profile",
+                        "suppress_directory",
+                      ].includes(
                         actionType,
                       ) ? (
                         <div>

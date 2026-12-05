@@ -95,6 +95,328 @@ begin
 end;
 $$;
 
+-- Update apply_profile_moderation_action RPC so moderators can apply 'suppress_directory'
+-- end-to-end (with optional temporary duration and appeal reversal support).
+create or replace function public.apply_profile_moderation_action(
+  p_target_user_id uuid,
+  p_action_type text,
+  p_reason text,
+  p_user_notice text,
+  p_report_id uuid default null,
+  p_redacted_fields text[] default '{}'::text[],
+  p_duration_hours integer default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  actor_id uuid := (select auth.uid());
+  normalized_reason text := btrim(coalesce(p_reason, ''));
+  normalized_notice text := btrim(coalesce(p_user_notice, ''));
+  clean_fields text[] := '{}'::text[];
+  target_profile public.profiles%rowtype;
+  linked_report public.profile_reports%rowtype;
+  computed_expires timestamptz := null;
+  backup_values jsonb := '{}'::jsonb;
+  new_action_id uuid;
+begin
+  if not public.can_moderate_profiles_mfa() then
+    raise exception 'Active profile moderator account with MFA is required' using errcode = '42501';
+  end if;
+
+  if p_action_type not in (
+    'warning',
+    'redact_fields',
+    'limit_to_members',
+    'hide_profile',
+    'suppress_directory',
+    'lift_restriction'
+  ) then
+    raise exception 'Invalid profile moderation action type' using errcode = '22023';
+  end if;
+
+  if char_length(normalized_reason) < 5 or char_length(normalized_reason) > 2000 then
+    raise exception 'Internal moderation reason must be 5 to 2,000 characters' using errcode = '22023';
+  end if;
+
+  if char_length(normalized_notice) < 5 or char_length(normalized_notice) > 2000 then
+    raise exception 'User notice must be 5 to 2,000 characters' using errcode = '22023';
+  end if;
+
+  if p_target_user_id is null or p_target_user_id = actor_id then
+    raise exception 'Moderators cannot apply profile enforcement actions to themselves' using errcode = '42501';
+  end if;
+
+  select * into target_profile
+  from public.profiles
+  where id = p_target_user_id
+  for update;
+
+  if target_profile.id is null then
+    raise exception 'Target profile not found' using errcode = 'P0002';
+  end if;
+
+  if p_action_type = 'redact_fields' then
+    select coalesce(array_agg(distinct f), '{}'::text[])
+    into clean_fields
+    from unnest(coalesce(p_redacted_fields, '{}'::text[])) as f
+    where f in ('bio', 'links', 'skills', 'avatar');
+
+    if cardinality(clean_fields) = 0 then
+      raise exception 'Select at least one valid field to redact (bio, links, skills, avatar)' using errcode = '22023';
+    end if;
+  else
+    clean_fields := '{}'::text[];
+  end if;
+
+  if p_action_type in ('redact_fields', 'limit_to_members', 'hide_profile', 'suppress_directory') then
+    if p_duration_hours is not null then
+      if p_duration_hours < 1 or p_duration_hours > 2160 then
+        raise exception 'Temporary visibility limit duration must be between 1 and 2,160 hours (90 days)' using errcode = '22023';
+      end if;
+      computed_expires := now() + make_interval(hours => p_duration_hours);
+    end if;
+  end if;
+
+  if p_report_id is not null then
+    select * into linked_report
+    from public.profile_reports
+    where id = p_report_id
+      and target_user_id = p_target_user_id
+    for update;
+
+    if linked_report.id is null then
+      raise exception 'Linked profile report does not match the target profile' using errcode = '22023';
+    end if;
+  end if;
+
+  insert into public.profile_moderation_actions (
+    report_id,
+    target_user_id,
+    action_type,
+    redacted_fields,
+    reason,
+    user_notice,
+    expires_at,
+    moderator_id
+  ) values (
+    p_report_id,
+    p_target_user_id,
+    p_action_type,
+    clean_fields,
+    normalized_reason,
+    normalized_notice,
+    computed_expires,
+    actor_id
+  )
+  returning id into new_action_id;
+
+  if p_action_type = 'redact_fields' then
+    if 'bio' = any(clean_fields) then
+      backup_values := backup_values || jsonb_build_object(
+        'bio',
+        coalesce(
+          (
+            select r.previous_field_values->>'bio'
+            from public.profile_visibility_restrictions r
+            where r.user_id = p_target_user_id
+              and r.restriction_type = 'redact_fields'
+              and r.status = 'active'
+              and (r.expires_at is null or r.expires_at > now())
+              and 'bio' = any(r.redacted_fields)
+              and r.previous_field_values ? 'bio'
+            order by r.created_at asc
+            limit 1
+          ),
+          target_profile.bio
+        )
+      );
+    end if;
+    if 'links' = any(clean_fields) then
+      backup_values := backup_values || jsonb_build_object(
+        'linkedin_url',
+        coalesce(
+          (
+            select r.previous_field_values->>'linkedin_url'
+            from public.profile_visibility_restrictions r
+            where r.user_id = p_target_user_id
+              and r.restriction_type = 'redact_fields'
+              and r.status = 'active'
+              and (r.expires_at is null or r.expires_at > now())
+              and 'links' = any(r.redacted_fields)
+              and r.previous_field_values ? 'linkedin_url'
+            order by r.created_at asc
+            limit 1
+          ),
+          target_profile.linkedin_url
+        ),
+        'portfolio_url',
+        coalesce(
+          (
+            select r.previous_field_values->>'portfolio_url'
+            from public.profile_visibility_restrictions r
+            where r.user_id = p_target_user_id
+              and r.restriction_type = 'redact_fields'
+              and r.status = 'active'
+              and (r.expires_at is null or r.expires_at > now())
+              and 'links' = any(r.redacted_fields)
+              and r.previous_field_values ? 'portfolio_url'
+            order by r.created_at asc
+            limit 1
+          ),
+          target_profile.portfolio_url
+        )
+      );
+    end if;
+    if 'skills' = any(clean_fields) then
+      backup_values := backup_values || jsonb_build_object(
+        'skills',
+        coalesce(
+          (
+            select r.previous_field_values->'skills'
+            from public.profile_visibility_restrictions r
+            where r.user_id = p_target_user_id
+              and r.restriction_type = 'redact_fields'
+              and r.status = 'active'
+              and (r.expires_at is null or r.expires_at > now())
+              and 'skills' = any(r.redacted_fields)
+              and r.previous_field_values ? 'skills'
+            order by r.created_at asc
+            limit 1
+          ),
+          to_jsonb(coalesce(target_profile.skills, '{}'::text[]))
+        )
+      );
+    end if;
+    if 'avatar' = any(clean_fields) then
+      backup_values := backup_values || jsonb_build_object(
+        'avatar_url',
+        coalesce(
+          (
+            select r.previous_field_values->>'avatar_url'
+            from public.profile_visibility_restrictions r
+            where r.user_id = p_target_user_id
+              and r.restriction_type = 'redact_fields'
+              and r.status = 'active'
+              and (r.expires_at is null or r.expires_at > now())
+              and 'avatar' = any(r.redacted_fields)
+              and r.previous_field_values ? 'avatar_url'
+            order by r.created_at asc
+            limit 1
+          ),
+          target_profile.avatar_url
+        )
+      );
+    end if;
+
+    update public.profiles
+    set bio = case when 'bio' = any(clean_fields) then null else bio end,
+        linkedin_url = case when 'links' = any(clean_fields) then null else linkedin_url end,
+        portfolio_url = case when 'links' = any(clean_fields) then null else portfolio_url end,
+        skills = case when 'skills' = any(clean_fields) then '{}'::text[] else skills end,
+        avatar_url = case when 'avatar' = any(clean_fields) then null else avatar_url end
+    where id = p_target_user_id;
+
+    insert into public.profile_visibility_restrictions (
+      user_id,
+      moderation_action_id,
+      restriction_type,
+      redacted_fields,
+      previous_field_values,
+      status,
+      expires_at
+    ) values (
+      p_target_user_id,
+      new_action_id,
+      'redact_fields',
+      clean_fields,
+      backup_values,
+      'active',
+      computed_expires
+    );
+  elsif p_action_type in ('limit_to_members', 'hide_profile', 'suppress_directory') then
+    insert into public.profile_visibility_restrictions (
+      user_id,
+      moderation_action_id,
+      restriction_type,
+      redacted_fields,
+      status,
+      expires_at
+    ) values (
+      p_target_user_id,
+      new_action_id,
+      p_action_type,
+      '{}'::text[],
+      'active',
+      computed_expires
+    );
+  elsif p_action_type = 'lift_restriction' then
+    update public.profile_visibility_restrictions
+    set status = 'lifted',
+        lifted_by = actor_id,
+        lifted_at = now()
+    where user_id = p_target_user_id
+      and status = 'active'
+      and (expires_at is null or expires_at > now());
+  end if;
+
+  if linked_report.id is not null then
+    update public.profile_reports
+    set status = 'resolved_action_taken',
+        assigned_moderator_id = coalesce(assigned_moderator_id, actor_id),
+        resolution_summary = coalesce(
+          resolution_summary,
+          'Resolved with profile moderation action: ' || replace(p_action_type, '_', ' ')
+        ),
+        resolved_by = actor_id,
+        resolved_at = now()
+    where id = linked_report.id;
+
+    if linked_report.reporter_id is not null then
+      insert into public.notifications (user_id, category, title, body, href)
+      values (
+        linked_report.reporter_id,
+        'community',
+        'Update on your profile report',
+        'Your profile report was reviewed and resolved by a moderator.',
+        '/dashboard/profile/moderation'
+      );
+    end if;
+  end if;
+
+  insert into public.notifications (user_id, category, title, body, href)
+  values (
+    p_target_user_id,
+    'community',
+    'Profile moderation notice: ' || replace(p_action_type, '_', ' '),
+    left(normalized_notice, 280),
+    '/dashboard/profile/moderation'
+  );
+
+  insert into public.audit_logs (actor_id, action, target_type, target_id, metadata)
+  values (
+    actor_id,
+    'profile_moderation.action_applied',
+    'profile_moderation_action',
+    new_action_id::text,
+    jsonb_build_object(
+      'target_user_id', p_target_user_id,
+      'action_type', p_action_type,
+      'redacted_fields', to_jsonb(clean_fields),
+      'expires_at', computed_expires,
+      'report_id', p_report_id
+    )
+  );
+
+  return new_action_id;
+end;
+$$;
+
+revoke all on function public.apply_profile_moderation_action(uuid, text, text, text, uuid, text[], integer) from public, anon;
+grant execute on function public.apply_profile_moderation_action(uuid, text, text, text, uuid, text[], integer) to authenticated;
+
 -- =====================================================================
 -- 3. Internal viewer-tier helper (verified registered user vs active club member)
 -- =====================================================================

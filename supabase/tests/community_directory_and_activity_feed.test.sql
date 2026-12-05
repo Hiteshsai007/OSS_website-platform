@@ -1,6 +1,6 @@
 begin;
 
-select plan(34);
+select plan(35);
 
 -- =====================================================================
 -- Seed test users covering all directory/feed visibility & moderation tiers
@@ -208,13 +208,20 @@ where id in (
   '80000000-0000-4000-8000-000000000014'
 );
 
--- Seed memberships
+-- Seed memberships & moderator role
 insert into public.memberships (user_id, status, started_at, expires_at) values
+  ('80000000-0000-4000-8000-000000000001', 'active', now() - interval '30 days', now() + interval '180 days'),
   ('80000000-0000-4000-8000-000000000002', 'active', now() - interval '30 days', now() + interval '180 days'),
   ('80000000-0000-4000-8000-000000000003', 'alumni', now() - interval '400 days', now() - interval '30 days'),
   ('80000000-0000-4000-8000-000000000004', 'active', now() - interval '30 days', now() + interval '180 days'),
   ('80000000-0000-4000-8000-000000000005', 'active', now() - interval '30 days', now() + interval '180 days'),
   ('80000000-0000-4000-8000-000000000013', 'active', now() - interval '30 days', now() + interval '180 days');
+
+insert into public.leadership_assignments (user_id, role_id)
+values (
+  '80000000-0000-4000-8000-000000000001',
+  (select id from public.roles where key = 'president')
+);
 
 -- Seed active GitHub account for Ada
 insert into public.github_accounts (
@@ -227,7 +234,8 @@ insert into public.github_accounts (
   now()
 );
 
--- Seed active moderation restrictions: limit_to_members, hide_profile, suppress_directory, redact_fields
+-- Seed active moderation restrictions: limit_to_members, hide_profile, redact_fields
+-- (suppress_directory is applied below via the supported apply_profile_moderation_action RPC)
 insert into public.profile_moderation_actions (
   id, target_user_id, action_type, redacted_fields, reason, user_notice, moderator_id
 ) values
@@ -245,14 +253,6 @@ insert into public.profile_moderation_actions (
     'hide_profile', '{}'::text[],
     'Hidden profile due to code of conduct violation.',
     'Your profile has been temporarily hidden.',
-    '80000000-0000-4000-8000-000000000001'
-  ),
-  (
-    '81000000-0000-4000-8000-000000000003',
-    '80000000-0000-4000-8000-000000000008',
-    'suppress_directory', '{}'::text[],
-    'Suppressed from community directory listings.',
-    'Your profile is temporarily suppressed from directory listings.',
     '80000000-0000-4000-8000-000000000001'
   ),
   (
@@ -276,11 +276,6 @@ insert into public.profile_visibility_restrictions (
     '80000000-0000-4000-8000-000000000007',
     '81000000-0000-4000-8000-000000000002',
     'hide_profile', '{}'::text[], 'active'
-  ),
-  (
-    '80000000-0000-4000-8000-000000000008',
-    '81000000-0000-4000-8000-000000000003',
-    'suppress_directory', '{}'::text[], 'active'
   ),
   (
     '80000000-0000-4000-8000-000000000009',
@@ -345,7 +340,8 @@ insert into public.community_posts (
 
 -- Seed projects across public, registered, members (private team), and archived
 insert into public.projects (
-  id, slug, title, summary, description, category, technologies, status, visibility, source, created_at
+  id, slug, title, summary, description, category, technologies, status, visibility,
+  source, repository_url, github_repository_id, created_at
 ) values
   (
     '83000000-0000-4000-8000-000000000001',
@@ -358,6 +354,8 @@ insert into public.projects (
     'active',
     'public',
     'github_org',
+    'https://github.com/oss-club/dir-public-project',
+    83000001,
     now() - interval '25 minutes'
   ),
   (
@@ -371,6 +369,8 @@ insert into public.projects (
     'active',
     'registered',
     'github_org',
+    'https://github.com/oss-club/dir-registered-project',
+    83000002,
     now() - interval '20 minutes'
   ),
   (
@@ -384,6 +384,8 @@ insert into public.projects (
     'active',
     'members',
     'github_org',
+    'https://github.com/oss-club/dir-private-team-project',
+    83000003,
     now() - interval '15 minutes'
   ),
   (
@@ -397,6 +399,8 @@ insert into public.projects (
     'archived',
     'public',
     'github_org',
+    'https://github.com/oss-club/dir-archived-project',
+    83000004,
     now() - interval '10 minutes'
   );
 
@@ -502,7 +506,7 @@ insert into public.user_achievements (
   );
 
 -- =====================================================================
--- 1. Seeded collaboration channel check
+-- 1. Seeded collaboration channel & suppress_directory moderation RPC flow
 -- =====================================================================
 select ok(
   exists (
@@ -512,9 +516,30 @@ select ok(
   'collaboration channel is seeded as public and active'
 );
 
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"80000000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal2"}',
+  true
+);
+
+select ok(
+  public.apply_profile_moderation_action(
+    '80000000-0000-4000-8000-000000000008',
+    'suppress_directory',
+    'Suppressed from community directory listings pending review.',
+    'Your profile is temporarily suppressed from the community directory.',
+    null,
+    '{}'::text[],
+    48
+  ) is not null,
+  'apply_profile_moderation_action creates a suppress_directory restriction end-to-end'
+);
+
 -- =====================================================================
 -- 2. Anonymous Member Directory visibility & redaction tests
 -- =====================================================================
+reset role;
 set local role anon;
 select set_config('request.jwt.claims', '{}', true);
 
