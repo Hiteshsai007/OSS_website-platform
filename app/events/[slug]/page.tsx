@@ -1,12 +1,18 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { CalendarPlus, Download } from "lucide-react";
 import { z } from "zod";
 import { PageShell } from "@/components/layout/page-shell";
 import { EventRegistrationForm } from "@/app/events/event-registration-form";
+import { EventFeedbackForm } from "@/app/events/[slug]/event-feedback-form";
+import { EventGallery } from "@/app/events/[slug]/event-gallery";
 import { Badge } from "@/components/ui/badge";
+import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { formatEventDate, registrationStatuses } from "@/lib/event-schema";
 import { getEventBySlug } from "@/lib/events";
+import { buildGoogleCalendarUrl } from "@/lib/events/calendar";
+import { loadPublicEventEngagement } from "@/lib/events/feedback-gallery";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const instant = false;
@@ -43,8 +49,9 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
     throw userError;
   }
 
+  const user = userData.user;
   let registrationStatus: (typeof registrationStatuses)[number] | null = null;
-  if (userData.user) {
+  if (user) {
     const { data: registration, error: registrationError } = await supabase
       .from("event_registrations")
       .select("status")
@@ -59,6 +66,28 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
     }
   }
 
+  const engagement = await loadPublicEventEngagement(
+    supabase,
+    event.id,
+    user?.id ?? null,
+  );
+
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim() || undefined;
+  const googleCalendarUrl = buildGoogleCalendarUrl(
+    {
+      id: event.id,
+      slug: event.slug,
+      title: event.title,
+      summary: event.summary,
+      description: event.description,
+      startsAt: event.starts_at,
+      endsAt: event.ends_at,
+      location: event.location,
+      status: event.status,
+    },
+    { baseUrl: siteUrl },
+  );
+
   const formatLabel = event.format.replaceAll("_", " ");
   const eligibilityLabel = event.eligibility === "members" ? "Active club members" : "Open to everyone";
 
@@ -71,14 +100,34 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
       eyebrow={formatEventDate(event.starts_at)}
       title={event.title}
     >
-      <article className="mt-8">
+      <article className="mt-8 space-y-10">
         {event.description && (
           <p className="max-w-[65ch] whitespace-pre-wrap text-sm leading-7 text-muted">
             {event.description}
           </p>
         )}
 
-        <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="flex flex-wrap gap-3">
+          <a
+            className={buttonClasses({ variant: "outline", size: "sm" })}
+            download={`${event.slug}.ics`}
+            href={`/api/events/${encodeURIComponent(event.slug)}/calendar.ics`}
+          >
+            <Download aria-hidden="true" className="size-4" />
+            <span>Download .ics calendar file</span>
+          </a>
+          <a
+            className={buttonClasses({ variant: "outline", size: "sm" })}
+            href={googleCalendarUrl}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            <CalendarPlus aria-hidden="true" className="size-4" />
+            <span>Add to Google Calendar</span>
+          </a>
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <Card>
             <section aria-labelledby="event-information-heading">
               <h2 className="text-lg font-semibold" id="event-information-heading">Event information</h2>
@@ -118,8 +167,8 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
           </Card>
 
           <EventRegistrationForm
-            authenticated={Boolean(userData.user)}
-            emailVerified={Boolean(userData.user?.email_confirmed_at)}
+            authenticated={Boolean(user)}
+            emailVerified={Boolean(user?.email_confirmed_at)}
             eventHasNotStarted={eventHasNotStarted}
             eventId={event.id}
             eventSlug={event.slug}
@@ -127,6 +176,50 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
             registrationStatus={registrationStatus}
           />
         </div>
+
+        {engagement.albums.length > 0 ? (
+          <Card>
+            <section aria-labelledby="event-gallery-heading" className="space-y-4">
+              <div>
+                <h2 className="text-lg font-semibold" id="event-gallery-heading">
+                  Event photo gallery
+                </h2>
+                <p className="mt-1 text-sm text-muted">
+                  Only consent-verified photos are displayed. Signed-in participants can
+                  withdraw photo consent or request archival/removal at any time.
+                </p>
+              </div>
+              <EventGallery
+                albums={engagement.albums}
+                isAuthenticated={Boolean(user && user.email_confirmed_at)}
+                pendingRemovalPhotoIds={engagement.pendingRemovalPhotoIds}
+                slug={event.slug}
+              />
+            </section>
+          </Card>
+        ) : null}
+
+        {engagement.feedbackForm ? (
+          <Card>
+            <section aria-labelledby="event-feedback-heading" className="space-y-4">
+              <div>
+                <h2 className="text-lg font-semibold" id="event-feedback-heading">
+                  Event feedback
+                </h2>
+                <p className="mt-1 text-sm text-muted">
+                  Share your ratings and suggestions to help organizers improve future sessions.
+                </p>
+              </div>
+              <EventFeedbackForm
+                form={engagement.feedbackForm}
+                hasSubmitted={engagement.hasSubmittedFeedback}
+                isAuthenticated={Boolean(user && user.email_confirmed_at)}
+                isClosed={engagement.feedbackIsClosed}
+                slug={event.slug}
+              />
+            </section>
+          </Card>
+        ) : null}
       </article>
     </PageShell>
   );

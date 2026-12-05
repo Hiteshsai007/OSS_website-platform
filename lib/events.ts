@@ -38,6 +38,29 @@ export async function listPublishedEvents(options?: {
   });
 }
 
+export async function listPastEvents(options?: {
+  onSetupIssue?: (issue: PublicSetupIssue) => void;
+}) {
+  await connection();
+  return runPublicSupabaseQuery({
+    fallback: [],
+    operation: "Past event discovery",
+    onSetupIssue: options?.onSetupIssue,
+    run: async (supabase) => {
+      const { data, error } = await supabase
+        .from("events")
+        .select(eventColumns)
+        .in("status", ["published", "completed"])
+        .lt("ends_at", new Date().toISOString())
+        .order("starts_at", { ascending: false })
+        .limit(12);
+
+      throwSupabaseQueryError("load past events", error);
+      return z.array(eventRowSchema).parse(data ?? []);
+    },
+  });
+}
+
 export async function getEventBySlug(slug: string) {
   await connection();
   const supabase = await getSupabaseClient();
@@ -45,7 +68,7 @@ export async function getEventBySlug(slug: string) {
     .from("events")
     .select(eventColumns)
     .eq("slug", slug)
-    .eq("status", "published")
+    .in("status", ["published", "completed"])
     .maybeSingle();
 
   if (error) {
@@ -62,7 +85,8 @@ export async function getEventBySlug(slug: string) {
   return {
     event,
     eventHasNotStarted,
-    registrationOpen: eventHasNotStarted
+    registrationOpen: event.status === "published"
+      && eventHasNotStarted
       && Date.parse(event.registration_opens_at) <= now
       && (!event.registration_closes_at || Date.parse(event.registration_closes_at) > now),
   };
