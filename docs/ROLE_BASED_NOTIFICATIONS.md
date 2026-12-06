@@ -50,7 +50,7 @@ Each row describes the staff audience in addition to affected users. No role ass
 
 ## Privacy export and scoped notifications
 
-The self-service personal-data export preserves the existing identity, account-status, MFA and audit checks, but filters notifications with the same current permission and role conditions as the inbox. The unfiltered legacy export function is not callable by clients. The export includes notification priority and the user's outreach consent; a missing consent row is represented as unsaved and opted out. This does not grant the President access to another user's private security or recruitment data. Other existing data-export content and legacy notification workflows still require a broader privacy audit.
+The self-service personal-data export preserves the existing identity, account-status, MFA and audit checks, but filters notifications with the same current permission and role conditions as the inbox. The unfiltered legacy export function is not callable by clients. The export includes notification priority and the user's outreach consent; a missing consent row is represented as unsaved and opted out. This does not grant the President access to another user's private security or recruitment data. Other existing data-export content and legacy notification workflows still require a broader privacy audit. On account deletion, notification outreach choices and digest receipts linked to the account as recipient or registrant are removed, including when the Auth account is anonymized rather than physically deleted. Already-delivered aggregate digest counts contain no identities and are not retroactively decremented. Other legacy deletion and retention paths still need review.
 
 ## Priority metadata (partial)
 
