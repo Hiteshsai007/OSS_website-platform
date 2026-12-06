@@ -760,3 +760,37 @@ begin
   );
 end;
 $$;
+
+
+-- Supabase auth.users.email is varchar, while this RPC returns text.
+create or replace function public.list_recruitment_reviewers()
+returns table (
+  user_id uuid,
+  email text,
+  display_name text,
+  can_make_final_decision boolean
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.role() is distinct from 'authenticated'
+     or (select auth.uid()) is null
+     or not public.has_permission('recruitment.manage') then
+    raise exception 'Recruitment-management permission is required'
+      using errcode = '42501';
+  end if;
+
+  return query
+  select user_row.id,
+         user_row.email::text,
+         profile.display_name,
+         public.rbac_user_has_permission(user_row.id, 'recruitment.decide')
+  from auth.users user_row
+  left join public.profiles profile on profile.id = user_row.id
+  where user_row.email_confirmed_at is not null
+    and public.has_recruitment_permission_for_user(user_row.id)
+  order by coalesce(profile.display_name, user_row.email), user_row.email;
+end;
+$$;
