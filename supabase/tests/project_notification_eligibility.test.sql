@@ -71,7 +71,9 @@ select set_config('request.jwt.claims', '{"sub":"fa000000-0000-0000-0000-0000000
 select ok(not public.can_review_project_participation('fb000000-0000-0000-0000-000000000001'), 'notification eligibility does not bypass MFA');
 select set_config('request.jwt.claims', '{"sub":"fa000000-0000-0000-0000-000000000001","session_id":"fc000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
 select ok(public.can_review_project_participation('fb000000-0000-0000-0000-000000000001'), 'same bound Tech Lead can review with a verified GitHub session and MFA');
-select set_config('request.jwt.claims', '{"sub":"fa000000-0000-0000-0000-000000000008","role":"authenticated","aal":"aal1"}', true);
+-- Give this caller AAL2 so the rejection tests the missing GitHub session,
+-- rather than passing solely because MFA is absent.
+select set_config('request.jwt.claims', '{"sub":"fa000000-0000-0000-0000-000000000008","role":"authenticated","aal":"aal2"}', true);
 select ok(not public.can_review_project_participation('fb000000-0000-0000-0000-000000000001'), 'prospective eligibility does not grant review without a GitHub session');
 select lives_ok($$select public.submit_project_participation_request('fb000000-0000-0000-0000-000000000003', 'contributor', 'I would like to help build and test this project.')$$, 'eligible manager may submit a request as an ordinary user');
 reset role;
