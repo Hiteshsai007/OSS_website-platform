@@ -26,7 +26,7 @@ describe("password security email worker", () => {
       throw Error("unexpected RPC");
     });
     mocks.createClient.mockReset().mockReturnValue({ rpc: mocks.rpc });
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 200 })));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: "provider-message-id" }), { status: 200 })));
   });
   afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
   it("does not claim or send if disabled, improperly configured, or unauthorized", async () => {
@@ -55,6 +55,12 @@ describe("password security email worker", () => {
     expect((await GET(req())).status).toBe(503);
     expect(mocks.rpc).toHaveBeenCalledWith("finish_password_security_email", { target_job: job, target_token: lease, accepted: false, failure: "provider_failure" });
     expect(JSON.stringify(logger.mock.calls)).not.toMatch(/person@example|private response/);
+  });
+  it("retries an ambiguous success response without persisting provider data", async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response("unexpected response", { status: 200 }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await GET(req())).status).toBe(503);
+    expect(mocks.rpc).toHaveBeenCalledWith("finish_password_security_email", { target_job: job, target_token: lease, accepted: false, failure: "provider_failure" });
   });
   it("does not send if a verified recipient cannot be prepared", async () => {
     mocks.rpc.mockImplementation(async (name: string) => name === "claim_password_security_emails"

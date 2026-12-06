@@ -66,7 +66,12 @@ export async function GET(request: NextRequest) {
             body,
             signal: AbortSignal.timeout(8_000),
           });
-          accepted = response.ok;
+          if (response.ok) {
+            // HTTP success without the provider's message ID is ambiguous and
+            // must remain retryable using the same idempotency key.
+            const providerBody: unknown = await response.json().catch(() => null);
+            accepted = z.object({ id: z.string().min(1) }).safeParse(providerBody).success;
+          }
         } catch { /* Network errors are retryable; no provider data is logged. */ }
       }
       const finished = await db.rpc("finish_password_security_email", {
