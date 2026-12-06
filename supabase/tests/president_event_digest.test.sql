@@ -65,6 +65,31 @@ set local role service_role;
 select is(public.process_president_event_digests(), 0, 'opted-out receipt is not replayed after opting back in');
 reset role;
 select is((select registration_count from public.president_event_digest_runs), 2::bigint, 'opted-out late receipt does not alter the digest count');
+-- Both permissions used by the read policies are required prospectively and at
+-- processing time; a role name alone cannot authorize an unseen notice.
+select ok(not has_function_privilege('authenticated', 'public.president_event_digest_eligible(uuid)', 'EXECUTE'), 'recipient eligibility helper is private');
+create temporary table digest_test_event_grant as
+select rp.* from public.role_permissions rp join public.roles r on r.id = rp.role_id
+join public.permissions p on p.id = rp.permission_id where r.key = 'president' and p.key = 'events.manage';
+delete from public.role_permissions where (role_id, permission_id) in (select role_id, permission_id from digest_test_event_grant);
+insert into public.events (id, slug, title, summary, starts_at, ends_at, status)
+values ('d1000000-0000-0000-0000-000000000002', 'digest-permission-event', 'Event', 'Summary', now() + interval '10 days', now() + interval '11 days', 'published');
+insert into public.event_registrations (id, event_id, user_id, status)
+values ('d2000000-0000-0000-0000-000000000007', 'd1000000-0000-0000-0000-000000000002', 'df000000-0000-0000-0000-000000000002', 'registered');
+select is((select count(*) from public.president_event_digest_receipts where registration_id = 'd2000000-0000-0000-0000-000000000007'), 0::bigint, 'no digest receipt is queued without events.manage');
+insert into public.president_event_digest_receipts (recipient_id, registration_id, digest_day)
+values ('df000000-0000-0000-0000-000000000001', 'd2000000-0000-0000-0000-000000000008', (clock_timestamp() at time zone 'Asia/Kolkata')::date - 1);
+set local role service_role;
+select is(public.process_president_event_digests(), 0, 'a queued receipt is discarded if events.manage was revoked');
+reset role;
+insert into public.role_permissions select * from digest_test_event_grant;
+select is((select registration_count from public.president_event_digest_runs), 2::bigint, 'permission-ineligible receipt does not change the summary');
+create temporary table digest_test_admin_grant as
+select rp.* from public.role_permissions rp join public.roles r on r.id = rp.role_id
+join public.permissions p on p.id = rp.permission_id where r.key = 'president' and p.key = 'admin.access';
+delete from public.role_permissions where (role_id, permission_id) in (select role_id, permission_id from digest_test_admin_grant);
+select ok(not public.president_event_digest_eligible('df000000-0000-0000-0000-000000000001'), 'admin.access is required for prospective eligibility');
+insert into public.role_permissions select * from digest_test_admin_grant;
 set local role authenticated;
 select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"df000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
 select is((select count(*) from public.notifications where title = 'Daily event registration summary'), 1::bigint, 'authorized president sees digest');

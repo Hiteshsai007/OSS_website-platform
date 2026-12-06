@@ -10,6 +10,22 @@ on public.notifications as restrictive for update to authenticated
 using (required_role is null or (public.current_platform_role() = required_role and public.has_permission('admin.access')))
 with check (required_role is null or (public.current_platform_role() = required_role and public.has_permission('admin.access')));
 
+-- Prospective recipient eligibility does not require a live session, but must
+-- match both permissions enforced by the notification's read policies.
+create function public.president_event_digest_eligible(target uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from auth.users u join public.profiles p on p.id = u.id
+    where u.id = target and u.email_confirmed_at is not null and p.account_status = 'active'
+      and public.rbac_github_eligible_role(u.id) = 'president'
+  ) and (select count(distinct perm.key) = 2
+    from public.roles r
+    join public.role_permissions rp on rp.role_id = r.id
+    join public.permissions perm on perm.id = rp.permission_id
+    where r.key = 'president' and perm.key in ('events.manage', 'admin.access'));
+$$;
+revoke all on function public.president_event_digest_eligible(uuid) from public, anon, authenticated;
+
 -- This private queue contains recipient, source identifier and time only; it
 -- never includes names, email addresses or event content.
 create table public.president_event_digest_receipts (
@@ -49,11 +65,8 @@ begin
   for recipient in
     select distinct a.user_id
     from public.leadership_assignments a
-    join public.profiles p on p.id = a.user_id
-    join auth.users u on u.id = a.user_id
     where a.revoked_at is null and a.user_id is not null and a.user_id <> new.user_id
-      and p.account_status = 'active' and u.email_confirmed_at is not null
-      and public.rbac_github_eligible_role(a.user_id) = 'president'
+      and public.president_event_digest_eligible(a.user_id)
       and coalesce((select pref.in_app_enabled from public.notification_preferences pref
         where pref.user_id = a.user_id and pref.category = 'events'), true)
   loop
@@ -97,9 +110,7 @@ begin
     ) select count(*) into pending_count from claimed;
     if pending_count = 0 then continue; end if;
     if item.digest_day >= due_through - 30
-      and exists (select 1 from auth.users u join public.profiles p on p.id = u.id
-        where u.id = item.recipient_id and u.email_confirmed_at is not null and p.account_status = 'active')
-      and public.rbac_github_eligible_role(item.recipient_id) = 'president'
+      and public.president_event_digest_eligible(item.recipient_id)
       and coalesce((select pref.in_app_enabled from public.notification_preferences pref
         where pref.user_id = item.recipient_id and pref.category = 'events'), true) then
       -- A late transaction may land in a day already summarized. Count it in
