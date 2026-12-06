@@ -93,6 +93,7 @@ type HomepageViewProps = {
   sponsors?: HomepageSponsor[];
   achievements?: HomepageAchievementAward[];
   preview?: boolean;
+  showHeader?: boolean;
   setupIssue?: PublicSetupIssue | null;
 };
 
@@ -206,6 +207,7 @@ export function HomepageView({
   sponsors = [],
   achievements = [],
   preview = false,
+  showHeader = true,
   setupIssue = null,
 }: HomepageViewProps) {
   const highlightedEvents = selectHomepageEvents(
@@ -870,7 +872,7 @@ export function HomepageView({
           </Link>
         </div>
       ) : null}
-      <SiteHeader />
+      {showHeader ? <SiteHeader /> : null}
       <main className="flex-1" id="main" tabIndex={-1}>
         <DevSetupBanner issue={setupIssue} />
         <section className="relative overflow-hidden border-b border-border bg-surface/40">

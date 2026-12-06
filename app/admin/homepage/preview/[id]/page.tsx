@@ -42,6 +42,7 @@ export default async function HomepagePreviewPage({
       githubActivity={liveData.githubActivity}
       leaderboardEntries={liveData.leaderboardEntries}
       preview
+      showHeader={false}
       sponsors={liveData.sponsors}
       upcomingEvents={liveData.upcomingEvents}
     />

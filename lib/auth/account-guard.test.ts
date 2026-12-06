@@ -1,3 +1,4 @@
+import { AuthApiError, AuthRetryableFetchError, AuthSessionMissingError, AuthUnknownError } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { createSupabaseServerClientMock } = vi.hoisted(() => ({
@@ -40,6 +41,39 @@ describe("getVerifiedAccountContext", () => {
       expect(result.code).toBe("UNAUTHENTICATED");
       expect(result.status).toBe(401);
     }
+  });
+
+  it.each([
+    ...[0, 500, 501, 502, 503, 504, 520, 530].map((status) => new AuthRetryableFetchError("Temporary failure", status)),
+    new AuthApiError("Server failure", 500, "unexpected_failure"),
+    new AuthApiError("Rate limited", 429, "over_request_rate_limit"),
+    new AuthApiError("Request timeout", 408, "request_timeout"),
+    new AuthUnknownError("Unknown failure", new Error("bad response")),
+  ])("returns 503 and does not authorize for a temporary auth error: $name/$status", async (error) => {
+    const from = vi.fn();
+    createSupabaseServerClientMock.mockResolvedValue({ auth: { getUser: vi.fn().mockResolvedValue({ data: { user: null }, error }) }, from });
+    const result = await getVerifiedAccountContext();
+    expect(result).toMatchObject({ ok: false, code: "ACCOUNT_UNAVAILABLE", status: 503 });
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    new AuthSessionMissingError(),
+    new AuthApiError("Bad JWT", 400, "bad_jwt"),
+    new AuthApiError("Invalid token", 401, "bad_jwt"),
+    new AuthApiError("Forbidden", 403, "not_authorized"),
+  ])("returns 401 and does not authorize for an invalid session: $name/$status", async (error) => {
+    const from = vi.fn();
+    createSupabaseServerClientMock.mockResolvedValue({ auth: { getUser: vi.fn().mockResolvedValue({ data: { user: null }, error }) }, from });
+    const result = await getVerifiedAccountContext();
+    expect(result).toMatchObject({ ok: false, code: "UNAUTHENTICATED", status: 401 });
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("returns 503 when getUser unexpectedly throws", async () => {
+    createSupabaseServerClientMock.mockResolvedValue({ auth: { getUser: vi.fn().mockRejectedValue(new Error("offline")) } });
+    const result = await getVerifiedAccountContext();
+    expect(result).toMatchObject({ ok: false, code: "ACCOUNT_UNAVAILABLE", status: 503 });
   });
 
   it("returns EMAIL_NOT_VERIFIED when email_confirmed_at is missing", async () => {

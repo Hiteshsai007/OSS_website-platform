@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronDown, Menu, X } from "lucide-react";
+import { ChevronDown, Menu, ShieldCheck, X } from "lucide-react";
+import { useAuthSession } from "@/components/auth/auth-session-provider";
 import { HeaderAuthActions } from "@/components/layout/header-auth-actions";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { cn } from "@/components/ui/cn";
@@ -34,6 +35,8 @@ function isRouteActive(pathname: string, href: string): boolean {
 
 export function DesktopNavigation() {
   const pathname = usePathname() ?? "";
+  const { status, account } = useAuthSession();
+  const showAdmin = status === "authenticated" && account?.canAccessAdmin === true;
   const [openForPathname, setOpenForPathname] = useState<string | null>(null);
   const moreOpen = openForPathname === pathname;
   const moreRef = useRef<HTMLDivElement>(null);
@@ -92,6 +95,17 @@ export function DesktopNavigation() {
         );
       })}
 
+      {showAdmin ? (
+        <Link
+          aria-current={isRouteActive(pathname, "/admin") ? "page" : undefined}
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-accent-fg/40 bg-surface px-3 font-semibold text-accent-fg transition-colors hover:border-accent-fg hover:bg-surface-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          href="/admin"
+        >
+          <ShieldCheck aria-hidden="true" className="size-4" />
+          Admin
+        </Link>
+      ) : null}
+
       <div className="relative" ref={moreRef}>
         <button
           aria-controls={moreMenuId}
@@ -147,6 +161,8 @@ export function DesktopNavigation() {
 
 export function MobileNavigation() {
   const pathname = usePathname() ?? "";
+  const { status, account } = useAuthSession();
+  const showAdmin = status === "authenticated" && account?.canAccessAdmin === true;
   const [openForPathname, setOpenForPathname] = useState<string | null>(null);
   const open = openForPathname === pathname;
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -210,6 +226,19 @@ export function MobileNavigation() {
                     </li>
                   );
                 })}
+                {showAdmin ? (
+                  <li>
+                    <Link
+                      aria-current={isRouteActive(pathname, "/admin") ? "page" : undefined}
+                      className="flex min-h-11 items-center gap-2 rounded-md border border-accent-fg/40 bg-surface px-3 text-sm font-semibold text-accent-fg transition-colors hover:border-accent-fg hover:bg-surface-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                      href="/admin"
+                      onClick={() => setOpenForPathname(null)}
+                    >
+                      <ShieldCheck aria-hidden="true" className="size-4" />
+                      Admin
+                    </Link>
+                  </li>
+                ) : null}
               </ul>
             </div>
 
