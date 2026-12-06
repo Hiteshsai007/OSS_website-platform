@@ -23,6 +23,14 @@ begin
     raise exception 'Sign in before requesting membership renewal'
       using errcode = '42501';
   end if;
+  -- The Auth row may survive profile anonymization. Serialize with profile
+  -- deletion and reject inactive/unverified users before creating new records.
+  perform 1 from public.profiles p join auth.users u on u.id = p.id
+    where p.id = actor_id and p.account_status = 'active' and u.email_confirmed_at is not null
+    for share of p;
+  if not found then
+    raise exception 'A verified, active account is required to request membership renewal' using errcode = '42501';
+  end if;
   if char_length(coalesce(target_member_message, '')) > 1000 then
     raise exception 'Renewal message must be 1,000 characters or fewer'
       using errcode = '22023';
