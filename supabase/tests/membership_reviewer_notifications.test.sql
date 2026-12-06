@@ -42,6 +42,7 @@ select is((select count(*) from public.notifications where user_id = 'da000000-0
 select is((select count(*) from public.notifications where user_id in ('da000000-0000-0000-0000-000000000003', 'da000000-0000-0000-0000-000000000004', 'da000000-0000-0000-0000-000000000005', 'da000000-0000-0000-0000-000000000006', 'da000000-0000-0000-0000-000000000007', 'da000000-0000-0000-0000-000000000010') and title = 'New membership application'), 0::bigint, 'opted-out, suspended, unverified, unbound, disconnected, and non-manager accounts are excluded');
 select is((select count(*) from public.notifications where user_id = 'da000000-0000-0000-0000-000000000008' and title = 'Recruitment application received'), 1::bigint, 'existing applicant confirmation remains');
 select is((select href from public.notifications where user_id = 'da000000-0000-0000-0000-000000000001' and title = 'New membership application'), (select '/admin/recruitment?cycle=' || id::text from public.recruitment_cycles where membership_intake), 'notification links to the correct review queue');
+select is((select required_permission from public.notifications where user_id = 'da000000-0000-0000-0000-000000000001' and title = 'New membership application'), 'recruitment.manage', 'review notice is permission-scoped');
 select is((select body from public.notifications where user_id = 'da000000-0000-0000-0000-000000000001' and title = 'New membership application'), 'A membership application has been submitted for review.', 'notification does not disclose applicant details');
 
 set local role authenticated;
