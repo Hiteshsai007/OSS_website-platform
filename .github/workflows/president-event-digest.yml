@@ -2,7 +2,7 @@ name: President event digest
 
 on:
   schedule:
-    - cron: '30 12 * * *' # 18:00 Asia/Kolkata
+    - cron: '*/30 * * * *' # 18:00 Asia/Kolkata, plus bounded backlog and late-commit retries
   workflow_dispatch:
 
 concurrency:

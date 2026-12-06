@@ -39,6 +39,32 @@ select is(public.process_president_event_digests(), 0, 'retry is idempotent');
 reset role;
 select is((select count(*) from public.notifications where title = 'Daily event registration summary'), 1::bigint, 'one digest notification is stored');
 select is((select count(*) from public.president_event_digest_receipts where processed_at is null), 1::bigint, 'future bucket remains queued');
+-- A receipt committed after the initial processor's snapshot must be included
+-- in the same summary on retry, without a second inbox row.
+update public.notifications set read_at = now() where title = 'Daily event registration summary';
+insert into public.president_event_digest_receipts (recipient_id, registration_id, digest_day)
+values ('df000000-0000-0000-0000-000000000001', 'd2000000-0000-0000-0000-000000000004', (clock_timestamp() at time zone 'Asia/Kolkata')::date - 1);
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select is(public.process_president_event_digests(), 0, 'late receipt updates the existing digest rather than creating another');
+select is(public.process_president_event_digests(), 0, 'retry after late receipt remains idempotent');
+reset role;
+select is((select registration_count from public.president_event_digest_runs), 2::bigint, 'late receipt increases the stored count exactly once');
+select is((select count(*) from public.notifications where title = 'Daily event registration summary' and body like '2 event registration activity%' and read_at is null), 1::bigint, 'late update corrects the existing digest and makes it unread');
+select is((select count(*) from public.president_event_digest_receipts where processed_at is null), 1::bigint, 'only the future receipt remains pending after retry');
+
+-- An opted-out recipient's late item must be discarded, not replayed after opt-in.
+insert into public.president_event_digest_receipts (recipient_id, registration_id, digest_day)
+values ('df000000-0000-0000-0000-000000000001', 'd2000000-0000-0000-0000-000000000005', (clock_timestamp() at time zone 'Asia/Kolkata')::date - 1);
+update public.notification_preferences set in_app_enabled = false where user_id = 'df000000-0000-0000-0000-000000000001' and category = 'events';
+set local role service_role;
+select is(public.process_president_event_digests(), 0, 'late receipt is discarded when recipient opts out');
+reset role;
+update public.notification_preferences set in_app_enabled = true where user_id = 'df000000-0000-0000-0000-000000000001' and category = 'events';
+set local role service_role;
+select is(public.process_president_event_digests(), 0, 'opted-out receipt is not replayed after opting back in');
+reset role;
+select is((select registration_count from public.president_event_digest_runs), 2::bigint, 'opted-out late receipt does not alter the digest count');
 set local role authenticated;
 select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"df000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
 select is((select count(*) from public.notifications where title = 'Daily event registration summary'), 1::bigint, 'authorized president sees digest');
@@ -58,5 +84,18 @@ select ok(public.has_permission('events.manage'), 'vice president still has gene
 select is((select count(*) from public.notifications where title = 'Daily event registration summary'), 0::bigint, 'president-only digest is hidden after demotion despite events permission');
 reset role;
 select is((select count(*) from public.president_event_digest_receipts where processed_at is null), 0::bigint, 'ineligible queued events are discarded, not replayed later');
+-- Deleted summaries must not be recreated by a later commit.
+update public.leadership_assignments set revoked_at = now() where user_id = 'df000000-0000-0000-0000-000000000001' and revoked_at is null;
+insert into public.leadership_assignments (user_id, role_id)
+select 'df000000-0000-0000-0000-000000000001', id from public.roles where key = 'president';
+select pg_temp.prepare_rbac_fixture();
+delete from public.notifications where title = 'Daily event registration summary';
+insert into public.president_event_digest_receipts (recipient_id, registration_id, digest_day)
+values ('df000000-0000-0000-0000-000000000001', 'd2000000-0000-0000-0000-000000000006', (clock_timestamp() at time zone 'Asia/Kolkata')::date - 1);
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select is(public.process_president_event_digests(), 0, 'late receipt does not resurrect a deleted digest');
+reset role;
+select is((select count(*) from public.notifications where title = 'Daily event registration summary'), 0::bigint, 'deleted digest remains deleted');
 select * from finish();
 rollback;

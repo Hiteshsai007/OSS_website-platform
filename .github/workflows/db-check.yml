@@ -22,11 +22,13 @@ on:
     paths:
       - 'supabase/**'
       - '.github/workflows/db-check.yml'
+      - 'scripts/db/test-president-event-digest-concurrency.py'
   push:
     branches: ['**']
     paths:
       - 'supabase/**'
       - '.github/workflows/db-check.yml'
+      - 'scripts/db/test-president-event-digest-concurrency.py'
   workflow_dispatch:
 
 concurrency:
@@ -128,6 +130,10 @@ jobs:
             echo "::error title=Database test failure::$summary"
           fi
           exit "$status"
+
+      - name: Test concurrent digest processing
+        if: steps.detect.outputs.db == 'true'
+        run: python3 scripts/db/test-president-event-digest-concurrency.py
 
       - name: Stop the local Supabase stack
         if: always() && steps.detect.outputs.db == 'true'

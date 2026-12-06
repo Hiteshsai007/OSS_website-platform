@@ -30,6 +30,7 @@ create table public.president_event_digest_runs (
   recipient_id uuid not null references auth.users(id) on delete cascade,
   digest_day date not null,
   notification_id uuid references public.notifications(id) on delete set null,
+  registration_count bigint not null check (registration_count > 0),
   created_at timestamptz not null default now(),
   primary key (recipient_id, digest_day)
 );
@@ -86,27 +87,42 @@ begin
     group by r.recipient_id, r.digest_day order by r.digest_day, r.recipient_id limit 500
   loop
     perform pg_advisory_xact_lock(hashtextextended('president-event-digest:' || item.recipient_id::text || ':' || item.digest_day::text, 0));
-    select count(*) into pending_count from public.president_event_digest_receipts r
-      where r.recipient_id = item.recipient_id and r.digest_day = item.digest_day and r.processed_at is null;
+    -- Atomically claim and count exactly the same statement snapshot. A source
+    -- transaction committing after this statement remains pending for a retry.
+    with claimed as (
+      update public.president_event_digest_receipts r set processed_at = clock_timestamp()
+      where r.recipient_id = item.recipient_id and r.digest_day = item.digest_day and r.processed_at is null
+      returning r.id
+    ) select count(*) into pending_count from claimed;
     if pending_count = 0 then continue; end if;
     if item.digest_day >= due_through - 30
       and exists (select 1 from auth.users u join public.profiles p on p.id = u.id
         where u.id = item.recipient_id and u.email_confirmed_at is not null and p.account_status = 'active')
       and public.rbac_github_eligible_role(item.recipient_id) = 'president'
       and coalesce((select pref.in_app_enabled from public.notification_preferences pref
-        where pref.user_id = item.recipient_id and pref.category = 'events'), true)
-      and not exists (select 1 from public.president_event_digest_runs r
-        where r.recipient_id = item.recipient_id and r.digest_day = item.digest_day) then
-      insert into public.notifications (user_id, category, title, body, href, required_permission, required_role)
-      values (item.recipient_id, 'events', 'Daily event registration summary',
-        format('%s event registration activity item(s) were recorded for the period ending %s at 18:00 IST.', pending_count, item.digest_day),
-        '/admin/events', 'events.manage', 'president') returning id into notice_id;
-      insert into public.president_event_digest_runs(recipient_id, digest_day, notification_id)
-      values (item.recipient_id, item.digest_day, notice_id);
-      sent_count := sent_count + 1;
+        where pref.user_id = item.recipient_id and pref.category = 'events'), true) then
+      -- A late transaction may land in a day already summarized. Count it in
+      -- the existing run instead of silently discarding it or creating a
+      -- duplicate notice. Never resurrect a user-deleted notification.
+      update public.president_event_digest_runs r
+      set registration_count = r.registration_count + pending_count
+      where r.recipient_id = item.recipient_id and r.digest_day = item.digest_day
+      returning r.notification_id, r.registration_count into notice_id, pending_count;
+      if found then
+        update public.notifications n
+        set body = format('%s event registration activity item(s) were recorded for the period ending %s at 18:00 IST.', pending_count, item.digest_day),
+            read_at = null
+        where n.id = notice_id;
+      else
+        insert into public.notifications (user_id, category, title, body, href, required_permission, required_role)
+        values (item.recipient_id, 'events', 'Daily event registration summary',
+          format('%s event registration activity item(s) were recorded for the period ending %s at 18:00 IST.', pending_count, item.digest_day),
+          '/admin/events', 'events.manage', 'president') returning id into notice_id;
+        insert into public.president_event_digest_runs(recipient_id, digest_day, notification_id, registration_count)
+        values (item.recipient_id, item.digest_day, notice_id, pending_count);
+        sent_count := sent_count + 1;
+      end if;
     end if;
-    update public.president_event_digest_receipts r set processed_at = clock_timestamp()
-      where r.recipient_id = item.recipient_id and r.digest_day = item.digest_day and r.processed_at is null;
   end loop;
   -- Bound housekeeping work and retain only non-sensitive processed receipts
   -- for 90 days. Run records outlive receipt retention for idempotency.
