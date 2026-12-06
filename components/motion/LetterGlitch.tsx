@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useSyncExternalStore, type CSSProperties, type HTMLAttributes } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type HTMLAttributes } from 'react';
+import { cssColorToRgb } from '@/lib/css-color';
 import './LetterGlitch.css';
 
 const DEFAULT_CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$&*()-_+=/[]{};:<>.,0123456789';
@@ -140,7 +141,12 @@ const link = (gl: WebGL2RenderingContext) => {
   const vertex = compile(gl, gl.VERTEX_SHADER, VERTEX);
   const fragment = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT);
   const program = gl.createProgram();
-  if (!vertex || !fragment || !program) return null;
+  if (!vertex || !fragment || !program) {
+    if (vertex) gl.deleteShader(vertex);
+    if (fragment) gl.deleteShader(fragment);
+    if (program) gl.deleteProgram(program);
+    return null;
+  }
   gl.attachShader(program, vertex);
   gl.attachShader(program, fragment);
   gl.linkProgram(program);
@@ -230,6 +236,10 @@ const LetterGlitch = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wakeRef = useRef<(() => void) | null>(null);
+  const resizeRef = useRef<(() => void) | null>(null);
+  // Bumped after a lost WebGL context is restored so the renderer effect
+  // rebuilds its program/textures instead of using dead GL objects.
+  const [contextEpoch, setContextEpoch] = useState(0);
   const detectedLightMode = useSyncExternalStore(subscribeLightMode, getLightModeSnapshot, getServerLightModeSnapshot);
   const resolvedLightMode = lightMode === 'auto' ? detectedLightMode : lightMode;
   const customColors = Array.isArray(glitchColors) && glitchColors.length ? glitchColors : null;
@@ -259,8 +269,12 @@ const LetterGlitch = ({
   const settingsRef = useRef(settings);
 
   useEffect(() => {
+    const previousDpr = settingsRef.current.dpr;
     settingsRef.current = settings;
-    wakeRef.current?.();
+    // A dpr change only takes effect through the resize path (it recreates the
+    // backbuffer and glyph grid); wake() alone would keep the old ratio.
+    if (previousDpr !== settings.dpr) resizeRef.current?.();
+    else wakeRef.current?.();
   });
 
   useEffect(() => {
@@ -274,6 +288,12 @@ const LetterGlitch = ({
       stencil: false
     });
     if (!container || !canvas || !gl) return undefined;
+
+    // Probe the atlas canvas before allocating anything on the GPU: returning
+    // after link()/createVertexArray()/createTexture() would leak all of them.
+    const atlas = document.createElement('canvas');
+    const atlasContext = atlas.getContext('2d');
+    if (!atlasContext) return undefined;
 
     const program = link(gl);
     if (!program) return undefined;
@@ -291,32 +311,25 @@ const LetterGlitch = ({
     const atlasTexture = makeTexture();
     const stateTexture = makeTexture();
     const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
-    const atlas = document.createElement('canvas');
-    const atlasContext = atlas.getContext('2d');
-    const probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-    if (!atlasContext) return undefined;
 
     const colorCache = new Map<string, number[]>();
     const parse = (value: string) => {
       const key = String(value);
       const cached = colorCache.get(key);
       if (cached) return cached;
-      let rgb = [1, 1, 1];
-      if (probe) {
-        probe.clearRect(0, 0, 1, 1);
-        probe.fillStyle = key;
-        probe.fillRect(0, 0, 1, 1);
-        const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
-        rgb = [r / 255, g / 255, b / 255];
-      }
+      const rgb = cssColorToRgb(key) ?? [1, 1, 1];
       colorCache.set(key, rgb);
       return rgb;
     };
 
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    let reduce = motionQuery?.matches ?? false;
     const view = { width: 1, height: 1, ratio: 1 };
     const grid = { cols: 0, rows: 0, cellW: 0, cellH: 0, originX: 0, originY: 0, atlasColumns: 1 };
     const pointer = { x: 0, y: 0, sx: 0, sy: 0, inside: false, presence: 0, stir: 0, fresh: true };
+    // Last viewport-space pointer position, kept so scroll can re-derive the
+    // element-local coordinates without a new pointermove event.
+    const client: { point: [number, number] | null } = { point: null };
     const walkers: Walker[] = [];
     const palette = new Float32Array(MAX_COLORS * 3);
     const loadedFonts = new Set<string>();
@@ -351,6 +364,15 @@ const LetterGlitch = ({
     let visible = true;
     let alive = true;
     let resizePending = false;
+    const onMotionChange = () => {
+      reduce = motionQuery?.matches ?? false;
+      if (!reduce) {
+        introLeft = settingsRef.current.intro;
+        for (let i = 0; i < count; i++) if (born[i] >= 0) born[i] = clock + Math.random() * 0.3;
+      }
+      last = 0;
+      wake();
+    };
 
     const randomGlyph = () => pool[(Math.random() * pool.length) | 0];
     const randomColor = () => (Math.random() * colorCount) | 0;
@@ -400,18 +422,26 @@ const LetterGlitch = ({
       const size = s.fontSize * view.ratio;
       const font = `${size}px ${s.fontFamily}`;
       const chars = Array.from(s.characters);
-      const unique = Array.from(new Set(chars)).slice(0, 256);
+      const candidates = Array.from(new Set(chars));
       atlasContext.font = font;
       let advance = 1;
-      unique.forEach(char => {
+      candidates.slice(0, 256).forEach(char => {
         advance = Math.max(advance, atlasContext.measureText(char).width);
       });
       const metrics = atlasContext.measureText('M');
       const cellW = Math.max(2, Math.ceil(advance + size * s.spacing));
       const cellH = Math.max(2, Math.ceil(size * (0.95 + s.spacing)));
-      const columns = Math.max(1, Math.min(unique.length, Math.floor(maxSize / cellW)));
+      // Keep the atlas inside MAX_TEXTURE_SIZE on both axes, even for a very
+      // wide glyph set, by capping the glyph count to the cells that fit and
+      // choosing a column count whose row count also fits.
+      const maxColumns = Math.max(1, Math.floor(maxSize / cellW));
+      const maxRows = Math.max(1, Math.floor(maxSize / cellH));
+      const maxCells = Math.max(1, maxColumns * maxRows);
+      const unique = candidates.slice(0, Math.min(256, maxCells));
+      const columns = Math.min(Math.max(1, Math.ceil(unique.length / maxRows)), maxColumns);
+      const rows = Math.ceil(unique.length / columns);
       atlas.width = columns * cellW;
-      atlas.height = Math.ceil(unique.length / columns) * cellH;
+      atlas.height = rows * cellH;
       atlasContext.font = font;
       atlasContext.textAlign = 'center';
       atlasContext.textBaseline = 'alphabetic';
@@ -452,8 +482,10 @@ const LetterGlitch = ({
     };
 
     const buildGrid = () => {
-      const cols = Math.ceil(canvas.width / grid.cellW) + 1;
-      const rows = Math.ceil(canvas.height / grid.cellH) + 1;
+      // The state texture is sized by the grid, so clamp it to the driver's
+      // limit (a huge viewport with tiny glyphs could otherwise exceed it).
+      const cols = Math.min(maxSize, Math.ceil(canvas.width / grid.cellW) + 1);
+      const rows = Math.min(maxSize, Math.ceil(canvas.height / grid.cellH) + 1);
       grid.originX = Math.floor((canvas.width - cols * grid.cellW) / 2);
       grid.originY = Math.floor((canvas.height - rows * grid.cellH) / 2);
       if (cols === grid.cols && rows === grid.rows) return;
@@ -798,6 +830,10 @@ const LetterGlitch = ({
       canvas.height = Math.max(1, Math.round(view.height * view.ratio));
       syncType();
       if (grid.cols) buildGrid();
+      // Resizing clears the drawing buffer; when the loop is idle (reduced
+      // motion or paused) force a repaint so the canvas is not left blank.
+      last = 0;
+      wake();
     };
 
     const frame = (now: number) => {
@@ -868,6 +904,9 @@ const LetterGlitch = ({
       gl.uniform1f(u.uFlow, s.flow);
       gl.uniform1f(u.uFlowScale, Math.max(canvas.width, canvas.height) * 0.32);
       if (s.backgroundColor) {
+        // The framebuffer is premultiplied-alpha and the shader composites
+        // `color + uBackground * (1.0 - color.a)`, so an opaque background is
+        // premultiplied with alpha 1 (rgb unchanged).
         const [r, g, b] = parse(s.backgroundColor);
         gl.uniform4f(u.uBackground, r, g, b, 1);
       } else {
@@ -897,6 +936,7 @@ const LetterGlitch = ({
 
     const locate = (event: PointerEvent) => {
       const rect = container.getBoundingClientRect();
+      client.point = [event.clientX, event.clientY];
       const x = event.clientX - rect.left;
       const y = event.clientY - rect.top;
       pointer.inside = x >= 0 && y >= 0 && x <= rect.width && y <= rect.height;
@@ -923,7 +963,28 @@ const LetterGlitch = ({
     };
 
     const onPointerUp = (event: PointerEvent) => {
+      // Touch has no hover: a lifted finger no longer interacts, and the
+      // presence fade needs a frame to run out, so wake the loop.
       if (event.pointerType !== 'mouse') pointer.inside = false;
+      wake();
+    };
+
+    // Scrolling moves the element under a stationary cursor, so the cached
+    // canvas-local position is stale. Re-measure from the last viewport point
+    // and repaint while the pointer is still over the surface.
+    const onScroll = () => {
+      if (pointer.inside && client.point) {
+        const rect = container.getBoundingClientRect();
+        pointer.x = (client.point[0] - rect.left) * view.ratio;
+        pointer.y = (client.point[1] - rect.top) * view.ratio;
+        pointer.inside =
+          client.point[0] >= rect.left &&
+          client.point[0] <= rect.right &&
+          client.point[1] >= rect.top &&
+          client.point[1] <= rect.bottom;
+        last = 0;
+      }
+      wake();
     };
 
     const onPointerLeave = () => {
@@ -963,14 +1024,31 @@ const LetterGlitch = ({
     window.addEventListener('pointercancel', onPointerUp, { passive: true });
     document.documentElement.addEventListener('pointerleave', onPointerLeave);
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    motionQuery?.addEventListener('change', onMotionChange);
     document.fonts?.addEventListener?.('loadingdone', onFonts);
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+      cancelAnimationFrame(raf);
+      raf = 0;
+      last = 0;
+    };
+    const onContextRestored = () => {
+      setContextEpoch(epoch => epoch + 1);
+    };
+    canvas.addEventListener('webglcontextlost', onContextLost);
+    canvas.addEventListener('webglcontextrestored', onContextRestored);
     resize();
     wakeRef.current = wake;
+    resizeRef.current = resize;
 
     return () => {
       alive = false;
       cancelAnimationFrame(raf);
       wakeRef.current = null;
+      resizeRef.current = null;
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
       resizeObserver?.disconnect();
       intersection?.disconnect();
       window.removeEventListener('pointermove', onPointerMove);
@@ -979,6 +1057,8 @@ const LetterGlitch = ({
       window.removeEventListener('pointercancel', onPointerUp);
       document.documentElement.removeEventListener('pointerleave', onPointerLeave);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('scroll', onScroll);
+      motionQuery?.removeEventListener('change', onMotionChange);
       document.fonts?.removeEventListener?.('loadingdone', onFonts);
       gl.deleteTexture(atlasTexture);
       gl.deleteTexture(stateTexture);
@@ -986,7 +1066,7 @@ const LetterGlitch = ({
       gl.deleteProgram(program.program);
       if (!canvas.isConnected) gl.getExtension('WEBGL_lose_context')?.loseContext();
     };
-  }, []);
+  }, [contextEpoch]);
 
   useEffect(() => {
     wakeRef.current?.();

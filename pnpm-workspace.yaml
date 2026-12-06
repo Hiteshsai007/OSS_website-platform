@@ -1,0 +1,13 @@
+# pnpm reads dependency overrides from this file (pnpm >= 10).
+#
+# `vgpu` (the WebGPU runtime used by the AeroShards scene) declares
+# `@modelcontextprotocol/server` 2.0.0 as a runtime dependency — its own tooling
+# dependency, not something this site imports. That version carries
+# GHSA-jm63-cq47-j5jp, which fails the "Dependency Review" check
+# (`fail-on-severity: moderate`) even though no MCP endpoint exists here.
+#
+# 2.3.0 is the release that fixes the advisory, and `vgpu` only uses it through
+# an optional code path, so forcing it is safe. Remove this override once vgpu
+# publishes a release that depends on a fixed version.
+overrides:
+  '@modelcontextprotocol/server': 2.3.0

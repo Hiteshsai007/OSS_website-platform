@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type HTMLAttributes } from 'react';
+import { cssColorToRgb } from '@/lib/css-color';
 import './GridScan.css';
 
 const MAX_PINGS = 4;
@@ -152,7 +153,7 @@ Light illuminate(vec3 h, int face, vec2 uv, vec2 foot, float blur) {
   l.grid = max(minor * 0.75, major) / blur;
   float z = h.z;
   l.fade = depthFade(z);
-  l.reveal = smoothstep(uReveal, uReveal - 0.2, z);
+  l.reveal = 1.0 - smoothstep(uReveal - 0.2, uReveal, z);
   float zFoot = face == 0 ? f.x : (face == 1 ? f.y : 0.0);
   float width = max(uScanWidth, zFoot * 1.1);
   float dz = z - uScanZ;
@@ -167,7 +168,7 @@ Light illuminate(vec3 h, int face, vec2 uv, vec2 foot, float blur) {
     if (alpha <= 0.0) continue;
     float dist = length(h - uPing[i].xyz) - uPing[i].w;
     l.ping += exp(-dist * dist / 0.0012) * alpha;
-    l.wake += exp(min(dist, 0.0) / 0.22) * smoothstep(0.03, -0.03, dist) * alpha;
+    l.wake += exp(min(dist, 0.0) / 0.22) * (1.0 - smoothstep(-0.03, 0.03, dist)) * alpha;
   }
   return l;
 }
@@ -367,7 +368,12 @@ const link = (gl: WebGL2RenderingContext, fragmentSource: string) => {
   const vertex = compile(gl, gl.VERTEX_SHADER, VERTEX);
   const fragment = compile(gl, gl.FRAGMENT_SHADER, fragmentSource);
   const program = gl.createProgram();
-  if (!vertex || !fragment || !program) return null;
+  if (!vertex || !fragment || !program) {
+    if (vertex) gl.deleteShader(vertex);
+    if (fragment) gl.deleteShader(fragment);
+    if (program) gl.deleteProgram(program);
+    return null;
+  }
   gl.attachShader(program, vertex);
   gl.attachShader(program, fragment);
   gl.linkProgram(program);
@@ -514,8 +520,12 @@ export const GridScan = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const wakeRef = useRef<(() => void) | null>(null);
+  const resizeRef = useRef<(() => void) | null>(null);
   const headRef = useRef<{ active: boolean; move: (nx: number, ny: number, near: number) => void; release: () => void } | null>(null);
   const [status, setStatus] = useState<keyof typeof STATUS_LABELS>('loading');
+  // Bumped when the WebGL context is restored so the renderer effect rebuilds
+  // its programs/buffers instead of drawing with lost GL objects.
+  const [contextEpoch, setContextEpoch] = useState(0);
 
   const detectedLightMode = useSyncExternalStore(subscribeLightMode, getLightModeSnapshot, getServerLightModeSnapshot);
   const resolvedLightMode = lightMode === 'auto' ? detectedLightMode : lightMode;
@@ -549,8 +559,12 @@ export const GridScan = ({
   const settingsRef = useRef(settings);
 
   useEffect(() => {
+    const previousDpr = settingsRef.current.dpr;
     settingsRef.current = settings;
-    wakeRef.current?.();
+    // A dpr change only re-applies if the backbuffer is actually resized, so
+    // wake() alone is not enough: run the resize path when it changed.
+    if (previousDpr !== settings.dpr) resizeRef.current?.();
+    else wakeRef.current?.();
   });
 
   useEffect(() => {
@@ -579,25 +593,27 @@ export const GridScan = ({
     const bloomBufferA = gl.createFramebuffer();
     const bloomBufferB = gl.createFramebuffer();
 
-    const probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     const colorCache = new Map<string, number[]>();
     const parse = (value: string) => {
       const key = String(value);
       const cached = colorCache.get(key);
       if (cached) return cached;
-      let rgb = [1, 1, 1];
-      if (probe) {
-        probe.clearRect(0, 0, 1, 1);
-        probe.fillStyle = key;
-        probe.fillRect(0, 0, 1, 1);
-        const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
-        rgb = [r / 255, g / 255, b / 255];
-      }
+      const rgb = cssColorToRgb(key) ?? [1, 1, 1];
       colorCache.set(key, rgb);
       return rgb;
     };
 
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    let reduce = motionQuery?.matches ?? false;
+    const onMotionChange = () => {
+      reduce = motionQuery?.matches ?? false;
+      // Re-seed the intro so a switch back to "no preference" plays in full and
+      // a switch to "reduce" immediately settles on the static frame.
+      introClock = settingsRef.current.intro && !reduce ? 0 : 1;
+      last = 0;
+      wake();
+    };
+    motionQuery?.addEventListener('change', onMotionChange);
     const view = { width: 1, height: 1, ratio: 1 };
     const eye = { x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, f: EYE_DISTANCE, vf: 0, tf: EYE_DISTANCE };
     const pointer = { x: 0, y: 0, inside: false };
@@ -941,9 +957,16 @@ export const GridScan = ({
       wake();
     };
 
+    // Reduced motion still needs a fresh static frame on resize; wake() would
+    // be a no-op when the idle loop already stopped, so draw synchronously.
+    const onResize = () => {
+      if (reduce) resize();
+      else wake();
+    };
+
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(resize);
+      resizeObserver = new ResizeObserver(onResize);
       resizeObserver.observe(container);
     }
     let intersection: IntersectionObserver | null = null;
@@ -978,16 +1001,35 @@ export const GridScan = ({
         wake();
       }
     };
+    const onContextLost = (event: Event) => {
+      // Default behaviour lets the GPU driver attempt a restore; we only make
+      // sure no work is queued against the lost context in the meantime.
+      event.preventDefault();
+      cancelAnimationFrame(raf);
+      raf = 0;
+      last = 0;
+    };
+    const onContextRestored = () => {
+      setContextEpoch(epoch => epoch + 1);
+    };
+    canvas.addEventListener('webglcontextlost', onContextLost);
+    canvas.addEventListener('webglcontextrestored', onContextRestored);
+
     resize();
     wakeRef.current = wake;
+    resizeRef.current = resize;
 
     return () => {
       cancelAnimationFrame(raf);
       window.clearTimeout(leaveTimer);
       wakeRef.current = null;
+      resizeRef.current = null;
+      motionQuery?.removeEventListener('change', onMotionChange);
       headRef.current = null;
       resizeObserver?.disconnect();
       intersection?.disconnect();
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('deviceorientation', onOrientation);
@@ -1000,7 +1042,7 @@ export const GridScan = ({
       [room, down, blur, composite].forEach(item => gl.deleteProgram(item.program));
       if (!canvas.isConnected) gl.getExtension('WEBGL_lose_context')?.loseContext();
     };
-  }, []);
+  }, [contextEpoch]);
 
   useEffect(() => {
     if (!enableWebcam) return undefined;
@@ -1028,6 +1070,11 @@ export const GridScan = ({
         }
         video.srcObject = stream;
         await video.play();
+        // The effect may have been cleaned up while play() was pending.
+        if (stopped) {
+          stream.getTracks().forEach(track => track.stop());
+          return;
+        }
         setStatus('searching');
         const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.45 });
         const detect = async () => {
@@ -1066,6 +1113,10 @@ export const GridScan = ({
         };
         detect();
       } catch {
+        // A failed autoplay/models fetch must not leave the camera light on.
+        stream?.getTracks().forEach(track => track.stop());
+        stream = null;
+        video.srcObject = null;
         if (!stopped) setStatus('blocked');
       }
     };

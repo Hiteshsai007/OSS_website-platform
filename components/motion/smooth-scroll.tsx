@@ -52,7 +52,7 @@ export function SmoothScroll() {
   if (reducedMotion) return null;
 
   return (
-    <ReactLenis root options={{ autoRaf: false }} ref={lenisRef}>
+    <ReactLenis root options={{ anchors: true, autoRaf: false }} ref={lenisRef}>
       <ScrollTriggerSync />
     </ReactLenis>
   );

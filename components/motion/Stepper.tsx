@@ -244,6 +244,7 @@ export default function Stepper({
   const viewportRef = useRef<HTMLDivElement>(null);
   const paneRef = useRef<HTMLDivElement>(null);
   const leavingRef = useRef<HTMLDivElement>(null);
+  const footerRef = useRef<HTMLDivElement>(null);
   const heightRef = useRef(0);
   const labelWidths = useRef<number[]>([]);
   const tightRef = useRef(false);
@@ -318,7 +319,15 @@ export default function Stepper({
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const mode = transition === 'none' ? 'none' : reduced ? 'fade' : transition;
     const finish = () => setView(state => (state.id === id ? { ...state, previous: null } : state));
-    if (leaving && pane && leaving.contains(document.activeElement)) pane.focus({ preventScroll: true });
+    // Move focus out of any region about to become hidden: the leaving pane, or
+    // the footer once completion hides it (its buttons drop to tabIndex=-1, but
+    // existing focus would otherwise sit inside aria-hidden content).
+    const activeElement = document.activeElement;
+    const inLeavingPane = Boolean(leaving && activeElement && leaving.contains(activeElement));
+    const inHiddenFooter = Boolean(
+      view.step > total && footerRef.current && activeElement && footerRef.current.contains(activeElement)
+    );
+    if (pane && (inLeavingPane || inHiddenFooter)) pane.focus({ preventScroll: true });
     if (!viewport || typeof viewport.animate !== 'function' || mode === 'none') {
       finish();
       return;
@@ -544,6 +553,7 @@ export default function Stepper({
         </div>
         {showFooter && (
           <div
+            ref={footerRef}
             className="stepper__footer-wrap"
             data-hidden={completed ? '' : undefined}
             aria-hidden={completed ? true : undefined}

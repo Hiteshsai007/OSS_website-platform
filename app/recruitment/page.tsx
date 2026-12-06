@@ -243,7 +243,9 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
                       <p className="text-xs text-muted">
                         {application.status === "rejected"
                           ? "Thank you for applying. This application was not selected for this cycle."
-                          : "Final selection decision is complete."}
+                          : application.status === "selected"
+                            ? "Congratulations — you have been selected for this cycle. Welcome to the club!"
+                            : "Final selection decision is complete."}
                       </p>
                     </Step>
                   </Stepper>

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useSyncExternalStore, type CSSProperties } from 'react';
 import { draw, frame, init, sampler, storage, surface, target, uniforms, type Draw } from 'vgpu';
 import { prepareShader } from '@vgpu/wgsl/prepare';
+import { cssColorToRgb } from '@/lib/css-color';
 import './AeroShards.css';
 
 type CompileSig = Parameters<Draw['compile']>[0];
@@ -815,24 +816,14 @@ const smoother = (x: number) => {
   return t * t * t * (t * (t * 6 - 15) + 10);
 };
 
-let probe: CanvasRenderingContext2D | null = null;
-
 const parseColor = (value: string, fallback: [number, number, number] | null): [number, number, number] | null => {
-  if (value === 'transparent') return null;
-  if (typeof document === 'undefined') return fallback;
-  if (!probe) probe = document.createElement('canvas').getContext('2d');
-  if (!probe) return fallback;
-  probe.fillStyle = '#000000';
-  probe.fillStyle = value;
-  const text = probe.fillStyle;
-  if (text.startsWith('#')) {
-    const hex = parseInt(text.slice(1), 16);
-    return [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
-  }
-  const match = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/.exec(text);
-  if (!match) return fallback;
-  if (match[4] !== undefined && Number(match[4]) === 0) return null;
-  return [Number(match[1]) / 255, Number(match[2]) / 255, Number(match[3]) / 255];
+  if (!value || value === 'transparent') return null;
+  // Parse the author string directly instead of round-tripping it through a
+  // canvas `fillStyle`, which would make props a DOM sink.
+  const rgb = cssColorToRgb(value);
+  if (!rgb) return fallback;
+  if (/^(transparent|rgba?\([^)]*,\s*0(\.0+)?\s*\))$/i.test(value.trim())) return null;
+  return rgb;
 };
 
 const prefersReduced = () =>
@@ -1115,7 +1106,7 @@ export default function AeroShards({
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return undefined;
-    const canvas = document.createElement('canvas');
+    let canvas = document.createElement('canvas');
     canvas.className = CANVAS;
     canvas.setAttribute('aria-hidden', 'true');
     container.appendChild(canvas);
@@ -1126,15 +1117,32 @@ export default function AeroShards({
     let gpu: Awaited<ReturnType<typeof init>> | null = null;
     let raf = 0;
     const cleanups: (() => void)[] = [];
+    // GPU-only listeners/observers. These must be disconnected when the
+    // backend switches to the 2D fallback, not only on unmount, otherwise
+    // e.g. the resize observer calls resize() on the disposed surface.
+    const gpuCleanups: (() => void)[] = [];
 
     const startCanvasFallback = () => {
       if (unmounted || fallbackStarted) return;
       fallbackStarted = true;
+      // WebGPU may already have claimed this canvas via getContext('webgpu');
+      // a canvas context mode cannot be changed, so getContext('2d') on it
+      // would return null. Always start the fallback on a fresh canvas,
+      // preserving its class and aria-hidden attribute. The unmount cleanup
+      // closes over the `canvas` binding, so it removes the replacement.
+      const freshCanvas = document.createElement('canvas');
+      freshCanvas.className = canvas.className;
+      freshCanvas.setAttribute('aria-hidden', canvas.getAttribute('aria-hidden') ?? 'true');
+      if (canvas.parentNode === container) container.replaceChild(freshCanvas, canvas);
+      else container.appendChild(freshCanvas);
+      canvas = freshCanvas;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
       const s0 = settingsRef.current;
-      const shards = createShards(Math.min(s0.count, 480), 1337);
+      const FALLBACK_CAP = 480;
+      let shardCount = Math.min(s0.count, FALLBACK_CAP);
+      let shards = createShards(shardCount, 1337);
       let width = 1;
       let height = 1;
       let ratio = 1;
@@ -1145,6 +1153,20 @@ export default function AeroShards({
       let inside = false;
       let presence = 0;
       const rings: { x: number; y: number; age: number }[] = [];
+      // In reduced-motion mode the fallback draws a single static frame and
+      // stops scheduling. Resizing the canvas clears its bitmap, and a first
+      // frame that ran offscreen draws nothing, so both cases must queue a
+      // one-shot redraw instead of restarting continuous animation.
+      let frameQueued = false;
+      let drawFrameReady = false;
+      const queueStaticFrame = () => {
+        if (!drawFrameReady || frameQueued || unmounted) return;
+        frameQueued = true;
+        raf = requestAnimationFrame(now => {
+          frameQueued = false;
+          drawFrame(now);
+        });
+      };
 
       const resize2d = () => {
         const s = settingsRef.current;
@@ -1155,6 +1177,7 @@ export default function AeroShards({
         height = Math.round(h * ratio);
         if (canvas.width !== width) canvas.width = width;
         if (canvas.height !== height) canvas.height = height;
+        queueStaticFrame();
       };
       resize2d();
 
@@ -1168,12 +1191,18 @@ export default function AeroShards({
         const io = new IntersectionObserver(
           entries => {
             visible = entries.some(entry => entry.isIntersecting);
+            if (visible) queueStaticFrame();
           },
           { rootMargin: '120px' }
         );
         io.observe(container);
         cleanups.push(() => io.disconnect());
       }
+
+      const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+      const onMotionChange2d = () => queueStaticFrame();
+      motionQuery?.addEventListener('change', onMotionChange2d);
+      cleanups.push(() => motionQuery?.removeEventListener('change', onMotionChange2d));
 
       const onMove2d = (event: PointerEvent) => {
         const rect = container.getBoundingClientRect();
@@ -1191,6 +1220,9 @@ export default function AeroShards({
         }
       };
 
+      let activePointer: number | null = null;
+      let pressPoint: [number, number] | null = null;
+
       const onDown2d = (event: PointerEvent) => {
         const s = settingsRef.current;
         if (event.button !== 0 || prefersReduced() || !s.mouseInteraction || !s.pulseOnClick) return;
@@ -1203,19 +1235,35 @@ export default function AeroShards({
         ) {
           return;
         }
-        rings.push({
-          x: (event.clientX - rect.left) / Math.max(rect.width, 1),
-          y: (event.clientY - rect.top) / Math.max(rect.height, 1),
-          age: 0
-        });
+        // Pulse on release, like the WebGPU path: a press that turns into a
+        // drag or a cancelled touch must not leave a click ring behind.
+        activePointer = event.pointerId;
+        pressPoint = [
+          (event.clientX - rect.left) / Math.max(rect.width, 1),
+          (event.clientY - rect.top) / Math.max(rect.height, 1)
+        ];
+      };
+
+      const onUp2d = (event: PointerEvent) => {
+        if (activePointer !== event.pointerId) return;
+        const point = pressPoint;
+        activePointer = null;
+        pressPoint = null;
+        if (event.type === 'pointercancel' || !point) return;
+        rings.push({ x: point[0], y: point[1], age: 0 });
         if (rings.length > MAX_RINGS) rings.shift();
+        queueStaticFrame();
       };
 
       window.addEventListener('pointermove', onMove2d, { passive: true });
       window.addEventListener('pointerdown', onDown2d);
+      window.addEventListener('pointerup', onUp2d);
+      window.addEventListener('pointercancel', onUp2d);
       cleanups.push(() => {
         window.removeEventListener('pointermove', onMove2d);
         window.removeEventListener('pointerdown', onDown2d);
+        window.removeEventListener('pointerup', onUp2d);
+        window.removeEventListener('pointercancel', onUp2d);
       });
 
       const rgb = (c: [number, number, number], a: number) =>
@@ -1224,8 +1272,13 @@ export default function AeroShards({
       const pt = [0, 0, 0];
       const drawFrame = (now: number) => {
         if (unmounted) return;
+        drawFrameReady = true;
+        frameQueued = false;
         const reduced = prefersReduced();
-        if (!reduced) raf = requestAnimationFrame(drawFrame);
+        if (!reduced) {
+          frameQueued = true;
+          raf = requestAnimationFrame(drawFrame);
+        }
         if (!visible || document.hidden) {
           last = now;
           return;
@@ -1233,7 +1286,17 @@ export default function AeroShards({
         const dt = last ? Math.min((now - last) / 1000, 0.05) : 0.016;
         last = now;
         const s = settingsRef.current;
+        // Apply count updates to the fallback instead of keeping the
+        // initial shard count for the lifetime of the component.
+        const wantedCount = Math.min(s.count, FALLBACK_CAP);
+        if (wantedCount !== shardCount) {
+          shardCount = wantedCount;
+          shards = createShards(shardCount, 1337);
+        }
         if (!s.paused && !reduced) clock += dt;
+        // Parallax must honor mouseInteraction={false} and reduced motion,
+        // matching the GPU path's hover/lean gating.
+        const parallaxEnabled = inside && s.mouseInteraction && !reduced;
 
         presence += ((inside && s.mouseInteraction && !reduced ? 1 : 0) - presence) * (1 - Math.exp(-dt / 0.25));
         for (const ring of rings) ring.age += dt;
@@ -1301,8 +1364,8 @@ export default function AeroShards({
             const wave =
               s.billow * 0.14 * Math.sin(sPos * TAU * 1.4 - clock * s.speed * 0.6 + level * 1.1) +
               shard.lane * s.spread * 0.16;
-            const wx = pt[0] + wave * 0.45 + (inside ? (pointer[0] - 0.5) * s.parallax * 0.18 : 0);
-            const wy = pt[1] + wave * 0.85 + (inside ? (0.5 - pointer[1]) * s.parallax * 0.12 : 0);
+            const wx = pt[0] + wave * 0.45 + (parallaxEnabled ? (pointer[0] - 0.5) * s.parallax * 0.18 : 0);
+            const wy = pt[1] + wave * 0.85 + (parallaxEnabled ? (0.5 - pointer[1]) * s.parallax * 0.12 : 0);
             const wz = Math.max(0.5, CAMERA - pt[2]);
 
             let sx = width * 0.5 + (wx * focal) / wz;
@@ -1376,6 +1439,9 @@ export default function AeroShards({
       if (disposed || unmounted) return;
       disposed = true;
       cancelAnimationFrame(raf);
+      // Tear the GPU backend down before the fallback takes over so its
+      // observers and window listeners stop driving a disposed surface.
+      gpuCleanups.splice(0).forEach(cleanup => cleanup());
       gpu?.dispose();
       gpu = null;
       onErrorRef.current?.(error instanceof Error ? error : new Error(String(error)));
@@ -1396,7 +1462,11 @@ export default function AeroShards({
         instance.dispose();
         return;
       }
-      cleanups.push(instance.onError(fail));
+      gpuCleanups.push(instance.onError(fail));
+      // A device/GPU loss (driver reset, tab backgrounding, adapter removal) is
+      // not an onError event: route it to the same fallback instead of leaving
+      // a dead canvas behind.
+      void instance.lost.then(info => fail(new Error(`WebGPU device lost: ${info.reason || 'unknown'}`)));
       const format = webgpu.getPreferredCanvasFormat();
       const sizeFor = (): [number, number] => {
         const ratio = Math.min(window.devicePixelRatio || 1, settingsRef.current.dpr);
@@ -1438,7 +1508,7 @@ export default function AeroShards({
         surface: [7, 0, 0, 2.4]
       });
       const channel = new MessageChannel();
-      cleanups.push(() => channel.port1.close());
+      gpuCleanups.push(() => channel.port1.close());
       const breathe = () =>
         new Promise<void>(resolve => {
           channel.port1.onmessage = () => resolve();
@@ -1529,7 +1599,11 @@ export default function AeroShards({
       const ensureMarkers = (needed: number) => {
         if (needed <= markerCapacity && markerBuffer) return;
         markerCapacity = Math.max(needed, 512);
-        markerData = new Float32Array(markerCapacity * MARKER_FLOATS);
+        // Grow with a copy so markers written earlier in the frame survive the
+        // reallocation (the buffer is uploaded once per frame after building).
+        const grown = new Float32Array(markerCapacity * MARKER_FLOATS);
+        grown.set(markerData.subarray(0, Math.min(markerData.length, grown.length)));
+        markerData = grown;
         markerBuffer = storage(instance, markerData.byteLength, 'read');
         markerDraw.set({ scene: frameParams, markers: markerBuffer });
       };
@@ -1700,6 +1774,7 @@ export default function AeroShards({
         pitchVelocity: 0,
         pressAt: -1,
         pressPoint: null as [number, number] | null,
+        activePointer: null as number | null,
         holding: false,
         hold: 0,
         reach: 0,
@@ -1814,7 +1889,7 @@ export default function AeroShards({
       if (typeof ResizeObserver !== 'undefined') {
         const sizes = new ResizeObserver(resize);
         sizes.observe(container);
-        cleanups.push(() => sizes.disconnect());
+        gpuCleanups.push(() => sizes.disconnect());
       }
 
       const cam = { eye: [0, 0, CAMERA], forward: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0], focal: 1 };
@@ -2384,13 +2459,18 @@ export default function AeroShards({
         const dt = state.last ? Math.min((now - state.last) / 1000, 0.05) : 0;
         state.last = now;
         const reduced = prefersReduced();
-        state.clock += dt;
+        const moving = !s.paused && !reduced;
+        // Only advance the intro/scene clock when the scene actually animates,
+        // otherwise the intro and marker drift keep ticking while paused or
+        // in reduced-motion mode (the 2D fallback already gates on this).
+        if (moving) {
+          state.clock += dt;
+        }
         if (state.introAt < 0) state.introAt = state.clock;
         if (state.shards.length !== s.count) {
           state.shards = createShards(s.count, 1337);
           state.order = [];
         }
-        const moving = !s.paused && !reduced;
         if (moving) {
           for (let level = 0; level < LEVELS; level += 1) {
             state.travel[level] = (state.travel[level] + (dt * s.speed * 0.09) / paths[level].length) % 1;
@@ -2522,14 +2602,26 @@ export default function AeroShards({
           return;
         const hit = local(event);
         if (!hit.inside) return;
+        // Remember which pointer started the press so a second touch cannot
+        // release or hijack a gesture that belongs to another pointer.
+        state.activePointer = event.pointerId;
         state.pointer = hit.point;
         state.pressAt = state.clock;
         state.pressPoint = hit.point;
       };
 
-      const onUp = () => {
+      const onUp = (event: PointerEvent) => {
         const s = settingsRef.current;
-        if (state.pressAt < 0) return;
+        if (state.pressAt < 0 || state.activePointer !== event.pointerId) return;
+        // pointercancel ends the gesture without the click pulse: the user did
+        // not complete a click, the browser revoked it (e.g. scroll started).
+        const cancelled = event.type === 'pointercancel';
+        state.activePointer = null;
+        if (cancelled) {
+          state.pressAt = -1;
+          state.holding = false;
+          return;
+        }
         if (!state.holding && s.pulseOnClick && state.pressPoint) {
           const aspect = output.size[0] / Math.max(output.size[1], 1);
           state.rings.push({
@@ -2553,7 +2645,7 @@ export default function AeroShards({
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onUp);
       document.documentElement.addEventListener('pointerleave', onLeave);
-      cleanups.push(() => {
+      gpuCleanups.push(() => {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerdown', onDown);
         window.removeEventListener('pointerup', onUp);
@@ -2566,7 +2658,7 @@ export default function AeroShards({
           state.visible = entries.some(entry => entry.isIntersecting);
         });
         visibility.observe(container);
-        cleanups.push(() => visibility.disconnect());
+        gpuCleanups.push(() => visibility.disconnect());
       } else {
         state.visible = true;
       }
@@ -2579,6 +2671,7 @@ export default function AeroShards({
       unmounted = true;
       disposed = true;
       cancelAnimationFrame(raf);
+      gpuCleanups.splice(0).forEach(cleanup => cleanup());
       cleanups.forEach(cleanup => cleanup());
       gpu?.dispose();
       canvas.remove();

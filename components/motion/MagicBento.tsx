@@ -25,6 +25,7 @@ import {
   Tick02Icon
 } from '@hugeicons/core-free-icons';
 
+import { cssColorToRgb } from '@/lib/css-color';
 import './MagicBento.css';
 
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -143,6 +144,10 @@ const parseRgb = (value?: string): [number, number, number] | null => {
   if (hex) {
     const full = hex[1].length === 3 ? hex[1].replace(/./g, digit => digit + digit) : hex[1];
     return [0, 2, 4].map(index => parseInt(full.slice(index, index + 2), 16)) as [number, number, number];
+  }
+  const normalized = cssColorToRgb(text);
+  if (normalized) {
+    return normalized.map(channel => Math.round(channel * 255)) as [number, number, number];
   }
   const numbers = text.match(/[\d.]+/g);
   if (numbers && numbers.length >= 3 && /^(rgba?\(|[\d.\s,]+$)/i.test(text)) {
