@@ -324,6 +324,7 @@ select is(
   (select count(*)
    from public.notifications
    where category = 'events'
+     and title <> 'Event registration received'
      and user_id in (
        '89500000-0000-0000-0000-000000000002',
        '89500000-0000-0000-0000-000000000003',
@@ -349,6 +350,7 @@ select is(
   (select count(*)
    from public.notifications
    where category = 'events'
+     and title <> 'Event registration received'
      and user_id in (
        '89500000-0000-0000-0000-000000000002',
        '89500000-0000-0000-0000-000000000003'
@@ -476,6 +478,7 @@ select is(
   (select count(*)
    from public.notifications
    where category = 'events'
+     and title <> 'Event registration received'
      and user_id in (
        '89500000-0000-0000-0000-000000000004',
        '89500000-0000-0000-0000-000000000005'
@@ -505,6 +508,7 @@ select is(
   (select count(*)
    from public.notifications
    where category = 'events'
+     and title <> 'Event registration received'
      and user_id in (
        '89500000-0000-0000-0000-000000000002',
        '89500000-0000-0000-0000-000000000003'

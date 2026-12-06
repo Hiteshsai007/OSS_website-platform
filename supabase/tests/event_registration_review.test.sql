@@ -345,7 +345,8 @@ reset role;
 select is(
   (select count(*) from public.notifications
    where user_id = '89400000-0000-0000-0000-000000000002'
-     and category = 'events'),
+     and category = 'events'
+     and title <> 'Event registration received'),
   2::bigint,
   'approval and rejection notify the affected attendee'
 );
@@ -353,7 +354,8 @@ select is(
 select is(
   (select count(*) from public.notifications
    where user_id = '89400000-0000-0000-0000-000000000003'
-     and category = 'events'),
+     and category = 'events'
+     and title <> 'Event registration received'),
   1::bigint,
   'waitlist promotion creates a notification for the promoted attendee'
 );
@@ -361,7 +363,8 @@ select is(
 select is(
   (select count(*) from public.notifications
    where user_id = '89400000-0000-0000-0000-000000000004'
-     and category = 'events'),
+     and category = 'events'
+     and title <> 'Event registration received'),
   0::bigint,
   'review decisions do not notify an attendee who opted out'
 );
