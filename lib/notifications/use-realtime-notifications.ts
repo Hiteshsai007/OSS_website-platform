@@ -10,6 +10,12 @@ const SYNC_EVENT_NAME = "oss:notifications-sync";
 const RECONCILE_RETRY_DELAY_MS = 1500;
 const MAX_RECONCILE_BACKOFF_RETRIES = 3;
 
+// Supabase reuses channels with the same topic and does not allow registering
+// callbacks after subscribe(). Each hook instance (and each effect restart)
+// needs its own topic so the header bell and full page can coexist safely.
+const CHANNEL_NAMESPACE = Math.random().toString(36).slice(2);
+let channelSequence = 0;
+
 type SyncEventDetail =
   | { type: "mark_read"; userId: string; id: string; readAt: string }
   | { type: "mark_all_read"; userId: string; ids: string[]; readAt: string };
@@ -286,7 +292,7 @@ export function useRealtimeNotifications({
     }
 
     const channel = supabase
-      .channel(`notifications:user:${userId}`)
+      .channel(`notifications:user:${userId}:${CHANNEL_NAMESPACE}:${++channelSequence}`)
       .on(
         "postgres_changes",
         {

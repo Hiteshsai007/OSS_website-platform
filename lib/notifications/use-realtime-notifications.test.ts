@@ -338,3 +338,47 @@ describe("useRealtimeNotifications", () => {
     expect(result.current.error).toMatch(/unable to mark notification/i);
   });
 });
+
+describe("independent notification subscriptions", () => {
+  it("lets the bell and full list subscribe and unmount independently for the same user", () => {
+    const channels = new Map<string, { topic: string; subscribed: boolean; on: ReturnType<typeof vi.fn>; subscribe: ReturnType<typeof vi.fn> }>();
+    const client = {
+      channel: vi.fn((topic: string) => {
+        let channel = channels.get(topic);
+        if (!channel) {
+          channel = {
+            topic,
+            subscribed: false,
+            on: vi.fn(function (this: { subscribed: boolean }) {
+              if (this.subscribed) throw new Error("cannot add callbacks after subscribe");
+              return this;
+            }),
+            subscribe: vi.fn(function (this: { subscribed: boolean }) {
+              this.subscribed = true;
+              return this;
+            }),
+          };
+          channels.set(topic, channel);
+        }
+        return channel;
+      }),
+      removeChannel: vi.fn(async (channel: { topic: string }) => {
+        channels.delete(channel.topic);
+        return "ok";
+      }),
+    };
+    createClientMock.mockReturnValue(client);
+    const bell = renderHook(() => useRealtimeNotifications({ userId: USER_ID, initialNotifications: [], limit: 8 }));
+    const list = renderHook(() => useRealtimeNotifications({ userId: USER_ID, initialNotifications: [], limit: null }));
+    expect(client.channel).toHaveBeenCalledTimes(2);
+    const bellTopic = client.channel.mock.calls[0][0];
+    const listTopic = client.channel.mock.calls[1][0];
+    expect(bellTopic).not.toBe(listTopic);
+    expect(channels.size).toBe(2);
+    bell.unmount();
+    expect(channels.has(bellTopic)).toBe(false);
+    expect(channels.has(listTopic)).toBe(true);
+    list.unmount();
+    expect(channels.size).toBe(0);
+  });
+});
