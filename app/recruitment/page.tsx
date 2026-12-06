@@ -188,8 +188,8 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
           </p>
         ) : (
           <ul className="mt-4 space-y-4">
-            {applicationsWithResumeLinks.map((application) => (
-              <li className="rounded-xl border border-border bg-background p-4" key={application.cycle_id}>
+            {applicationsWithResumeLinks.map((application, index) => (
+              <li className="rounded-xl border border-border bg-background p-4" key={`${application.cycle_id}-${application.submitted_at}-${index}`}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h3 className="font-semibold">{application.cycle_name}</h3>
