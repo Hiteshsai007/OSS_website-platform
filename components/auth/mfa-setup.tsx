@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
+import { notifyAuthSessionChanged } from "@/components/auth/auth-session-provider";
 import Stepper, { Step } from "@/components/motion/Stepper";
 import { Alert } from "@/components/ui/alert";
 import { StatusBadge } from "@/components/ui/badge";
@@ -133,6 +134,7 @@ export function MfaSetup() {
         code,
       });
       if (error) throw error;
+      notifyAuthSessionChanged("refresh");
 
       const next = getSafeReturnPath(
         new URLSearchParams(window.location.search).get("next"),

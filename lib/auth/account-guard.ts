@@ -47,17 +47,33 @@ export async function getVerifiedAccountContext(
     };
   }
 
-  const { data: userData, error: userError } = await supabase.auth.getUser();
-  if (userError && userError.name !== "AuthSessionMissingError") {
+  // An Auth service outage is not proof that a session is invalid. Treat
+  // retryable/network/unknown failures as unavailable, while still denying
+  // access and retaining 401 for missing or definitively invalid sessions.
+  let userResult: Awaited<ReturnType<typeof supabase.auth.getUser>>;
+  try {
+    userResult = await supabase.auth.getUser();
+  } catch {
     return {
       ok: false,
-      code: "UNAUTHENTICATED",
-      message: "Authentication session could not be verified.",
-      status: 401,
+      code: "ACCOUNT_UNAVAILABLE",
+      message: "Authentication service is temporarily unavailable.",
+      status: 503,
     };
   }
+  const { data: userData, error: userError } = userResult;
+  if (userError) {
+    const status = userError.status;
+    const invalidSession = userError.name === "AuthSessionMissingError" || (
+      userError.name !== "AuthRetryableFetchError" && typeof status === "number" &&
+      status >= 400 && status < 500 && status !== 408 && status !== 429
+    );
+    return invalidSession
+      ? { ok: false, code: "UNAUTHENTICATED", message: "Authentication session could not be verified.", status: 401 }
+      : { ok: false, code: "ACCOUNT_UNAVAILABLE", message: "Authentication service is temporarily unavailable.", status: 503 };
+  }
 
-  const user = userData.user;
+  const user = userData?.user;
   if (!user) {
     return {
       ok: false,

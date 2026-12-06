@@ -87,17 +87,40 @@ const getThemeSnapshot = (): 'dark' | 'light' =>
 
 const getServerThemeSnapshot = (): 'dark' | 'light' => 'dark';
 
+const luminance = (hex: string) => {
+  const [r, g, b] = [0, 2, 4].map(index => {
+    const c = parseInt(hex.slice(index, index + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+const contrastOn = (background: number, foreground: number) =>
+  (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05);
+
 const readableOn = (color: string) => {
   let hex = String(color || '')
     .trim()
     .replace('#', '');
   if (hex.length === 3) hex = hex.replace(/./g, c => c + c);
   if (!/^[0-9a-f]{6}$/i.test(hex)) return '#ffffff';
-  const [r, g, b] = [0, 2, 4].map(index => {
-    const c = parseInt(hex.slice(index, index + 2), 16) / 255;
-    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? '#18181b' : '#ffffff';
+  const bg = luminance(hex);
+  const pick = (inks: Array<[string, number]>) =>
+    inks.reduce((best, ink) => (contrastOn(bg, ink[1]) > contrastOn(bg, best[1]) ? ink : best));
+  // Pick the brand ink with the higher contrast ratio against the solid
+  // accent. If neither reaches 4.5:1 (possible for mid-luminance accents),
+  // fall back to the pure black/white pair, whose best choice is always at
+  // least 4.58:1.
+  const brand: Array<[string, number]> = [
+    ['#18181b', luminance('18181b')],
+    ['#ffffff', luminance('ffffff')]
+  ];
+  const best = pick(brand);
+  if (contrastOn(bg, best[1]) >= 4.5) return best[0];
+  return pick([
+    ['#000000', 0],
+    ['#ffffff', 1]
+  ])[0];
 };
 
 const ease = () =>
@@ -249,6 +272,7 @@ export default function Stepper({
   const labelWidths = useRef<number[]>([]);
   const tightRef = useRef(false);
   const placedRef = useRef(false);
+  const footerSeenRef = useRef(false);
 
   useIsomorphicLayoutEffect(() => {
     tightRef.current = tight;
@@ -321,13 +345,21 @@ export default function Stepper({
     const finish = () => setView(state => (state.id === id ? { ...state, previous: null } : state));
     // Move focus out of any region about to become hidden: the leaving pane, or
     // the footer once completion hides it (its buttons drop to tabIndex=-1, but
-    // existing focus would otherwise sit inside aria-hidden content).
+    // existing focus would otherwise sit inside aria-hidden content). A footer
+    // that existed on the previous step but is now removed leaves focus on the
+    // document body, so move it to the new pane as well; a Stepper that never
+    // had a footer keeps its focus behaviour unchanged.
     const activeElement = document.activeElement;
     const inLeavingPane = Boolean(leaving && activeElement && leaving.contains(activeElement));
     const inHiddenFooter = Boolean(
       view.step > total && footerRef.current && activeElement && footerRef.current.contains(activeElement)
     );
-    if (pane && (inLeavingPane || inHiddenFooter)) pane.focus({ preventScroll: true });
+    const footerRemoved = Boolean(
+      footerSeenRef.current &&
+        !footerRef.current &&
+        (!activeElement || activeElement === document.body)
+    );
+    if (pane && (inLeavingPane || inHiddenFooter || footerRemoved)) pane.focus({ preventScroll: true });
     if (!viewport || typeof viewport.animate !== 'function' || mode === 'none') {
       finish();
       return;
@@ -369,6 +401,13 @@ export default function Stepper({
       exit.onfinish = finish;
     } else finish();
   }, [view.id]);
+
+  // Tracks footer presence across renders so the step-change effect above can
+  // detect a footer that was removed on this step transition. Declared after
+  // that effect so it updates only once the detection has run.
+  useIsomorphicLayoutEffect(() => {
+    footerSeenRef.current = Boolean(footerRef.current);
+  });
 
   useIsomorphicLayoutEffect(() => {
     const track = trackRef.current;
@@ -543,7 +582,13 @@ export default function Stepper({
       <div className="stepper__body">
         <div ref={viewportRef} className={`stepper__viewport ${contentClassName}`.trim()} aria-live="polite">
           {view.previous !== null && (
-            <div key={view.id - 1} ref={leavingRef} className="stepper__pane stepper__pane--leaving" aria-hidden="true">
+            <div
+              key={view.id - 1}
+              ref={leavingRef}
+              className="stepper__pane stepper__pane--leaving"
+              aria-hidden="true"
+              inert
+            >
               {paneContent(view.previous)}
             </div>
           )}

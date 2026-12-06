@@ -1,5 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { cssColorToRgb } from "./css-color";
+import { cssColorToRgb, cssColorToRgba } from "./css-color";
+
+describe("cssColorToRgba", () => {
+  it("returns 1 as the default alpha and parses explicit alpha channels", () => {
+    expect(cssColorToRgba("#2da44e")).toEqual(expect.arrayContaining([expect.any(Number)]));
+    expect(cssColorToRgba("#2da44e")?.[3]).toBe(1);
+    expect(cssColorToRgba("#fff0")?.[3]).toBe(0);
+    expect(cssColorToRgba("#ffffff80")?.[3]).toBeCloseTo(0x80 / 255, 5);
+    expect(cssColorToRgba("rgba(0 255 0 / 0.5)")?.[3]).toBeCloseTo(0.5, 5);
+    expect(cssColorToRgba("rgb(255 0 0 / 0)")?.[3]).toBe(0);
+    expect(cssColorToRgba("rgb(255 0 0 / 25%)")?.[3]).toBeCloseTo(0.25, 5);
+    expect(cssColorToRgba("hsl(240 100% 50% / 0.4)")?.[3]).toBeCloseTo(0.4, 5);
+  });
+
+  it("rejects malformed channel lists and alpha values", () => {
+    expect(cssColorToRgba("rgb(255 0)")).toBeNull();
+    expect(cssColorToRgba("rgb(255 0 0 0.5 1)")).toBeNull();
+    expect(cssColorToRgba("rgb(255 0 0 / nope)")).toBeNull();
+    expect(cssColorToRgba("hsl(0 100% 50% / nope)")).toBeNull();
+  });
+});
 
 describe("cssColorToRgb", () => {
   it("parses short and long hex colours", () => {
@@ -11,9 +31,16 @@ describe("cssColorToRgb", () => {
     expect(b).toBeCloseTo(0x4e / 255, 5);
   });
 
-  it("ignores hex alpha channels", () => {
+  it("keeps non-zero alpha channels out of the RGB view but treats zero alpha as transparent", () => {
     expect(cssColorToRgb("#ffffff80")).toEqual([1, 1, 1]);
     expect(cssColorToRgb("#ff000080")?.[0]).toBeCloseTo(1, 5);
+    expect(cssColorToRgb("#ffffff00")).toBeNull();
+    expect(cssColorToRgb("#fff0")).toBeNull();
+    expect(cssColorToRgb("rgb(255 0 0 / 0)")).toBeNull();
+    expect(cssColorToRgb("rgb(255 0 0 / 0%)")).toBeNull();
+    expect(cssColorToRgb("rgba(0, 0, 0, 0)")).toBeNull();
+    expect(cssColorToRgb("hsl(0 0% 0% / 0)")).toBeNull();
+    expect(cssColorToRgb("rgb(255 0 0 / 0.5)")).toEqual([1, 0, 0]);
   });
 
   it("parses rgb() with numbers, percentages and alpha", () => {

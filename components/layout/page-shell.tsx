@@ -20,6 +20,7 @@ export function PageShell({
   badge,
   actions,
   maxWidth = "6xl",
+  showHeader = true,
   children,
 }: {
   title: string;
@@ -30,11 +31,12 @@ export function PageShell({
   badge?: ReactNode;
   actions?: ReactNode;
   maxWidth?: keyof typeof maxWidthClasses;
+  showHeader?: boolean;
   children?: ReactNode;
 }) {
   return (
     <div className="flex min-h-screen flex-col">
-      <SiteHeader />
+      {showHeader ? <SiteHeader /> : null}
       <main
         className={cn("mx-auto w-full flex-1 px-5 py-12 sm:px-8 sm:py-14", maxWidthClasses[maxWidth])}
         id="main"

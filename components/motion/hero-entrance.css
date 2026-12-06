@@ -1,0 +1,24 @@
+/*
+ * The entrance starts at the very first paint: `animation-fill-mode: backwards`
+ * applies the `from` keyframe during the delay, so the hidden starting state
+ * exists before any script could run and no late import can ever hide content
+ * that is already painted. The animation always ends on the visible state, so
+ * visitors without JavaScript still see the hero. Visitors who prefer reduced
+ * motion skip the animation and see the final state immediately.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .hero-entrance [data-hero-animate] {
+    animation-name: hero-entrance-in;
+    animation-duration: 0.65s;
+    animation-timing-function: cubic-bezier(0.215, 0.61, 0.355, 1);
+    animation-delay: calc(var(--hero-index, 0) * 80ms);
+    animation-fill-mode: backwards;
+  }
+}
+
+@keyframes hero-entrance-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}

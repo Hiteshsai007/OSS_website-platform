@@ -68,6 +68,11 @@
   }
 }
 
+.aero-shards[data-paused]::before,
+.aero-shards[data-paused]::after {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .aero-shards::before,
   .aero-shards::after {

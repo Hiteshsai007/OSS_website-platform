@@ -365,7 +365,7 @@ export function CommunityThreadClient({ view }: { view: CommunityThreadView }) {
                   setReplyingToId(replyingToId === comment.id ? null : comment.id);
                   setNestedReplyBody("");
                 }}
-                className="font-medium text-[var(--accent)] hover:underline"
+                className="font-medium text-accent-fg hover:underline"
               >
                 Reply
               </button>

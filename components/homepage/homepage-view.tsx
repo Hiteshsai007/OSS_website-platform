@@ -31,7 +31,7 @@ import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { HeroGridIsland } from "@/components/motion/hero-grid-island";
-import { HeroEntrance } from "@/components/motion/hero-entrance";
+import { HeroEntrance, heroStagger } from "@/components/motion/hero-entrance";
 import { GridScan, LetterGlitch, MagicBento } from "@/components/motion/lazy-scenes";
 import { Reveal } from "@/components/motion/reveal";
 import { FirstContributionStepper } from "@/components/motion/first-contribution-stepper";
@@ -93,6 +93,7 @@ type HomepageViewProps = {
   sponsors?: HomepageSponsor[];
   achievements?: HomepageAchievementAward[];
   preview?: boolean;
+  showHeader?: boolean;
   setupIssue?: PublicSetupIssue | null;
 };
 
@@ -206,6 +207,7 @@ export function HomepageView({
   sponsors = [],
   achievements = [],
   preview = false,
+  showHeader = true,
   setupIssue = null,
 }: HomepageViewProps) {
   const highlightedEvents = selectHomepageEvents(
@@ -261,7 +263,7 @@ export function HomepageView({
                           </Link>
                         </h3>
                         <p className="mt-2 flex-1 text-sm leading-6 text-muted">{project.summary}</p>
-                        <div className="mt-5 flex items-center justify-between gap-3 border-t border-border pt-4">
+                        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
                           <StatusBadge tone={project.status === "active" ? "success" : "neutral"}>
                             {projectStatusLabel(project.status)}
                           </StatusBadge>
@@ -870,7 +872,7 @@ export function HomepageView({
           </Link>
         </div>
       ) : null}
-      <SiteHeader />
+      {showHeader ? <SiteHeader /> : null}
       <main className="flex-1" id="main" tabIndex={-1}>
         <DevSetupBanner issue={setupIssue} />
         <section className="relative overflow-hidden border-b border-border bg-surface/40">
@@ -904,6 +906,7 @@ export function HomepageView({
               <h1
                 className="max-w-2xl font-display text-4xl font-bold leading-[1.05] tracking-[-0.03em] text-balance sm:text-5xl lg:text-[3.75rem] xl:text-[4.15rem]"
                 data-hero-animate
+                style={heroStagger(0)}
               >
                 {content.hero_title}
                 <span className="mt-1 block text-accent-fg">{content.hero_emphasis}</span>
@@ -911,10 +914,15 @@ export function HomepageView({
               <p
                 className="mt-5 max-w-[50ch] text-base leading-7 text-muted sm:text-[1.125rem] sm:leading-8"
                 data-hero-animate
+                style={heroStagger(1)}
               >
                 {content.hero_description}
               </p>
-              <div className="mt-7 grid grid-cols-1 gap-3.5 sm:max-w-[27rem] sm:grid-cols-2" data-hero-animate>
+              <div
+                className="mt-7 grid grid-cols-1 gap-3.5 sm:max-w-[27rem] sm:grid-cols-2"
+                data-hero-animate
+                style={heroStagger(2)}
+              >
                 <HideIfAuthHref href={content.hero_primary_href}>
                   <Link
                     className={buttonClasses({
@@ -940,7 +948,11 @@ export function HomepageView({
                   </Link>
                 </HideIfAuthHref>
               </div>
-              <dl className="mt-8 grid max-w-[29rem] grid-cols-3 gap-4 border-t border-border/80 pt-5" data-hero-animate>
+              <dl
+                className="mt-8 grid max-w-[29rem] grid-cols-3 gap-4 border-t border-border/80 pt-5"
+                data-hero-animate
+                style={heroStagger(3)}
+              >
                 <div>
                   <dt className="font-mono text-[11px] uppercase tracking-wider text-muted">Projects</dt>
                   <dd className="mt-1 font-display text-sm font-semibold text-foreground">Open code</dd>
@@ -956,7 +968,11 @@ export function HomepageView({
               </dl>
             </div>
 
-            <div className="mx-auto flex w-full max-w-[26.5rem] flex-col items-center gap-5 lg:ml-auto" data-hero-animate>
+            <div
+              className="mx-auto flex w-full max-w-[26.5rem] flex-col items-center gap-5 lg:ml-auto"
+              data-hero-animate
+              style={heroStagger(4)}
+            >
               <HeroEmblem />
               <aside
                 aria-label="How open-source contributions work"

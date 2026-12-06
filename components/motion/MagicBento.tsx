@@ -599,6 +599,9 @@ const MagicBento = ({
   const [cols, setCols] = useState(Math.max(1, Math.round(columns)));
 
   const detectedTheme = useSyncExternalStore(subscribeTheme, getThemeSnapshot, getServerThemeSnapshot);
+  // Bumped whenever the reduced-motion preference changes so the motion
+  // engine below re-runs and re-decides what may animate.
+  const [motionEpoch, setMotionEpoch] = useState(0);
   const palette: 'dark' | 'light' = theme === 'auto' ? detectedTheme : theme === 'light' ? 'light' : 'dark';
   const glow = parseRgb(glowColor) ?? INK[palette];
   const settings = {
@@ -624,12 +627,22 @@ const MagicBento = ({
     settingsRef.current = settings;
   });
 
+  useEffect(() => {
+    const query = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (!query) return undefined;
+    const onChange = () => setMotionEpoch(epoch => epoch + 1);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+
   useIsomorphicLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
 
+    // Re-evaluated on every engine run so live changes to the reduced-motion
+    // preference and to `disableAnimations` take effect immediately.
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const motion = !settingsRef.current.disableAnimations && !reduced;
+    const motion = !disableAnimations && !reduced;
     const playIntro = motion && settingsRef.current.intro;
     if (motion) root.dataset.motion = '';
     else delete root.dataset.motion;
@@ -1106,8 +1119,39 @@ const MagicBento = ({
       root.removeEventListener('click', onClick);
       root.removeEventListener('keydown', onKeyDown);
       engineRef.current = null;
+      // Reset the engine's inline state: a teardown must leave the cards
+      // visible and unstyled (this runs when motion becomes disabled or the
+      // reduced-motion preference changes, not only on unmount).
+      delete root.dataset.intro;
+      delete root.dataset.motion;
+      cellRefs.current.forEach(cell => {
+        if (!cell) return;
+        delete cell.dataset.state;
+        cell.style.removeProperty('--mb-delay');
+      });
+      cardRefs.current.forEach(card => {
+        if (!card) return;
+        delete card.dataset.active;
+        for (const name of [
+          '--mb-x',
+          '--mb-y',
+          '--mb-near',
+          '--mb-hot',
+          '--mb-rx',
+          '--mb-ry',
+          '--mb-tx',
+          '--mb-ty',
+          '--mb-press',
+          '--mb-wx',
+          '--mb-wy',
+          '--mb-wr',
+          '--mb-wa'
+        ]) {
+          card.style.removeProperty(name);
+        }
+      });
     };
-  }, []);
+  }, [motionEpoch, disableAnimations]);
 
   useIsomorphicLayoutEffect(() => {
     engineRef.current?.sync();

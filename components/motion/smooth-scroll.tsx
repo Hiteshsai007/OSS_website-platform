@@ -41,18 +41,39 @@ export function SmoothScroll() {
       lenisRef.current?.lenis?.raf(time * 1000);
     }
 
+    // Browser back/forward restores the scroll position outside the click
+    // path that anchors uses, so drop any inertia before the history scroll
+    // is applied.
+    const onPopState = () => {
+      lenisRef.current?.lenis?.reset();
+    };
+
     gsap.ticker.add(update);
     gsap.ticker.lagSmoothing(0);
+    window.addEventListener('popstate', onPopState);
 
     return () => {
       gsap.ticker.remove(update);
+      window.removeEventListener('popstate', onPopState);
     };
   }, [reducedMotion]);
 
   if (reducedMotion) return null;
 
   return (
-    <ReactLenis root options={{ anchors: true, autoRaf: false }} ref={lenisRef}>
+    <ReactLenis
+      root
+      options={{
+        anchors: true,
+        autoRaf: false,
+        // Keep native wheel scrolling inside overflow containers (notification
+        // lists, the mobile navigation) instead of hijacking them at the root.
+        allowNestedScroll: true,
+        // Stop inertia when an internal link navigates, like native scroll.
+        stopInertiaOnNavigate: true
+      }}
+      ref={lenisRef}
+    >
       <ScrollTriggerSync />
     </ReactLenis>
   );
