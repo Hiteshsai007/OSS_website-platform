@@ -1,7 +1,7 @@
 begin;
 \ir helpers/rbac-fixtures.inc
 
-select plan(37);
+select plan(39);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -257,6 +257,24 @@ select throws_ok(
   'The selected reviewer is not authorized to review applications',
   'reviewers must hold a recruitment permission'
 );
+
+-- Suspended role holders are neither suggested nor assignable.
+reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+update public.profiles set account_status='suspended' where id='21000000-0000-0000-0000-000000000002';
+set local role authenticated;
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"21000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select is((select count(*) from public.list_recruitment_reviewers() where user_id='21000000-0000-0000-0000-000000000002'), 0::bigint,
+  'suspended reviewer is excluded from the selection list');
+select throws_ok($$select public.assign_recruitment_reviewer(
+  (select application_id from public.list_recruitment_applications('22000000-0000-0000-0000-000000000001') where applicant_email='recruitment-applicant@example.test'),
+  '21000000-0000-0000-0000-000000000002', '')$$,
+  '22023', 'The selected reviewer is not authorized to review applications', 'suspended reviewer cannot be assigned');
+reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+update public.profiles set account_status='active' where id='21000000-0000-0000-0000-000000000002';
+set local role authenticated;
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"21000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}', true);
 
 select lives_ok(
   $$select public.assign_recruitment_reviewer(

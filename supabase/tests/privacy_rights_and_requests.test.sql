@@ -735,25 +735,17 @@ select pg_temp.test_set_claims('request.jwt.claims',
   true
 );
 
-select lives_ok(
-  $$select public.request_account_deletion('Stepping down without handover')$$,
-  'sole president can submit a deletion request'
-);
-
-select pg_temp.test_set_claims('request.jwt.claims',
-  '{"sub":"89700000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
-  true
-);
-
 select throws_ok(
-  $$select public.process_account_deletion_request(
-      (select id from public.account_deletion_requests where user_id = '89700000-0000-0000-0000-000000000006' and status = 'pending'),
-      'complete',
-      'Attempt without replacement president'
-    )$$,
-  '22023',
-  'Assign another active President before completing deletion of the sole President',
-  'completing deletion of the sole active President is blocked until a replacement is assigned'
+  $$select public.request_account_deletion('Stepping down without handover')$$,
+  '22023', 'Assign another active President before requesting account deletion',
+  'sole president must hand over before requesting deletion'
+);
+
+reset role;
+select ok(
+  (select account_status = 'active' from public.profiles where id = '89700000-0000-0000-0000-000000000006')
+  and not exists (select 1 from public.account_deletion_requests where user_id = '89700000-0000-0000-0000-000000000006' and status = 'pending'),
+  'rejected deletion creates no request and preserves the active President'
 );
 
 select * from finish();

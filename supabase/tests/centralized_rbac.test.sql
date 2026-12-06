@@ -42,7 +42,7 @@ select ok(not public.has_permission('roles.manage') and not public.has_permissio
 select set_config('test.vp_permissions', (select string_agg(key, ',' order by key) from public.permissions where public.has_permission(key)), true);
 select throws_ok($$select public.assign_leadership_role('aa100000-0000-0000-0000-000000000009','president')$$, '42501', 'Leadership assignment permission is required', 'vice president cannot assign a role');
 select throws_ok($$select public.update_membership_lifecycle_settings(2, array[7])$$, '42501', 'Platform settings permission is required', 'vice president cannot change global membership policy');
-select throws_ok($$select public.set_managed_membership_status((select id from public.memberships where user_id = 'aa100000-0000-0000-0000-000000000001'), 'suspended', 'test')$$, '42501', 'Only the President may change another user''s role', 'vice president cannot demote president via membership workflow');
+select throws_ok($$select public.set_managed_membership_status((select id from public.memberships where user_id = 'aa100000-0000-0000-0000-000000000001'), 'suspended', 'test')$$, '42501', 'A President must change membership status for users with leadership roles', 'vice president cannot demote president via membership workflow');
 select throws_ok($$update public.leadership_assignments set revoked_at = now() where user_id = 'aa100000-0000-0000-0000-000000000001'$$, '42501', null, 'direct assignment mutation is blocked');
 
 select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"aa100000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal2"}', true);

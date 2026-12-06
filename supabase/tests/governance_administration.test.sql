@@ -1,7 +1,7 @@
 begin;
 \ir helpers/rbac-fixtures.inc
 
-select plan(20);
+select plan(23);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -40,6 +40,11 @@ insert into public.leadership_assignments (user_id, role_id)
 select '31000000-0000-0000-0000-000000000001', id
 from public.roles
 where key = 'president';
+
+insert into public.user_permissions (user_id, permission_id, effect)
+select '31000000-0000-0000-0000-000000000002', id, 'grant' from public.permissions where key = 'audit.read';
+insert into public.user_permissions (user_id, permission_id, effect, revoked_at)
+select '31000000-0000-0000-0000-000000000003', id, 'deny', now() from public.permissions where key = 'users.read';
 
 select ok(
   not has_function_privilege('anon', 'public.list_admin_users()', 'EXECUTE'),
@@ -153,6 +158,14 @@ select throws_ok(
   '42501', 'Individual permission overrides are retained for audit and cannot be changed',
   'historical overrides remain unchanged'
 );
+
+select is((select count(*) from public.list_permission_override_history()), 2::bigint,
+  'historical view includes active and revoked overrides');
+select is((select count(*) from public.list_permission_override_history() where permission_key = 'users.read' and revoked_at is not null), 1::bigint,
+  'historical view identifies revoked overrides');
+select is((select count(*) from public.list_permission_override_history() where permission_key = 'audit.read' and effect = 'grant' and revoked_at is null), 1::bigint,
+  'rejected clear preserves the existing override');
+
 
 select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"31000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',

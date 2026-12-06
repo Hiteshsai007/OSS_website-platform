@@ -35,6 +35,16 @@ export const adminUserRowSchema = z.object({
   created_at: z.string(),
 });
 
+export const permissionOverrideHistorySchema = z.object({
+  user_id: z.string().uuid(),
+  user_email: z.string().nullable(),
+  user_display_name: z.string().nullable(),
+  permission_key: z.string(),
+  effect: z.enum(["grant", "deny"]),
+  granted_at: z.string(),
+  revoked_at: z.string().nullable(),
+});
+
 export const governanceRoleSchema = z.object({
   role_id: z.number().int(),
   role_key: z.string(),
