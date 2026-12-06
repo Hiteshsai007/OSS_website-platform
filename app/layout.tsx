@@ -9,21 +9,22 @@ import "./globals.css";
 
 const plusJakartaSans = localFont({
   src: "../public/assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2",
-  display: "swap",
+  display: "optional",
   variable: "--font-sans-family",
   weight: "400 600",
 });
 
 const bricolageGrotesque = localFont({
   src: "../public/assets/fonts/bricolage-grotesque-latin-wght-normal.woff2",
-  display: "swap",
+  display: "optional",
   variable: "--font-display-family",
   weight: "600 700",
+  preload: false,
 });
 
 const jetbrainsMono = localFont({
   src: "../public/assets/fonts/jetbrains-mono-latin-wght-normal.woff2",
-  display: "swap",
+  display: "optional",
   variable: "--font-mono-family",
   weight: "400 500",
   preload: false,
