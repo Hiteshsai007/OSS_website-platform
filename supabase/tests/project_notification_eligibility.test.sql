@@ -47,7 +47,8 @@ insert into public.projects (id, slug, title, summary, description, category, st
  ('fb000000-0000-0000-0000-000000000004', 'notify-unverified-lead', 'Unverified lead project', 'Summary', 'Description', 'web', 'active', 'public', 'approved_external');
 insert into public.project_members(project_id, user_id, role, status)
 values ('fb000000-0000-0000-0000-000000000002', 'fa000000-0000-0000-0000-000000000010', 'lead', 'active'),
-       ('fb000000-0000-0000-0000-000000000004', 'fa000000-0000-0000-0000-000000000004', 'lead', 'active');
+       ('fb000000-0000-0000-0000-000000000004', 'fa000000-0000-0000-0000-000000000004', 'lead', 'active'),
+       ('fb000000-0000-0000-0000-000000000002', 'fa000000-0000-0000-0000-000000000001', 'maintainer', 'active');
 
 select is(public.rbac_effective_role('fa000000-0000-0000-0000-000000000001'), 'secretary', 'historical role is higher than the bound role');
 select is(public.rbac_github_eligible_role('fa000000-0000-0000-0000-000000000001'), 'tech_lead', 'prospective effective role ignores unbound higher assignment');
@@ -64,10 +65,10 @@ select is((select count(*) from public.notifications where user_id = 'fa000000-0
 select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000008' and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000001/requests'), 1::bigint, 'prospectively eligible manager need not have an active session');
 select is((select count(*) from public.notifications where user_id in ('fa000000-0000-0000-0000-000000000002', 'fa000000-0000-0000-0000-000000000003', 'fa000000-0000-0000-0000-000000000004', 'fa000000-0000-0000-0000-000000000005', 'fa000000-0000-0000-0000-000000000006', 'fa000000-0000-0000-0000-000000000007') and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000001/requests'), 0::bigint, 'disconnected, suspended, unverified, unbound, higher non-manager and opted-out users receive no fallback');
 select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000010' and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000002/requests'), 1::bigint, 'project-scoped lead is notified');
-select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000001' and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000002/requests'), 0::bigint, 'global fallback remains disabled when a project lead exists');
+select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000001' and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000002/requests'), 1::bigint, 'overlapping global and project reviewer receives exactly one notice');
 
 select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000004' and title = 'New project participation request' and href like '%000000000004/requests'), 0::bigint, 'unverified project lead receives no reviewer notice');
-select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000001' and title = 'New project participation request' and href like '%000000000004/requests'), 1::bigint, 'eligible global reviewer receives fallback when lead is unverified');
+select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000001' and title = 'New project participation request' and href like '%000000000004/requests'), 1::bigint, 'eligible global reviewer is notified even when a lead is unverified');
 select is((select priority from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000010' and title = 'New project participation request'), 'important', 'project reviewer notice is important');
 -- A malformed historical notice must fail closed, not leak to its owner.
 insert into public.notifications (user_id, category, title, body, href) values

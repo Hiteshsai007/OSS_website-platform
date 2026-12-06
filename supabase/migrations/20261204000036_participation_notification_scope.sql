@@ -101,7 +101,6 @@ declare
   is_already_active boolean := false;
   new_request_id uuid;
   reviewer_rec record;
-  notified_any_team_reviewer boolean := false;
 begin
   if auth.role() <> 'authenticated' or actor_id is null then
     raise exception 'Authentication required' using errcode = '42501';
@@ -278,20 +277,32 @@ begin
     '/dashboard/projects'
   );
 
-  -- Notify active project leads & maintainers (preference-aware)
+  -- Actionable participation requests go to both project-scoped reviewers
+  -- and globally authorized managers. UNION deduplicates overlapping roles;
+  -- the helper respects the recipient's projects in-app preference.
   for reviewer_rec in
-    select distinct pm.user_id
+    select pm.user_id
     from public.project_members pm
     join public.profiles pr on pr.id = pm.user_id
-    join auth.users reviewer_account on reviewer_account.id = pm.user_id
-    where reviewer_account.email_confirmed_at is not null
-      and pm.project_id = proj_rec.id
-      and pm.status = 'active'
-      and pm.role in ('lead', 'maintainer')
-      and pm.user_id <> actor_id
-      and pr.account_status = 'active'
+    join auth.users account on account.id = pm.user_id
+    where pm.project_id = proj_rec.id and pm.status = 'active'
+      and pm.role in ('lead', 'maintainer') and pm.user_id <> actor_id
+      and pr.account_status = 'active' and account.email_confirmed_at is not null
+    union
+    select mgr.user_id
+    from (select distinct user_id from public.leadership_assignments where revoked_at is null and user_id is not null) mgr
+    join public.profiles pr on pr.id = mgr.user_id
+    join auth.users account on account.id = mgr.user_id
+    where mgr.user_id <> actor_id and pr.account_status = 'active'
+      and account.email_confirmed_at is not null
+      and exists (
+        select 1 from public.roles role_row
+        join public.role_permissions rp on rp.role_id = role_row.id
+        join public.permissions permission on permission.id = rp.permission_id
+        where role_row.key = public.rbac_github_eligible_role(mgr.user_id)
+          and permission.key = 'projects.manage'
+      )
   loop
-    notified_any_team_reviewer := true;
     perform public.internal_notify_project_participation(
       reviewer_rec.user_id,
       'New project participation request',
@@ -299,33 +310,6 @@ begin
       '/dashboard/projects/' || proj_rec.id::text || '/requests'
     );
   end loop;
-
-  -- If the project has no active lead/maintainer yet, notify active project managers
-  if not notified_any_team_reviewer then
-    for reviewer_rec in
-      select distinct mgr.user_id
-      from (select distinct user_id from public.leadership_assignments where revoked_at is null and user_id is not null) mgr
-      join public.profiles pr on pr.id = mgr.user_id
-      join auth.users account on account.id = mgr.user_id
-      where mgr.user_id <> actor_id
-        and pr.account_status = 'active'
-        and account.email_confirmed_at is not null
-        and exists (
-          select 1 from public.roles role_row
-          join public.role_permissions rp on rp.role_id = role_row.id
-          join public.permissions permission on permission.id = rp.permission_id
-          where role_row.key = public.rbac_github_eligible_role(mgr.user_id)
-            and permission.key = 'projects.manage'
-        )
-    loop
-      perform public.internal_notify_project_participation(
-        reviewer_rec.user_id,
-        'New project participation request',
-        format('%s requested to join %s as a %s.', actor_name, proj_rec.title, norm_role),
-        '/dashboard/projects/' || proj_rec.id::text || '/requests'
-      );
-    end loop;
-  end if;
 
   return new_request_id;
 end;
