@@ -157,9 +157,10 @@ export function AuthForm({
     }
   }
 
-  function getOAuthCallbackUrl() {
+  function getOAuthCallbackUrl(provider: "github" | "google") {
     const callbackUrl = new URL("/auth/callback", window.location.origin);
     callbackUrl.searchParams.set("next", redirectTo);
+    callbackUrl.searchParams.set("provider", provider);
     return callbackUrl.toString();
   }
 
@@ -458,7 +459,7 @@ export function AuthForm({
       }
       const { error } = await supabase.auth.signInWithOAuth({
         provider,
-        options: { redirectTo: getOAuthCallbackUrl() },
+        options: { redirectTo: getOAuthCallbackUrl(provider) },
       });
       if (error) {
         setErrorMessage(error.message);

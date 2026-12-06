@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
 select plan(40);
 
@@ -96,9 +97,9 @@ select throws_ok(
 );
 
 reset role;
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"77000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -116,8 +117,7 @@ select throws_ok(
 );
 
 -- Vice President with AAL2 MFA AND explicit settings.manage override still rejected (President-only per PRD 4.2)
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"77000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -129,8 +129,7 @@ select throws_ok(
 );
 
 -- Former/revoked President with AAL2 MFA rejected
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"77000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -142,8 +141,7 @@ select throws_ok(
 );
 
 -- Active President at AAL1 (without MFA) rejected
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"77000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -155,8 +153,7 @@ select throws_ok(
 );
 
 -- Unverified-email President at AAL2 rejected
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"77000000-0000-0000-0000-000000000005","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -168,8 +165,7 @@ select throws_ok(
 );
 
 -- Active verified President at AAL2 succeeds!
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"77000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -303,8 +299,7 @@ select throws_ok(
 -- 27-30. Live wiring: community.edit_window_policy (PRD 12.3)
 -- =====================================================================
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"77000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -351,8 +346,7 @@ set edit_window_minutes = 60
 where id = current_setting('test.settings_ch_id')::uuid;
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"77000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -374,8 +368,7 @@ set created_at = now() - interval '15 minutes'
 where id = current_setting('test.settings_post_id')::uuid;
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"77000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -392,8 +385,7 @@ select throws_ok(
 -- =====================================================================
 -- 30-32. Live wiring: scoring.weights & scoring.daily_caps (PRD 13.4)
 -- =====================================================================
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"77000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -430,7 +422,7 @@ insert into public.event_registrations (id, event_id, user_id, status) values
   ('77300000-0000-0000-0000-000000000002', '77200000-0000-0000-0000-000000000002', '77000000-0000-0000-0000-000000000004', 'attended');
 
 set local role service_role;
-select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
 select public.recalculate_contribution_scores_and_snapshots(now(), 'scheduled_cron');
 
 reset role;
@@ -449,8 +441,7 @@ select is(
 -- 33-34. Re-applying updated scoring policy to ALREADY-scored events
 -- =====================================================================
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"77000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -478,7 +469,7 @@ select is(
 
 reset role;
 set local role service_role;
-select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
 select public.recalculate_contribution_scores_and_snapshots(now(), 'scheduled_cron');
 
 reset role;
@@ -497,8 +488,7 @@ select is(
 -- 36. upsert_community_channel inherits community.edit_window_policy default when null
 -- =====================================================================
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"77000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -563,8 +553,7 @@ select throws_ok(
 -- 39-40. Whitespace-only operational messages and null expected_version are rejected
 -- =====================================================================
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"77000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );

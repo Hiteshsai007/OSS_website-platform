@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
 select plan(28);
 
@@ -82,9 +83,9 @@ select throws_ok(
 );
 
 reset role;
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"71000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -131,8 +132,7 @@ select throws_ok(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"71000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -161,8 +161,7 @@ select set_config(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"71000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -186,8 +185,7 @@ select throws_ok(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"71000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -281,8 +279,7 @@ select is(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"71000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -306,8 +303,7 @@ select is(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"71000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -323,8 +319,7 @@ select lives_ok(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"71000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -356,8 +351,7 @@ select set_config(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"71000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -375,8 +369,7 @@ select throws_ok(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"71000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -393,8 +386,7 @@ select throws_ok(
   'project management actions require MFA'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"71000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -414,8 +406,7 @@ set status = 'archived'
 where id = '72000000-0000-0000-0000-000000000001';
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"71000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );

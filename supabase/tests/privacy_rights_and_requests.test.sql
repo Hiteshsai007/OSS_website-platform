@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
 select plan(52);
 
@@ -213,9 +214,9 @@ values
   ('89700000-0000-0000-0000-000000000003', 'events', 'Other user notice', 'Secret other body', '/dashboard/events');
 
 -- 3. Unverified and suspended users cannot export personal data.
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -227,8 +228,7 @@ select throws_ok(
   'unverified users cannot export personal data'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000005","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -241,8 +241,7 @@ select throws_ok(
 );
 
 -- 3b. MFA-enrolled users must satisfy AAL2 even on direct database RPC calls.
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -267,8 +266,7 @@ select throws_ok(
   'MFA-enrolled users cannot submit correction requests with an AAL1 session'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -280,8 +278,7 @@ select is(
 );
 
 -- 4. Verified member exports strictly their own records and logs an audit event.
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -324,8 +321,7 @@ select ok(
 
 -- 5. Verified user submits a data correction request; other users cannot read it.
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -347,8 +343,7 @@ select is(
   'owner can read their own data correction request'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -360,8 +355,7 @@ select is(
 );
 
 -- 6. Admin requires AAL2 MFA to list or review privacy requests and cannot self-review.
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -392,8 +386,7 @@ select lives_ok(
   'admin can submit their own correction request'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -458,8 +451,7 @@ select lives_ok(
 
 -- Suspended manager with users.manage + AAL2 is still blocked from privacy admin queues & actions.
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000005","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -481,8 +473,7 @@ reset role;
 
 -- 7. Account deletion cancel restores active status; completion anonymizes PII while preserving institutional records.
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -492,8 +483,7 @@ select lives_ok(
   'member can submit an account deletion request'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -509,8 +499,7 @@ select throws_ok(
   'AAL1 admin cannot process account deletion requests'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -533,8 +522,7 @@ select is(
 
 -- Member submits a second deletion request and AAL2 admin completes anonymization.
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -544,8 +532,7 @@ select lives_ok(
   'member can submit a fresh account deletion request after cancellation'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -664,8 +651,7 @@ select ok(
 
 -- Deleted user can no longer export personal data.
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -717,8 +703,7 @@ select throws_ok(
 
 -- Deleted account is never considered an active member even with a valid token.
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -731,7 +716,7 @@ select is(
 
 -- 8. Sole active President cannot be deleted without leadership handover.
 reset role;
-select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
 update public.leadership_assignments la
 set revoked_at = now()
 from public.roles r
@@ -745,8 +730,7 @@ from public.roles
 where key = 'president';
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000006","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -756,8 +740,7 @@ select lives_ok(
   'sole president can submit a deletion request'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89700000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );

@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
 select plan(25);
 
@@ -116,9 +117,9 @@ select ok(
   'public visitors can verify an opaque certificate identifier'
 );
 
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89410000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -140,8 +141,7 @@ select is(
   'unprivileged attendees cannot read certificate templates'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89410000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -218,8 +218,7 @@ select is(
 );
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89410000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -241,8 +240,7 @@ select is(
   'certificate owners can read their issuance history'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89410000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -261,8 +259,7 @@ select is(
   'other attendees cannot read another person certificate history'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89410000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );

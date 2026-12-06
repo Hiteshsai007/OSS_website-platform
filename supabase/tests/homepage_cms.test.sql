@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
 select plan(13);
 
@@ -38,9 +39,9 @@ select is(
   'the public reader has no content until a revision is published'
 );
 
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"15000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -50,8 +51,7 @@ select throws_ok(
   'Homepage content management permission is required',
   'authenticated visitors without the permission cannot read revision history'
 );
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"15000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );

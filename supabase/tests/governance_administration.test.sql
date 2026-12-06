@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
 select plan(20);
 
@@ -50,9 +51,9 @@ select ok(
   'anonymous visitors cannot call leadership assignment'
 );
 
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"31000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -64,8 +65,7 @@ select throws_ok(
   'president cannot list users at assurance level one'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"31000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -77,8 +77,7 @@ select throws_ok(
   'unprivileged member cannot assign leadership roles'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"31000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -133,8 +132,7 @@ select throws_ok(
   'overrides cannot grant faculty coordinator elevated permissions'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"31000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -145,8 +143,7 @@ select throws_ok(
   'faculty coordinator cannot view leadership audit logs'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"31000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -157,8 +154,7 @@ select throws_ok(
   'historical overrides remain unchanged'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"31000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -170,8 +166,7 @@ select throws_ok(
   'cleared oversight permission revokes audit log access'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"31000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -199,8 +194,7 @@ select lives_ok(
   'president can appoint another president for handover'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"31000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal2"}',
   true
 );

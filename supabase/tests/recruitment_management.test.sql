@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
 select plan(37);
 
@@ -83,9 +84,9 @@ select ok(
   'recruitment resumes use a private storage bucket'
 );
 
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"21000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -97,8 +98,7 @@ select throws_ok(
   'users without recruitment permission cannot create cycles'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"21000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -114,8 +114,7 @@ select is(
   'verified applicants can see the open cycle without seeing applications'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"21000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -185,8 +184,7 @@ select is(
   'applicants can view their own application history across cycles'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"21000000-0000-0000-0000-000000000005","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -212,8 +210,7 @@ select is(
   'application notifications respect the in-app preference'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"21000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -227,8 +224,7 @@ select throws_ok(
   'non-managers cannot view applicant data'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"21000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -327,8 +323,7 @@ select lives_ok(
   'authorized managers can schedule interviews'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"21000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -340,8 +335,7 @@ select is(
   'applicants can see their own interview details'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"21000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -399,8 +393,7 @@ select throws_ok(
   'reviewers cannot make final decisions without decision permission'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"21000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -436,8 +429,7 @@ select is(
   'submission, assignment, stages and evaluation are retained in history'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"21000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );

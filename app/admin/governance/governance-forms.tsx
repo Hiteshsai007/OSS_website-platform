@@ -33,15 +33,15 @@ export function AssignLeadershipForm({
   currentUserId: string;
 }) {
   const [state, formAction, pending] = useActionState(assignLeadershipRoleAction, initialState);
-  const verifiedUsers = users.filter((user) => user.email_verified && user.user_id !== currentUserId);
+  const verifiedUsers = users.filter((user) => user.email_verified && Boolean(user.github_username) && user.user_id !== currentUserId);
   const assignableRoles = roles.filter((role) => (leadershipRoleKeys as readonly string[]).includes(role.role_key));
 
   return (
     <form action={formAction} className="mt-5 grid gap-4 rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 sm:grid-cols-[1.5fr_1fr_auto] sm:items-end">
       <label className="block text-sm font-medium">
-        Verified account
+        Verified GitHub account
         <select className={inputClass} defaultValue="" name="user_id" required>
-          <option disabled value="">Choose a verified user</option>
+          <option disabled value="">Choose a verified GitHub user</option>
           {verifiedUsers.map((user) => (
             <option key={user.user_id} value={user.user_id}>
               {userLabel(user)}

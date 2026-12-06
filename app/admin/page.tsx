@@ -5,7 +5,7 @@ import { getPermissionDecisions } from "@/lib/auth/permissions";
 const availableTools = [
   ["Users", "/admin/users", ["users.read"]],
   ["Privacy & deletion requests", "/admin/privacy", ["users.manage"]],
-  ["Leadership & roles", "/admin/roles", ["leadership.assign"]],
+  ["Role Management", "/admin/roles", ["leadership.assign"]],
   ["Permission history", "/admin/permissions", ["permissions.grant"]],
   ["Audit logs", "/admin/audit-logs", ["audit.read"]],
   ["Memberships", "/admin/memberships", ["memberships.manage"]],

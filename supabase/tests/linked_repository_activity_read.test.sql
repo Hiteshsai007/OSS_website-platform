@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 select plan(15);
 
 insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
@@ -40,7 +41,7 @@ select 87200 + n, 87100 + n, 1, 'pull_request', 'Test PR',
 from generate_series(1, 9) n;
 
 set local role anon;
-select set_config('request.jwt.claims', '{"role":"anon"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"anon"}', true);
 select is((select array_agg(github_repository_id order by github_repository_id) from public.github_work_items where github_repository_id between 87101 and 87109), array[87101,87102,87103]::bigint[], 'anon sees public primary and active secondary activity, including without metadata');
 select is((select array_agg(github_repository_id order by github_repository_id) from public.github_repositories where github_repository_id between 87101 and 87109), array[87101,87102,87109]::bigint[], 'anon sees only public active linked repository metadata');
 select ok(not public.can_read_linked_github_repository(null), 'null repository id is rejected');
@@ -49,19 +50,20 @@ select ok(not public.can_read_linked_github_repository(87105), 'private project 
 select ok(not public.can_read_linked_github_repository(87106), 'private GitHub metadata blocks activity even when hidden by RLS');
 
 reset role;
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"af000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"af000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}', true);
 select is((select array_agg(github_repository_id order by github_repository_id) from public.github_work_items where github_repository_id between 87101 and 87109), array[87101,87102,87103,87107]::bigint[], 'registered non-member sees registered but not members-only activity');
 select is((select array_agg(github_repository_id order by github_repository_id) from public.github_repositories where github_repository_id between 87101 and 87109), array[87101,87102,87107,87109]::bigint[], 'registered non-member sees registered repository metadata');
 select ok(not public.can_read_linked_github_repository(87108), 'inactive project membership does not grant access');
 
-select set_config('request.jwt.claims', '{"sub":"af000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"af000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}', true);
 select is((select array_agg(github_repository_id order by github_repository_id) from public.github_work_items where github_repository_id between 87101 and 87109), array[87101,87102,87103,87107,87108]::bigint[], 'active member sees members-only activity');
 select is((select array_agg(github_repository_id order by github_repository_id) from public.github_repositories where github_repository_id between 87101 and 87109), array[87101,87102,87107,87108,87109]::bigint[], 'active member sees members-only metadata');
 select is((select count(*) from public.github_work_items where github_repository_id = 87109), 0::bigint, 'deleted activity remains hidden');
 select is((select count(*) from public.github_work_items where github_repository_id in (87105,87106)), 0::bigint, 'private activity remains hidden from non-managers');
 
-select set_config('request.jwt.claims', '{"sub":"af000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal2"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"af000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal2"}', true);
 select is((select count(*) from public.github_work_items where github_repository_id between 87101 and 87109), 9::bigint, 'manager policy still grants access to all work items');
 select is((select count(*) from public.github_repositories where github_repository_id between 87101 and 87109), 8::bigint, 'manager policy still grants access to repository metadata');
 select * from finish();

@@ -4,9 +4,9 @@ The Roles page (`/admin/roles`) and the public team page retain the existing rol
 
 ## Effective role
 
-For an authenticated user, the highest active recognized designation wins: President, Vice President, Secretary, Joint Secretary, Tech Lead, then Member. Missing, unsupported, and historical-only designations resolve to Member. Faculty Coordinator and other existing designations remain in the database and the public directory but do not confer elevated platform permissions. A Faculty Coordinator may still be recorded as a designation; it does not change access. Existing assignments are not rewritten. Multiple Vice Presidents and Tech Leads are supported.
+For a verified GitHub sign-in session, the highest active recognized designation bound to that GitHub account wins: President, Vice President, Secretary, Joint Secretary, Tech Lead, then Member. Missing, unsupported, and historical-only designations resolve to Member. Faculty Coordinator and other existing designations remain in the database and the public directory but do not confer elevated platform permissions. A Faculty Coordinator may still be recorded as a designation; it does not change access. Existing assignments are not rewritten. Multiple Vice Presidents and Tech Leads are supported.
 
-The current role is read from the database on every authorization check, not cached in a JWT. Privileged permissions require an active account, verified email, and AAL2 MFA. Member issue permissions use the existing account and repository/project visibility checks. Project-specific lead/maintainer capabilities remain scoped to their projects and are separately checked.
+The current role is read from the database on every authorization check, not cached in a JWT. Email, Google, and other non-GitHub sessions resolve to Member even when the same platform account has a GitHub identity linked. GitHub sign-in uses the OAuth token to verify the stable GitHub account ID and binds that proof to the Supabase session; editable usernames, email addresses, profile metadata, and provider hints are not proof. Disconnecting or replacing the GitHub identity immediately removes the old role access. Privileged permissions require an active account, verified email, and AAL2 MFA. Member issue permissions use the existing account and repository/project visibility checks. Project-specific lead/maintainer capabilities remain scoped to their projects and are separately checked.
 
 ## Permission scope
 
@@ -19,7 +19,13 @@ The current role is read from the database on every authorization check, not cac
 
 Specific permissions are stored in `role_permissions`, and the Roles page displays the current catalog. Domain-specific data and operations still have their own RLS and authorization checks; `analytics.view` alone does not grant access to unrelated data. For example, project technical reports also require their repository permissions.
 
-Only a President with AAL2 can change other users' leadership designations. Self-assignment and self-revocation are blocked. President account restrictions and the last-President handover are guarded in the database, including when membership or privacy workflows are used. Service-role and database-owner access remain privileged infrastructure and must be protected; no application client should receive those credentials.
+Only a President with AAL2 can change other users' leadership designations through the dedicated `/admin/roles` Role Management page and its protected database RPCs. A target must have an active verified GitHub identity; the grant is bound to that identity, and elevated access requires a GitHub sign-in session. Self-assignment and self-revocation are blocked. President account restrictions and the last-President handover are guarded in the database, including when membership or privacy workflows are used. Service-role and database-owner access remain privileged infrastructure and must be protected; no application client should receive those credentials.
+
+## GitHub roster bootstrap
+
+The seven GitHub identities linked on the public team page are seeded by immutable numeric GitHub ID, not username: Hiteshsai007 (President), Tarun4201 and harshab054 (Vice Presidents), Rakshitha-JK7 (Secretary), Shreekar-cloud (Joint Secretary), and Yashwanth-202011 and NizzyStark (Tech Leads). There is no Faculty Coordinator account in the roster. On the first successfully verified GitHub sign-in, the corresponding initial leadership assignment is created or bound to an existing matching assignment. Manual role actions or a prior revocation take precedence, and a claimed roster entry is never automatically restored on later sign-ins. Other users remain Members until a President appoints them.
+
+Verification requires the server-side `SUPABASE_SECRET_KEY`, GitHub OAuth and outbound HTTPS access to `api.github.com`. If verification fails, the session fails closed to Member. Pre-existing leadership records remain intact; records without a verified GitHub binding confer no elevated access and require a President to review and reassign them. A GitHub identity link alone does not elevate an email or Google session: sign out and sign in with GitHub.
 
 ## Existing overrides and membership expiry
 
@@ -29,7 +35,7 @@ Automated membership expiry no longer modifies leadership or override records, b
 
 ## Deployment and verification
 
-1. Back up the database and review current role assignments, role-permission mappings, and individual overrides. Ensure an active, verified President with AAL2 is available for handovers and future administration. The migration intentionally does not create a President or promote any account.
-2. Apply `20261204000018_centralized_rbac.sql` through the existing Supabase migration process, after all earlier migrations, first in staging. It rebuilds the role-permission matrix but does not delete user accounts or role assignments. Access previously derived solely from individual overrides or unsupported designations stops immediately.
+1. Back up the database and review current role assignments, role-permission mappings, and individual overrides. Ensure an active, verified President with AAL2 is available for handovers and future administration. The follow-up migration bootstraps the listed President only after successful GitHub sign-in; it does not create user accounts.
+2. Apply `20261204000018_centralized_rbac.sql` and `20261204000019_github_role_sessions.sql` through the existing Supabase migration process, after all earlier migrations, first in staging. It rebuilds the role-permission matrix but does not delete user accounts or role assignments. Access previously derived solely from individual overrides or unsupported designations stops immediately.
 3. Run `supabase db reset` and `supabase test db` against a **local, disposable** Supabase stack, or run the repository's database CI job. Never reset a production database. Verify representative role accounts and MFA before production rollout.
-4. Apply the reviewed migration to production using the project's normal controlled deployment process. No new Supabase environment variables or authentication providers are required.
+4. Apply the reviewed migration to production using the project's normal controlled deployment process. Confirm the existing server-only Supabase secret key and GitHub OAuth provider are configured; never expose the secret key to clients.

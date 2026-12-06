@@ -55,9 +55,9 @@ export default async function AdminRolesPage() {
           <Link className="text-sm font-semibold text-[#56d364] hover:underline" href="/admin">
             Back to administration
           </Link>
-          <h1 className="mt-3 text-3xl font-semibold">Leadership & role governance</h1>
+          <h1 className="mt-3 text-3xl font-semibold">Role Management</h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">
-            Assign or revoke official leadership designations. Leadership handovers are manual, self-assignment is blocked, and historical records are preserved in audit logs.
+            Only the President can assign or revoke leadership roles. Users need a verified GitHub account and must sign in with GitHub to use elevated access. Self-assignment is blocked.
           </p>
         </div>
         <div className="flex flex-wrap gap-3">

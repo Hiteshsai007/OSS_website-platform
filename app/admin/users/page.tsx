@@ -37,7 +37,7 @@ export default async function AdminUsersPage() {
         </div>
         <div className="flex flex-wrap gap-3">
           {decisions["leadership.assign"] && <Link className="rounded-md border border-[var(--border)] px-3 py-2 text-sm font-semibold hover:border-[#56d364]" href="/admin/roles">
-            Leadership & roles
+            Role Management
           </Link>}
           {decisions["permissions.grant"] && <Link className="rounded-md border border-[var(--border)] px-3 py-2 text-sm font-semibold hover:border-[#56d364]" href="/admin/permissions">
             Permission history
