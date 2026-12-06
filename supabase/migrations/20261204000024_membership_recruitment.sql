@@ -23,6 +23,31 @@ create trigger protect_membership_intake before update or delete on public.recru
 for each row execute function public.protect_membership_intake();
 revoke all on function public.protect_membership_intake() from public, anon, authenticated;
 
+-- Keep the continuous intake visible alongside the newest historical cycles.
+create or replace function public.list_recruitment_cycles()
+returns table (cycle_id uuid, name text, opens_on date, closes_on date, status text,
+  application_count bigint, created_at timestamptz)
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.role() is distinct from 'authenticated' or (select auth.uid()) is null
+     or not public.has_permission('recruitment.manage') then
+    raise exception 'Recruitment-management permission is required' using errcode = '42501';
+  end if;
+  update public.recruitment_cycles c set status = 'closed', updated_at = now()
+  where not c.membership_intake and c.status = 'open' and c.closes_on < current_date;
+  return query
+  with chosen as (
+    (select c.* from public.recruitment_cycles c where not c.membership_intake order by c.created_at desc, c.id desc limit 50)
+    union all
+    (select c.* from public.recruitment_cycles c where c.membership_intake)
+  )
+  select c.id, c.name, c.opens_on, c.closes_on, c.status, count(a.id), c.created_at
+  from chosen c left join public.recruitment_applications a on a.cycle_id = c.id
+  group by c.id, c.name, c.opens_on, c.closes_on, c.status, c.created_at
+  order by c.created_at desc, c.id desc;
+end;
+$$;
+
 -- Past applications and resume paths are retained; a new application after a
 -- rejection is permitted only with an explicit, one-use decision-maker grant.
 alter table public.recruitment_applications drop constraint recruitment_applications_cycle_id_applicant_id_key;
@@ -370,11 +395,12 @@ begin
      or not public.has_permission('memberships.manage') then
     raise exception 'Recruitment decision and membership management permissions are required' using errcode = '42501';
   end if;
-  if new.membership_expiration_date is null or new.membership_expiration_date <= current_date then
+  if new.membership_expiration_date is null or not isfinite(new.membership_expiration_date) or new.membership_expiration_date <= current_date then
     raise exception 'Choose a membership expiration date later than today' using errcode = '22023';
   end if;
   if not exists (select 1 from auth.users u join public.profiles p on p.id = u.id
-    where u.id = new.applicant_id and u.email_confirmed_at is not null and p.account_status = 'active') then
+    where u.id = new.applicant_id and u.email_confirmed_at is not null and p.account_status = 'active'
+    for share of p) then
     raise exception 'The applicant must have a verified active account' using errcode = '22023';
   end if;
   perform pg_advisory_xact_lock(hashtextextended('membership-recruitment:' || new.applicant_id::text, 0));
@@ -407,7 +433,7 @@ begin
      or not public.has_permission('recruitment.decide') or not public.has_permission('memberships.manage') then
     raise exception 'Recruitment decision and membership management permissions are required' using errcode = '42501';
   end if;
-  if target_expiration_date is null or target_expiration_date <= current_date then
+  if target_expiration_date is null or not isfinite(target_expiration_date) or target_expiration_date <= current_date then
     raise exception 'Choose a membership expiration date later than today' using errcode = '22023';
   end if;
   select * into application from public.recruitment_applications a where a.id = target_application_id for update;
@@ -472,9 +498,12 @@ language plpgsql security definer set search_path = '' as $$
 declare actor uuid := (select auth.uid()); latest public.recruitment_applications%rowtype;
 begin
   if auth.role() is distinct from 'authenticated' or actor is null
-     or not exists (select 1 from auth.users u join public.profiles p on p.id = u.id
-       where u.id = actor and u.email_confirmed_at is not null and p.account_status = 'active') then
-    raise exception 'A verified, active account is required to apply' using errcode = '42501';
+     or not exists (select 1 from auth.users u where u.id = actor and u.email_confirmed_at is not null) then
+    raise exception 'A verified account is required to apply' using errcode = '42501';
+  end if;
+  if not exists (select 1 from public.profiles p where p.id = actor and p.account_status = 'active') then
+    return query select c.id, false, 'Your account is not currently eligible to apply. Contact an administrator.'::text from public.recruitment_cycles c where c.membership_intake;
+    return;
   end if;
   if exists (select 1 from public.memberships m where m.user_id = actor and m.status in ('active','approved','suspended','revoked','alumni')) then
     return query select c.id, false, 'Your membership status does not permit a new application. Contact an administrator.'::text from public.recruitment_cycles c where c.membership_intake;
@@ -512,7 +541,8 @@ begin
     array(select distinct h.to_status from public.recruitment_application_history h
       where h.application_id = a.id and h.event_type in ('application_submitted', 'status_changed') and h.to_status is not null)
   from public.recruitment_applications a join public.recruitment_cycles c on c.id = a.cycle_id
-  where a.applicant_id = actor order by a.created_at desc, a.id desc limit 1;
+  where a.applicant_id = actor
+  order by (a.status not in ('selected', 'rejected')) desc, a.created_at desc, a.id desc limit 1;
 end;
 $$;
 revoke all on function public.get_my_membership_recruitment_progress() from public, anon;

@@ -15,9 +15,10 @@ const application = {
 describe("membership page application status", () => {
   beforeEach(() => vi.resetAllMocks());
 
-  function mockClient(applications: unknown[]) {
+  function mockClient(applications: unknown[], active = false) {
     const membership = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }) };
-    const rpc = vi.fn().mockResolvedValue({ data: applications, error: null });
+    const rpc = vi.fn().mockImplementation(async (name: string) => name === "is_active_member"
+      ? { data: active, error: null } : { data: applications, error: null });
     mocks.client.mockResolvedValue({
       auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "user-1" } }, error: null }) },
       from: vi.fn().mockReturnValue(membership), rpc,
@@ -41,9 +42,25 @@ describe("membership page application status", () => {
     expect(screen.getByText("Refresh enabled")).toBeInTheDocument();
   });
 
-  it("fails closed if the application status cannot be fetched", async () => {
+  it("keeps membership information available when progress cannot be fetched", async () => {
     const rpc = mockClient([]);
-    rpc.mockResolvedValue({ data: null, error: { message: "Unavailable" } });
-    await expect(DashboardMembershipPage()).rejects.toThrow("Unable to load your recruitment applications");
+    rpc.mockImplementation(async (name: string) => name === "is_active_member"
+      ? { data: false, error: null } : { data: null, error: { message: "Unavailable" } });
+    render(await DashboardMembershipPage());
+    expect(screen.getByText(/Application progress is temporarily unavailable/)).toBeInTheDocument();
+    expect(screen.getByText("No membership record")).toBeInTheDocument();
+    expect(screen.queryByText(/You have not submitted a recruitment application yet/)).not.toBeInTheDocument();
+  });
+
+  it("uses the actual entitlement, including expired memberships and grace periods", async () => {
+    const rpc = mockClient([{ ...application, status: "selected" }], false);
+    const { unmount } = render(await DashboardMembershipPage());
+    expect(screen.getByText(/membership is not currently active/)).toBeInTheDocument();
+    expect(rpc).toHaveBeenCalledWith("is_active_member", { target_user_id: "user-1" });
+    unmount();
+    mockClient([{ ...application, status: "selected" }], true);
+    render(await DashboardMembershipPage());
+    expect(screen.queryByText(/membership is not currently active/)).not.toBeInTheDocument();
+    expect(screen.getByText("Current stage:")).toHaveTextContent("Approved");
   });
 });

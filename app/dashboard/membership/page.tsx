@@ -59,12 +59,16 @@ export default async function DashboardMembershipPage() {
     throw new Error(`Unable to load membership status: ${membershipError.message}`);
   }
 
-  const applicationsResult = await supabase.rpc("get_my_membership_recruitment_progress");
-  if (applicationsResult.error) {
-    throw new Error(`Unable to load your recruitment applications: ${applicationsResult.error.message}`);
-  }
-  const applications = z.array(recruitmentApplicationSchema).parse(applicationsResult.data ?? []);
-  const application = applications[0] ?? null;
+  const [applicationsResult, entitlementResult] = await Promise.all([
+    supabase.rpc("get_my_membership_recruitment_progress"),
+    supabase.rpc("is_active_member", { target_user_id: userData.user.id }),
+  ]);
+  const parsedApplications = applicationsResult.error
+    ? null
+    : z.array(recruitmentApplicationSchema).safeParse(applicationsResult.data ?? []);
+  const progressAvailable = parsedApplications?.success === true
+    && !entitlementResult.error && typeof entitlementResult.data === "boolean";
+  const application = parsedApplications?.success ? parsedApplications.data[0] ?? null : null;
 
   const renewalResult = membership
     ? await supabase
@@ -107,7 +111,14 @@ export default async function DashboardMembershipPage() {
       </Link>
       <h1 className="mt-3 text-3xl font-semibold">Membership status</h1>
       <RecruitmentRefresh userId={userData.user.id} />
-      <RecruitmentProgress application={application} membershipActive={membership?.status === "active"} />
+      {progressAvailable ? (
+        <RecruitmentProgress application={application} membershipActive={entitlementResult.data === true} />
+      ) : (
+        <section className="mt-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5" role="status">
+          <h2 className="text-lg font-semibold">Membership application</h2>
+          <p className="mt-2 text-sm text-[var(--muted)]">Application progress is temporarily unavailable. Please try again later.</p>
+        </section>
+      )}
       {!membership ? (
         <section className="mt-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
           <h2 className="text-lg font-semibold">No membership record</h2>

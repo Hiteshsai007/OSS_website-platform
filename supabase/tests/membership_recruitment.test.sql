@@ -86,6 +86,14 @@ select throws_ok($$select public.approve_recruitment_membership(pg_temp.applicat
 select pg_temp.test_set_claims('request.jwt.claims','{"sub":"ab000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',true);
 select throws_ok($$select public.review_recruitment_application(pg_temp.application_for('ab000000-0000-0000-0000-000000000004'), 'selected')$$, '22023', 'Choose a membership expiration date later than today', 'old decision RPC cannot bypass expiry and membership activation');
 select throws_ok($$select public.approve_recruitment_membership(pg_temp.application_for('ab000000-0000-0000-0000-000000000004'), current_date)$$, '22023', null, 'approval requires a future expiration date');
+select throws_ok($$select public.approve_recruitment_membership(pg_temp.application_for('ab000000-0000-0000-0000-000000000004'), 'infinity'::date)$$, '22023', null, 'approval RPC rejects infinite expiry');
+reset role;
+update public.recruitment_applications set membership_expiration_date = 'infinity'::date where applicant_id = 'ab000000-0000-0000-0000-000000000004';
+set local role authenticated;
+select throws_ok($$select public.review_recruitment_application(pg_temp.application_for('ab000000-0000-0000-0000-000000000004'), 'selected')$$, '22023', 'Choose a membership expiration date later than today', 'activation trigger also rejects infinite expiry');
+reset role;
+update public.recruitment_applications set membership_expiration_date = null where applicant_id = 'ab000000-0000-0000-0000-000000000004';
+set local role authenticated;
 select lives_ok($$select public.approve_recruitment_membership(pg_temp.application_for('ab000000-0000-0000-0000-000000000004'), current_date+365, 'Private approval note')$$, 'decision maker may approve a shortlisted applicant without interview');
 reset role;
 select is((select status from public.memberships where user_id='ab000000-0000-0000-0000-000000000004'), 'active', 'approval creates active membership');
@@ -130,5 +138,35 @@ select lives_ok($$select public.review_recruitment_application(pg_temp.applicati
 select throws_ok($$select public.approve_recruitment_membership(pg_temp.application_for('ab000000-0000-0000-0000-000000000001'), current_date+365)$$, '42501', 'You cannot approve your own application', 'decision maker cannot approve their own application');
 reset role;
 select ok(exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='recruitment_progress_signals'), 'private progress signals are published for realtime');
+
+-- Legacy data could contain applications in different cycles. Prefer an open
+-- application over a newer final decision without exposing other applications.
+update public.recruitment_applications
+set status = 'submitted', decided_by = null, decided_at = null, created_at = now() - interval '1 day'
+where id = (select id from public.recruitment_applications where applicant_id = 'ab000000-0000-0000-0000-000000000003' order by id limit 1);
+set local role authenticated;
+select pg_temp.test_set_claims('request.jwt.claims','{"sub":"ab000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',true);
+select is((select status from public.get_my_membership_recruitment_progress()), 'submitted', 'older non-final application takes precedence over newer rejected application');
+select ok(not (select can_apply from public.get_membership_recruitment_intake()), 'active application also prevents intake');
+reset role;
+update public.profiles set account_status = 'suspended' where id = 'ab000000-0000-0000-0000-000000000003';
+set local role authenticated;
+select ok(not (select can_apply from public.get_membership_recruitment_intake()), 'suspended account receives a restricted intake state');
+select ok(position('not currently eligible' in (select reason from public.get_membership_recruitment_intake())) > 0, 'restricted intake explains that applications are disabled');
+select is((select count(*) from public.get_my_recruitment_applications()), 2::bigint, 'restricted user can still see own application history');
+reset role;
+
+-- Newer legacy cycles must not displace the permanent intake from staff lists.
+insert into public.recruitment_cycles (name, opens_on, closes_on, status, created_at)
+select 'Historical cycle ' || n, current_date, current_date + 30, 'draft', now() + make_interval(secs => n)
+from generate_series(1, 51) n;
+set local role authenticated;
+select pg_temp.test_set_claims('request.jwt.claims','{"sub":"ab000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',true);
+select is((select count(*) from public.list_recruitment_cycles()), 51::bigint, 'manager sees 50 recent historical cycles and permanent intake');
+select ok(exists(select 1 from public.list_recruitment_cycles() where cycle_id = (select cycle_id from public.get_membership_recruitment_intake())), 'permanent intake remains visible beyond 50 newer cycles');
+select ok(exists(select 1 from public.list_recruitment_cycles() where name = 'Historical cycle 2'), 'explicit recent historical cycle remains selectable');
+reset role;
+select ok(position('FOR SHARE OF p' in pg_get_functiondef('public.activate_membership_on_recruitment_approval()'::regprocedure)) > 0, 'approval locks applicant profile against concurrent status changes');
+
 select * from finish();
 rollback;
