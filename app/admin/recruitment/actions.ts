@@ -225,13 +225,23 @@ export async function reviewRecruitmentApplicationAction(
   const supabase = isFinalDecision
     ? await requireRecruitmentDecisionMaker()
     : await requireRecruitmentManager();
-  const { data, error } = await supabase.rpc("review_recruitment_application", {
-    target_application_id: applicationId,
-    target_status: status.data,
-    target_interview_at: interviewAt,
-    target_interview_details: interviewDetails,
-    target_note: note.data,
-  });
+  const expiration = formString(formData, "membership_expiration_date");
+  if (status.data === "selected" && (!/^\d{4}-\d{2}-\d{2}$/.test(expiration) || Number.isNaN(new Date(`${expiration}T00:00:00Z`).getTime()))) {
+    return { error: "Choose a valid membership expiration date." };
+  }
+  const { data, error } = status.data === "selected"
+    ? await supabase.rpc("approve_recruitment_membership", {
+      target_application_id: applicationId,
+      target_expiration_date: expiration,
+      target_note: note.data,
+    })
+    : await supabase.rpc("review_recruitment_application", {
+      target_application_id: applicationId,
+      target_status: status.data,
+      target_interview_at: interviewAt,
+      target_interview_details: interviewDetails,
+      target_note: note.data,
+    });
   if (error) {
     const expectedError = expectedRpcError(error);
     if (expectedError) return { error: expectedError };
@@ -244,5 +254,22 @@ export async function reviewRecruitmentApplicationAction(
   revalidatePath("/admin/recruitment");
   revalidatePath("/recruitment");
   revalidatePath("/dashboard/notifications");
+  revalidatePath("/dashboard/membership");
   return { success: "Application status updated." };
+}
+
+export async function permitMembershipReapplicationAction(applicationId: string, _previousState: RecruitmentAdminActionState): Promise<RecruitmentAdminActionState> {
+  void _previousState;
+  if (!uuidSchema.safeParse(applicationId).success) return { error: "Invalid recruitment application." };
+  const supabase = await requireRecruitmentDecisionMaker();
+  const { data, error } = await supabase.rpc("allow_membership_reapplication", { target_application_id: applicationId });
+  if (error) {
+    const expected = expectedRpcError(error);
+    if (expected) return { error: expected };
+    throw new Error(`Unable to permit reapplication: ${error.message}`);
+  }
+  if (data !== true) throw new Error("Reapplication permission was not saved.");
+  revalidatePath("/admin/recruitment");
+  revalidatePath("/recruitment");
+  return { success: "The applicant may submit one new application." };
 }

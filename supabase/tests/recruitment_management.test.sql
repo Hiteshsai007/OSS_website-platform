@@ -500,11 +500,11 @@ select ok(
 );
 
 select lives_ok(
-  $$select public.review_recruitment_application(
+  $$select public.approve_recruitment_membership(
     (select application_id
      from public.list_recruitment_applications('22000000-0000-0000-0000-000000000001')
      where applicant_email = 'recruitment-applicant@example.test'),
-    'selected'
+    current_date + 365
   )$$,
   'authorized decision makers can select an applicant after the interview'
 );

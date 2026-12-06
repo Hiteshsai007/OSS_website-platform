@@ -4,6 +4,7 @@ import {
   CreateRecruitmentCycleForm,
   RecruitmentCycleStatusControl,
   RecruitmentEvaluationForm,
+  PermitReapplicationForm,
   RecruitmentStatusControl,
   ReviewerAssignmentForm,
 } from "@/app/admin/recruitment/recruitment-forms";
@@ -126,17 +127,20 @@ export default async function AdminRecruitmentPage({ searchParams }: AdminRecrui
     reviewersResult,
     decisionPermissionResult,
     userResult,
+    intakeResult,
   ] = await Promise.all([
     supabase.rpc("list_recruitment_cycles"),
     supabase.rpc("list_recruitment_reviewers"),
     supabase.rpc("has_permission", { required_permission: "recruitment.decide" }),
     supabase.auth.getUser(),
+    supabase.rpc("get_membership_recruitment_intake"),
   ]);
 
   for (const [label, result] of [
     ["recruitment cycles", cyclesResult],
     ["reviewers", reviewersResult],
     ["decision permission", decisionPermissionResult],
+    ["membership intake", intakeResult],
   ] as const) {
     if (result.error) {
       throw new Error(`Unable to load ${label}: ${result.error.message}`);
@@ -151,7 +155,8 @@ export default async function AdminRecruitmentPage({ searchParams }: AdminRecrui
 
   const cycles = z.array(cycleSchema).parse(cyclesResult.data ?? []);
   const reviewers = z.array(reviewerSchema).parse(reviewersResult.data ?? []);
-  const selectedCycle = cycles.find((cycle) => cycle.cycle_id === params.cycle) ?? cycles[0] ?? null;
+  const intakeId = z.array(z.object({ cycle_id: z.string().uuid() })).parse(intakeResult.data ?? [])[0]?.cycle_id;
+  const selectedCycle = cycles.find((cycle) => cycle.cycle_id === params.cycle) ?? cycles.find((cycle) => cycle.cycle_id === intakeId) ?? cycles[0] ?? null;
   let applications: z.infer<typeof applicationSchema>[] = [];
   if (selectedCycle) {
     const { data, error } = await supabase.rpc("list_recruitment_applications", {
@@ -208,15 +213,15 @@ export default async function AdminRecruitmentPage({ searchParams }: AdminRecrui
                     {cycle.name}
                   </Link>
                   <p className="mt-1 text-xs text-[var(--muted)]">
-                    {formatDate(cycle.opens_on)} – {formatDate(cycle.closes_on)}
+                    {cycle.cycle_id === intakeId ? "Always open" : `${formatDate(cycle.opens_on)} – ${formatDate(cycle.closes_on)}`}
                     {` · ${cycle.application_count} application${cycle.application_count === 1 ? "" : "s"}`}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">
                   <span className="rounded-full border border-[var(--border)] px-3 py-1 text-xs capitalize">
-                    {cycle.status}
+                    {cycle.cycle_id === intakeId ? "open" : cycle.status}
                   </span>
-                  {cycle.status !== "closed" ? (
+                  {cycle.cycle_id === intakeId ? null : cycle.status !== "closed" ? (
                     <RecruitmentCycleStatusControl cycleId={cycle.cycle_id} nextStatus="closed" />
                   ) : (
                     <RecruitmentCycleStatusControl cycleId={cycle.cycle_id} nextStatus="open" />
@@ -392,15 +397,16 @@ function RecruitmentApplicationCard({
               status="rejected"
             />
           )}
-          {application.status === "interview_completed" && canMakeFinalDecision && (
+          {["shortlisted", "interview_completed"].includes(application.status) && canMakeFinalDecision && (
             <RecruitmentStatusControl
               applicationId={application.application_id}
               canMakeFinalDecision
-              label="Select applicant"
+              label="Approve membership"
               status="selected"
             />
           )}
         </div>
+        {application.status === "rejected" && canMakeFinalDecision && <div className="mt-3"><PermitReapplicationForm applicationId={application.application_id} /></div>}
         {application.status === "interview_scheduled" && evaluationCount === 0 && (
           <p className="mt-3 text-xs text-[var(--muted)]">
             The assigned reviewer must submit an evaluation before the interview can be marked complete.

@@ -1,0 +1,49 @@
+import { render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ client: vi.fn() }));
+vi.mock("@/lib/auth/require-verified-user", () => ({ requireVerifiedUser: mocks.client }));
+vi.mock("./recruitment-refresh", () => ({ RecruitmentRefresh: () => <span>Refresh enabled</span> }));
+import DashboardMembershipPage from "./page";
+
+const application = {
+  cycle_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", cycle_name: "Membership",
+  status: "shortlisted", submitted_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z",
+  interview_at: null, interview_details: null, visited_statuses: ["submitted", "initial_screening", "shortlisted"], internal_note: "PRIVATE INTERNAL REVIEW NOTE",
+};
+
+describe("membership page application status", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  function mockClient(applications: unknown[]) {
+    const membership = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }) };
+    const rpc = vi.fn().mockResolvedValue({ data: applications, error: null });
+    mocks.client.mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "user-1" } }, error: null }) },
+      from: vi.fn().mockReturnValue(membership), rpc,
+    });
+    return rpc;
+  }
+
+  it("uses the private applicant RPC and renders application progress without internal notes", async () => {
+    const rpc = mockClient([application]);
+    render(await DashboardMembershipPage());
+    expect(rpc).toHaveBeenCalledWith("get_my_membership_recruitment_progress");
+    expect(screen.getByText("Current stage:")).toHaveTextContent("Shortlisted");
+    expect(screen.getByText("Refresh enabled")).toBeInTheDocument();
+    expect(screen.queryByText("PRIVATE INTERNAL REVIEW NOTE")).not.toBeInTheDocument();
+  });
+
+  it("shows an application link for a user without an application", async () => {
+    mockClient([]);
+    render(await DashboardMembershipPage());
+    expect(screen.getByRole("link", { name: "View application page" })).toHaveAttribute("href", "/recruitment");
+    expect(screen.getByText("Refresh enabled")).toBeInTheDocument();
+  });
+
+  it("fails closed if the application status cannot be fetched", async () => {
+    const rpc = mockClient([]);
+    rpc.mockResolvedValue({ data: null, error: { message: "Unavailable" } });
+    await expect(DashboardMembershipPage()).rejects.toThrow("Unable to load your recruitment applications");
+  });
+});

@@ -1,6 +1,21 @@
 import Link from "next/link";
+import { z } from "zod";
 import { RequestMembershipRenewalForm } from "@/app/dashboard/membership/renewal-form";
+import { RecruitmentProgress } from "@/app/dashboard/membership/recruitment-progress";
+import { RecruitmentRefresh } from "@/app/dashboard/membership/recruitment-refresh";
 import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
+import { recruitmentStatusSchema } from "@/lib/recruitment-schema";
+
+const recruitmentApplicationSchema = z.object({
+  cycle_id: z.string().uuid(),
+  cycle_name: z.string(),
+  status: recruitmentStatusSchema,
+  submitted_at: z.string(),
+  updated_at: z.string(),
+  interview_at: z.string().nullable(),
+  interview_details: z.string().nullable(),
+  visited_statuses: z.array(recruitmentStatusSchema),
+});
 
 export const instant = false;
 
@@ -44,6 +59,13 @@ export default async function DashboardMembershipPage() {
     throw new Error(`Unable to load membership status: ${membershipError.message}`);
   }
 
+  const applicationsResult = await supabase.rpc("get_my_membership_recruitment_progress");
+  if (applicationsResult.error) {
+    throw new Error(`Unable to load your recruitment applications: ${applicationsResult.error.message}`);
+  }
+  const applications = z.array(recruitmentApplicationSchema).parse(applicationsResult.data ?? []);
+  const application = applications[0] ?? null;
+
   const renewalResult = membership
     ? await supabase
       .from("membership_renewal_requests")
@@ -84,11 +106,13 @@ export default async function DashboardMembershipPage() {
         Back to dashboard
       </Link>
       <h1 className="mt-3 text-3xl font-semibold">Membership status</h1>
+      <RecruitmentRefresh userId={userData.user.id} />
+      <RecruitmentProgress application={application} membershipActive={membership?.status === "active"} />
       {!membership ? (
         <section className="mt-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-          <h2 className="text-lg font-semibold">No membership request</h2>
+          <h2 className="text-lg font-semibold">No membership record</h2>
           <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
-            Membership is currently invitation-based. Contact an administrator if you need an invitation.
+            Your application and membership status are tracked separately. You can also contact an administrator about an invitation.
           </p>
         </section>
       ) : (
