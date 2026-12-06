@@ -364,12 +364,28 @@ const LetterGlitch = ({
     let visible = true;
     let alive = true;
     let resizePending = false;
+    let contextLost = false;
     const onMotionChange = () => {
       reduce = motionQuery?.matches ?? false;
-      if (!reduce) {
-        introLeft = settingsRef.current.intro;
-        for (let i = 0; i < count; i++) if (born[i] >= 0) born[i] = clock + Math.random() * 0.3;
+      if (reduce) {
+        // Land on the static frame immediately: complete the reveal, drop any
+        // in-flight walkers and glitch energy, then repaint exactly once.
+        for (let i = 0; i < count; i++) {
+          if (born[i] >= 0) born[i] = -1;
+          data[i * 4 + 1] = restValue(i);
+        }
+        introLeft = false;
+        activeCount = 0;
+        slot.fill(-1);
+        walkers.length = 0;
+        heat.fill(0);
+        dirty = true;
+        last = 0;
+        wake();
+        return;
       }
+      introLeft = settingsRef.current.intro;
+      for (let i = 0; i < count; i++) if (born[i] >= 0) born[i] = clock + Math.random() * 0.3;
       last = 0;
       wake();
     };
@@ -830,14 +846,15 @@ const LetterGlitch = ({
       canvas.height = Math.max(1, Math.round(view.height * view.ratio));
       syncType();
       if (grid.cols) buildGrid();
-      // Resizing clears the drawing buffer; when the loop is idle (reduced
-      // motion or paused) force a repaint so the canvas is not left blank.
+      // Resizing clears the drawing buffer; reset the clock so the next frame
+      // repaints. The resize handler already queued that frame via wake();
+      // calling wake() again here would queue a second, untracked loop.
       last = 0;
-      wake();
     };
 
     const frame = (now: number) => {
       raf = 0;
+      if (contextLost) return;
       if (resizePending) {
         resizePending = false;
         applyResize();
@@ -926,10 +943,15 @@ const LetterGlitch = ({
     };
 
     function wake() {
+      // While the WebGL context is lost every draw path is suspended: no frame
+      // may be scheduled (from here or any event handler) until restoration
+      // rebuilds the renderer with a fresh effect run.
+      if (contextLost) return;
       if (!raf && visible && !document.hidden) raf = requestAnimationFrame(frame);
     }
 
     const resize = () => {
+      if (contextLost) return;
       resizePending = true;
       wake();
     };
@@ -1029,11 +1051,14 @@ const LetterGlitch = ({
     document.fonts?.addEventListener?.('loadingdone', onFonts);
     const onContextLost = (event: Event) => {
       event.preventDefault();
+      contextLost = true;
       cancelAnimationFrame(raf);
       raf = 0;
       last = 0;
     };
     const onContextRestored = () => {
+      // The renderer is rebuilt by the effect re-run this triggers, which
+      // starts with a fresh (unsuspended) closure.
       setContextEpoch(epoch => epoch + 1);
     };
     canvas.addEventListener('webglcontextlost', onContextLost);

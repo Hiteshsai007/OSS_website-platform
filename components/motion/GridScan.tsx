@@ -610,6 +610,15 @@ export const GridScan = ({
       // Re-seed the intro so a switch back to "no preference" plays in full and
       // a switch to "reduce" immediately settles on the static frame.
       introClock = settingsRef.current.intro && !reduce ? 0 : 1;
+      if (reduce) {
+        // Clear any sweep and ping in flight so the single static repaint
+        // shows the settled scene instead of a frozen animation frame.
+        scan.waiting = true;
+        scan.alpha = 0;
+        scan.start = time;
+        pings.length = 0;
+        pingAlpha.fill(0);
+      }
       last = 0;
       wake();
     };
@@ -630,6 +639,7 @@ export const GridScan = ({
     let last = 0;
     let visible = true;
     let leaveTimer = 0;
+    let contextLost = false;
 
     const roomSize = () => {
       const s = settingsRef.current;
@@ -721,6 +731,7 @@ export const GridScan = ({
     };
 
     const draw = () => {
+      if (contextLost) return;
       const s = settingsRef.current;
       const { aspect, cx, cy, roomDepth } = roomSize();
       const lineRgb = parse(s.linesColor);
@@ -801,6 +812,7 @@ export const GridScan = ({
 
     const frame = (now: number) => {
       raf = 0;
+      if (contextLost) return;
       if (!visible || document.hidden) return;
       const s = settingsRef.current;
       const dt = last ? clamp((now - last) / 1000, 0.001, 0.05) : 1 / 60;
@@ -858,6 +870,10 @@ export const GridScan = ({
     };
 
     function wake() {
+      // While the WebGL context is lost every draw path is suspended: no frame
+      // may be scheduled (from here or any event handler) until restoration
+      // rebuilds the renderer with a fresh effect run.
+      if (contextLost) return;
       if (!raf && visible && !document.hidden) raf = requestAnimationFrame(frame);
     }
 
@@ -957,11 +973,12 @@ export const GridScan = ({
       wake();
     };
 
-    // Reduced motion still needs a fresh static frame on resize; wake() would
-    // be a no-op when the idle loop already stopped, so draw synchronously.
+    // Reduced motion still needs a fresh static frame on resize; in both modes
+    // a layout size change must re-measure the view and render targets, so
+    // call resize() (which draws once and then wakes the loop) rather than
+    // letting a wake()-only repaint keep stale dimensions.
     const onResize = () => {
-      if (reduce) resize();
-      else wake();
+      resize();
     };
 
     let resizeObserver: ResizeObserver | null = null;
@@ -1005,11 +1022,14 @@ export const GridScan = ({
       // Default behaviour lets the GPU driver attempt a restore; we only make
       // sure no work is queued against the lost context in the meantime.
       event.preventDefault();
+      contextLost = true;
       cancelAnimationFrame(raf);
       raf = 0;
       last = 0;
     };
     const onContextRestored = () => {
+      // The renderer is rebuilt by the effect re-run this triggers, which
+      // starts with a fresh (unsuspended) closure.
       setContextEpoch(epoch => epoch + 1);
     };
     canvas.addEventListener('webglcontextlost', onContextLost);
@@ -1116,8 +1136,12 @@ export const GridScan = ({
         // A failed autoplay/models fetch must not leave the camera light on.
         stream?.getTracks().forEach(track => track.stop());
         stream = null;
-        video.srcObject = null;
-        if (!stopped) setStatus('blocked');
+        // A stale run that failed after cleanup must not detach the stream of
+        // a newer run; cleanup already clears the element for stopped runs.
+        if (!stopped) {
+          video.srcObject = null;
+          setStatus('blocked');
+        }
       }
     };
     run();
