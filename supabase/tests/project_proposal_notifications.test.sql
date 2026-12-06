@@ -39,7 +39,7 @@ select lives_ok($$insert into public.project_proposals (
   array['Team'], 'Rationale', 'submitted'
 )$$, 'applicant can submit a proposal directly');
 reset role;
-select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and title = 'New project proposal' and category = 'projects' and href = '/admin/projects/proposals/eb000000-0000-0000-0000-000000000001'), 1::bigint, 'eligible president receives a linked notification without an active session');
+select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and title = 'New project proposal' and category = 'projects' and href = (select '/admin/projects/proposals/' || id::text from public.project_proposals where title = 'Private proposal')), 1::bigint, 'eligible president receives a linked notification without an active session');
 select is((select count(*) from public.notifications where user_id in ('ea000000-0000-0000-0000-000000000002', 'ea000000-0000-0000-0000-000000000003', 'ea000000-0000-0000-0000-000000000004', 'ea000000-0000-0000-0000-000000000005') and title = 'New project proposal'), 0::bigint, 'opted-out, suspended, unverified and unbound accounts are excluded');
 select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000006' and title = 'New project proposal'), 0::bigint, 'applicant does not receive a reviewer notice');
 select is((select body from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and title = 'New project proposal'), 'A project proposal has been submitted for review.', 'notification body does not expose proposal details');
@@ -48,15 +48,15 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"ea000000-0000-0000-0000-000000000006","role":"authenticated","aal":"aal1"}', true);
 select lives_ok($$insert into public.project_proposals (proposer_id, title) values (auth.uid(), 'Draft')$$, 'applicant can save a draft');
 reset role;
-select is((select count(*) from public.notifications where href = '/admin/projects/proposals/eb000000-0000-0000-0000-000000000002'), 0::bigint, 'draft creates no notification');
+select is((select count(*) from public.notifications where href = (select '/admin/projects/proposals/' || id::text from public.project_proposals where title = 'Draft')), 0::bigint, 'draft creates no notification');
 set local role authenticated;
 select lives_ok($$update public.project_proposals set status = 'submitted', short_description = 'Summary', problem_statement = 'Problem', proposed_solution = 'Solution', objectives = array['Objective'], expected_outcomes = 'Outcome', technologies = array['SQL'], timeline = 'One month', milestones = array['Milestone'], required_skills = array['SQL'], proposed_team = array['Team'], submission_rationale = 'Rationale' where title = 'Draft'$$, 'applicant submits the draft');
 reset role;
-select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and href = '/admin/projects/proposals/eb000000-0000-0000-0000-000000000002'), 1::bigint, 'draft-to-submitted sends one notification');
+select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and href = (select '/admin/projects/proposals/' || id::text from public.project_proposals where title = 'Draft')), 1::bigint, 'draft-to-submitted sends one notification');
 update public.project_proposals set status = 'submitted' where title = 'Draft';
-select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and href = '/admin/projects/proposals/eb000000-0000-0000-0000-000000000002'), 1::bigint, 'repeated submitted status does not notify again');
+select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and href = (select '/admin/projects/proposals/' || id::text from public.project_proposals where title = 'Draft')), 1::bigint, 'repeated submitted status does not notify again');
 update public.project_proposals set status = 'under_review', reviewed_by = 'ea000000-0000-0000-0000-000000000001', reviewed_at = now() where title = 'Draft';
-select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and href = '/admin/projects/proposals/eb000000-0000-0000-0000-000000000002'), 1::bigint, 'entering review does not send a submission notification');
+select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and href = (select '/admin/projects/proposals/' || id::text from public.project_proposals where title = 'Draft')), 1::bigint, 'entering review does not send a submission notification');
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"ea000000-0000-0000-0000-000000000007","role":"authenticated","aal":"aal1"}', true);
@@ -70,8 +70,8 @@ select lives_ok($$insert into public.project_proposals (
   array['Team'], 'Rationale', 'submitted'
 )$$, 'eligible manager can submit a proposal');
 reset role;
-select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000007' and href = '/admin/projects/proposals/eb000000-0000-0000-0000-000000000003'), 0::bigint, 'manager is not notified as reviewer of own proposal');
-select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and href = '/admin/projects/proposals/eb000000-0000-0000-0000-000000000003'), 1::bigint, 'other eligible managers still receive notification');
+select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000007' and href = (select '/admin/projects/proposals/' || id::text from public.project_proposals where title = 'Manager proposal')), 0::bigint, 'manager is not notified as reviewer of own proposal');
+select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and href = (select '/admin/projects/proposals/' || id::text from public.project_proposals where title = 'Manager proposal')), 1::bigint, 'other eligible managers still receive notification');
 
 select * from finish();
 rollback;
