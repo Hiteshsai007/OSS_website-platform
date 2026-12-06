@@ -1,0 +1,83 @@
+begin;
+select plan(15);
+
+-- 01: unbound higher Secretary + bound Tech Lead; 02: disconnected GitHub;
+-- 03: suspended; 04: unverified email; 05: unbound Tech Lead;
+-- 06: bound Secretary + bound Tech Lead (highest role has no projects.manage);
+-- 07: opted out; 08: eligible Tech Lead with no sign-in session;
+-- 09: applicant; 10: project-scoped lead.
+insert into auth.users (id, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+select ('fa000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid,
+       'project-notify-' || n || '@example.test',
+       case when n = 4 then null else now() end, '{}'::jsonb, '{}'::jsonb, now(), now()
+from generate_series(1, 10) n;
+
+-- Historical assignments predate GitHub links and are deliberately unbound.
+insert into public.leadership_assignments(user_id, role_id)
+select ('fa000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid, r.id
+from (values (1, 'secretary'), (5, 'tech_lead')) as assignments(n, role_key)
+join public.roles r on r.key = assignments.role_key;
+
+insert into auth.identities(user_id, provider, provider_id, identity_data, created_at, updated_at)
+select ('fa000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid, 'github',
+       (940000000 + n)::text, '{}'::jsonb, now(), now()
+from generate_series(1, 8) n where n <> 5;
+insert into public.github_accounts(user_id, github_account_id, username, profile_url)
+select ('fa000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid,
+       940000000 + n, 'project-notify-' || n, 'https://github.com/project-notify-' || n
+from generate_series(1, 8) n where n <> 5;
+
+-- The binding trigger binds these new roles to the verified GitHub identities.
+insert into public.leadership_assignments(user_id, role_id)
+select ('fa000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid, r.id
+from (values (1, 'tech_lead'), (2, 'tech_lead'), (3, 'tech_lead'),
+             (4, 'tech_lead'), (6, 'secretary'), (6, 'tech_lead'),
+             (7, 'tech_lead'), (8, 'tech_lead')) as assignments(n, role_key)
+join public.roles r on r.key = assignments.role_key;
+update public.github_accounts set disconnected_at = now() where user_id = 'fa000000-0000-0000-0000-000000000002';
+update public.profiles set account_status = 'suspended' where id = 'fa000000-0000-0000-0000-000000000003';
+insert into public.notification_preferences (user_id, category, in_app_enabled, email_enabled)
+values ('fa000000-0000-0000-0000-000000000007', 'projects', false, false)
+on conflict (user_id, category) do update set in_app_enabled = false;
+
+insert into public.projects (id, slug, title, summary, description, category, status, visibility, source) values
+ ('fb000000-0000-0000-0000-000000000001', 'notify-no-lead', 'No lead project', 'Summary', 'Description', 'web', 'active', 'public', 'approved_external'),
+ ('fb000000-0000-0000-0000-000000000002', 'notify-has-lead', 'Lead project', 'Summary', 'Description', 'web', 'active', 'public', 'approved_external'),
+ ('fb000000-0000-0000-0000-000000000003', 'notify-actor', 'Actor project', 'Summary', 'Description', 'web', 'active', 'public', 'approved_external');
+insert into public.project_members(project_id, user_id, role, status)
+values ('fb000000-0000-0000-0000-000000000002', 'fa000000-0000-0000-0000-000000000010', 'lead', 'active');
+
+select is(public.rbac_effective_role('fa000000-0000-0000-0000-000000000001'), 'secretary', 'historical role is higher than the bound role');
+select is(public.rbac_github_eligible_role('fa000000-0000-0000-0000-000000000001'), 'tech_lead', 'prospective effective role ignores unbound higher assignment');
+select is(public.rbac_github_eligible_role('fa000000-0000-0000-0000-000000000006'), 'secretary', 'highest bound role wins instead of a union of grants');
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"fa000000-0000-0000-0000-000000000009","role":"authenticated","aal":"aal1"}', true);
+select lives_ok($$select public.submit_project_participation_request('fb000000-0000-0000-0000-000000000001', 'contributor', 'I would like to help build and test this project.')$$, 'applicant submits to a project with no lead');
+select lives_ok($$select public.submit_project_participation_request('fb000000-0000-0000-0000-000000000002', 'contributor', 'I would like to help build and test this project.')$$, 'applicant submits to a project with a lead');
+reset role;
+
+select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000001' and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000001/requests'), 1::bigint, 'bound Tech Lead receives fallback despite an unbound higher role');
+select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000008' and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000001/requests'), 1::bigint, 'prospectively eligible manager need not have an active session');
+select is((select count(*) from public.notifications where user_id in ('fa000000-0000-0000-0000-000000000002', 'fa000000-0000-0000-0000-000000000003', 'fa000000-0000-0000-0000-000000000004', 'fa000000-0000-0000-0000-000000000005', 'fa000000-0000-0000-0000-000000000006', 'fa000000-0000-0000-0000-000000000007') and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000001/requests'), 0::bigint, 'disconnected, suspended, unverified, unbound, higher non-manager and opted-out users receive no fallback');
+select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000010' and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000002/requests'), 1::bigint, 'project-scoped lead is notified');
+select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000001' and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000002/requests'), 0::bigint, 'global fallback remains disabled when a project lead exists');
+
+-- Actual review still requires a registered GitHub session and AAL2.
+insert into auth.sessions(id, user_id, created_at, updated_at) values ('fc000000-0000-0000-0000-000000000001', 'fa000000-0000-0000-0000-000000000001', now(), now());
+insert into public.rbac_github_sessions(session_id, user_id, github_account_id) values ('fc000000-0000-0000-0000-000000000001', 'fa000000-0000-0000-0000-000000000001', 940000001);
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"fa000000-0000-0000-0000-000000000001","session_id":"fc000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}', true);
+select ok(not public.can_review_project_participation('fb000000-0000-0000-0000-000000000001'), 'notification eligibility does not bypass MFA');
+select set_config('request.jwt.claims', '{"sub":"fa000000-0000-0000-0000-000000000001","session_id":"fc000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select ok(public.can_review_project_participation('fb000000-0000-0000-0000-000000000001'), 'same bound Tech Lead can review with a verified GitHub session and MFA');
+-- Give this caller AAL2 so the rejection tests the missing GitHub session,
+-- rather than passing solely because MFA is absent.
+select set_config('request.jwt.claims', '{"sub":"fa000000-0000-0000-0000-000000000008","role":"authenticated","aal":"aal2"}', true);
+select ok(not public.can_review_project_participation('fb000000-0000-0000-0000-000000000001'), 'prospective eligibility does not grant review without a GitHub session');
+select lives_ok($$select public.submit_project_participation_request('fb000000-0000-0000-0000-000000000003', 'contributor', 'I would like to help build and test this project.')$$, 'eligible manager may submit a request as an ordinary user');
+reset role;
+select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000008' and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000003/requests'), 0::bigint, 'applicant is not notified as their own reviewer');
+
+select * from finish();
+rollback;

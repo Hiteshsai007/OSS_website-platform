@@ -125,7 +125,7 @@ export async function submitRecruitmentApplicationAction(
       return { error: error.message };
     }
     if (error.code === "23505") {
-      return { error: "You have already applied for this recruitment cycle." };
+      return { error: "You already have an active application or cannot apply again yet." };
     }
     throw new Error(`Unable to submit recruitment application: ${error.message}`);
   }
@@ -137,5 +137,6 @@ export async function submitRecruitmentApplicationAction(
   }
 
   revalidatePath("/recruitment");
+  revalidatePath("/dashboard/membership");
   redirect("/recruitment?submitted=1");
 }

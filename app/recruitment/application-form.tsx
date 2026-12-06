@@ -54,6 +54,7 @@ export function RecruitmentApplicationForm({
           <span className="block text-sm font-medium">Interests</span>
           <Textarea maxLength={2000} name="interests" required />
         </label>
+        <p className="text-sm text-muted sm:col-span-2">No prior project or work experience? You can write “None yet” in those fields.</p>
         <TextAreaField label="Projects" maxLength={4000} name="projects" />
         <TextAreaField label="Experience" maxLength={4000} name="experience" />
         <TextAreaField label="Why do you want to join?" maxLength={4000} name="reason_for_joining" />
