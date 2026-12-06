@@ -1,51 +1,21 @@
-'use client';
-
-import { useEffect, useRef, type ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from "react";
+import "./hero-entrance.css";
 
 /**
  * Fades the hero content in without gating its visibility on JavaScript: the
- * markup is server-rendered and visible, GSAP is imported only in the browser
- * (so it stays out of the initial bundle), and reduced-motion visitors are left
- * untouched by checking the query before the animation starts.
+ * markup is server-rendered and visible, the entrance is a pure CSS keyframe
+ * animation whose `from` keyframe establishes the hidden starting state at the
+ * first paint (a script import can never re-hide already-painted content), and
+ * reduced-motion visitors skip the animation via the stylesheet's media query.
+ *
+ * Children opt in with `data-hero-animate` and can carry `heroStagger(index)`
+ * to enter in DOM order.
  */
 export function HeroEntrance({ children, className }: { children: ReactNode; className?: string }) {
-  const containerRef = useRef<HTMLDivElement>(null);
+  return <div className={className ? `hero-entrance ${className}` : "hero-entrance"}>{children}</div>;
+}
 
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return undefined;
-    // Registering the positive preference means the tween only runs for
-    // `no-preference`; reduced-motion visitors never see the animation.
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined;
-
-    let cancelled = false;
-    let revert: (() => void) | undefined;
-
-    void import('gsap').then(({ default: gsap }) => {
-      if (cancelled) return;
-      const media = gsap.matchMedia();
-      media.add('(prefers-reduced-motion: no-preference)', () => {
-        gsap.from(container.querySelectorAll('[data-hero-animate]'), {
-          y: 18,
-          autoAlpha: 0,
-          duration: 0.65,
-          stagger: 0.08,
-          ease: 'power3.out',
-          clearProps: 'transform,visibility,opacity'
-        });
-      });
-      revert = () => media.revert();
-    });
-
-    return () => {
-      cancelled = true;
-      revert?.();
-    };
-  }, []);
-
-  return (
-    <div ref={containerRef} className={className}>
-      {children}
-    </div>
-  );
+/** Stagger style for a `data-hero-animate` element; index 0 enters first. */
+export function heroStagger(index: number): CSSProperties {
+  return { "--hero-index": index } as unknown as CSSProperties;
 }

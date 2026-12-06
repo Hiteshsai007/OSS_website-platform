@@ -3,7 +3,7 @@
 import { useEffect, useRef, useSyncExternalStore, type CSSProperties } from 'react';
 import { draw, frame, init, sampler, storage, surface, target, uniforms, type Draw } from 'vgpu';
 import { prepareShader } from '@vgpu/wgsl/prepare';
-import { cssColorToRgb } from '@/lib/css-color';
+import { cssColorToRgba } from '@/lib/css-color';
 import './AeroShards.css';
 
 type CompileSig = Parameters<Draw['compile']>[0];
@@ -819,11 +819,13 @@ const smoother = (x: number) => {
 const parseColor = (value: string, fallback: [number, number, number] | null): [number, number, number] | null => {
   if (!value || value === 'transparent') return null;
   // Parse the author string directly instead of round-tripping it through a
-  // canvas `fillStyle`, which would make props a DOM sink.
-  const rgb = cssColorToRgb(value);
-  if (!rgb) return fallback;
-  if (/^(transparent|rgba?\([^)]*,\s*0(\.0+)?\s*\))$/i.test(value.trim())) return null;
-  return rgb;
+  // canvas `fillStyle`, which would make props a DOM sink. The parser returns
+  // the alpha alongside the channels (including space-separated `r g b / a`
+  // syntax), so zero-alpha colours stay transparent and opaque ones survive.
+  const rgba = cssColorToRgba(value);
+  if (!rgba) return fallback;
+  if (rgba[3] <= 0) return null;
+  return [rgba[0], rgba[1], rgba[2]];
 };
 
 const prefersReduced = () =>
@@ -1094,13 +1096,20 @@ export default function AeroShards({
     dpr: Math.max(0.5, dpr)
   };
   const settingsRef = useRef(settings);
+  const staticRedrawRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     onErrorRef.current = onError;
   }, [onError]);
 
   useEffect(() => {
+    const previous = settingsRef.current;
     settingsRef.current = settings;
+    // The reduced-motion fallback draws a single static frame and stops, so
+    // scene-changing settings must invalidate it and queue one redraw frame.
+    if (previous.count !== settings.count || previous.lightMode !== settings.lightMode) {
+      staticRedrawRef.current?.();
+    }
   });
 
   useEffect(() => {
@@ -1167,6 +1176,12 @@ export default function AeroShards({
           drawFrame(now);
         });
       };
+      // Lets the settings commit above invalidate the static scene (count or
+      // auto-theme changes) without restarting continuous animation.
+      staticRedrawRef.current = queueStaticFrame;
+      cleanups.push(() => {
+        staticRedrawRef.current = null;
+      });
 
       const resize2d = () => {
         const s = settingsRef.current;
@@ -2466,7 +2481,13 @@ export default function AeroShards({
         if (moving) {
           state.clock += dt;
         }
-        if (state.introAt < 0) state.introAt = state.clock;
+        if (state.introAt < 0) {
+          // A paused mount must show the settled scene right away instead of
+          // freezing at the intro's first frame; an unpaused start keeps the
+          // full intro. Pausing a scene that is already visible just freezes
+          // the clock above, leaving the current pose untouched.
+          state.introAt = s.paused ? state.clock - (INTRO_SECONDS + 1) : state.clock;
+        }
         if (state.shards.length !== s.count) {
           state.shards = createShards(s.count, 1337);
           state.order = [];
@@ -2622,7 +2643,7 @@ export default function AeroShards({
           state.holding = false;
           return;
         }
-        if (!state.holding && s.pulseOnClick && state.pressPoint) {
+        if (!state.holding && s.pulseOnClick && !prefersReduced() && s.mouseInteraction && state.pressPoint) {
           const aspect = output.size[0] / Math.max(output.size[1], 1);
           state.rings.push({
             x: (state.pressPoint[0] * 2 - 1) * aspect,
@@ -2678,5 +2699,12 @@ export default function AeroShards({
     };
   }, []);
 
-  return <div ref={containerRef} className={[ROOT, className].filter(Boolean).join(' ')} style={style} />;
+  return (
+    <div
+      ref={containerRef}
+      className={[ROOT, className].filter(Boolean).join(' ')}
+      data-paused={paused ? '' : undefined}
+      style={style}
+    />
+  );
 }

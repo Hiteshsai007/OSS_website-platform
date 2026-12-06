@@ -1124,3 +1124,18 @@
     translate: -8px -22px;
   }
 }
+
+/*
+ * CSS must answer the live reduced-motion preference on its own: the
+ * `data-motion` attribute is server-rendered and the engine only removes it
+ * after hydration, so decorative animations and hover transitions are disabled
+ * here for visitors who prefer reduced motion.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .magic-bento *,
+  .magic-bento *::before,
+  .magic-bento *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
