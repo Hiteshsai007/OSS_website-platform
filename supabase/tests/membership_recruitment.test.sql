@@ -60,9 +60,14 @@ select ok((select can_apply from public.get_membership_recruitment_intake()), 'r
 select lives_ok($$select pg_temp.apply_for_membership()$$, 'granted applicant can submit again in the same continuous intake');
 select throws_ok($$select pg_temp.apply_for_membership()$$, '22023', 'You have already applied for this recruitment cycle', 'reapplication grant does not permit multiple active applications');
 select is((select count(*) from public.get_my_recruitment_applications()), 2::bigint, 'past rejected application remains in history');
+select pg_temp.test_set_claims('request.jwt.claims','{"sub":"ab000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',true);
+select lives_ok($$select public.review_recruitment_application(pg_temp.application_for('ab000000-0000-0000-0000-000000000003'), 'rejected')$$, 'second application can be rejected');
+select pg_temp.test_set_claims('request.jwt.claims','{"sub":"ab000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',true);
+select throws_ok($$select pg_temp.apply_for_membership()$$, '22023', 'An administrator must allow you to apply again', 'a consumed permission cannot be reused after another rejection');
 
 select pg_temp.test_set_claims('request.jwt.claims','{"sub":"ab000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',true);
 select lives_ok($$select pg_temp.apply_for_membership()$$, 'second user applies');
+select is((select count(*) from public.recruitment_progress_signals), 1::bigint, 'applicant cannot read another user progress signal even when it exists');
 select pg_temp.test_set_claims('request.jwt.claims','{"sub":"ab000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',true);
 select lives_ok($$select public.review_recruitment_application(pg_temp.application_for('ab000000-0000-0000-0000-000000000004'), 'initial_screening')$$, 'manager starts second review');
 select lives_ok($$select public.review_recruitment_application(pg_temp.application_for('ab000000-0000-0000-0000-000000000004'), 'shortlisted')$$, 'manager shortlists applicant');
@@ -76,6 +81,7 @@ select is((select status from public.memberships where user_id='ab000000-0000-00
 select is((select expires_at from public.memberships where user_id='ab000000-0000-0000-0000-000000000004'), ((current_date+366)::timestamp at time zone 'UTC'), 'membership expires after the chosen last active date');
 select is((select count(*) from public.membership_history where user_id='ab000000-0000-0000-0000-000000000004' and new_status='active'), 1::bigint, 'approval records membership history');
 select ok(exists(select 1 from public.audit_logs where action='membership.recruitment_approved' and actor_id='ab000000-0000-0000-0000-000000000001'), 'approval records audit event');
+select ok(exists(select 1 from public.notifications where user_id='ab000000-0000-0000-0000-000000000004' and title='Recruitment decision available'), 'applicant receives a notification for approval');
 set local role authenticated;
 select pg_temp.test_set_claims('request.jwt.claims','{"sub":"ab000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',true);
 select is((select status from public.get_my_membership_recruitment_progress()), 'selected', 'approved applicant sees selection');
@@ -98,6 +104,20 @@ select throws_ok($$select public.approve_recruitment_membership(pg_temp.applicat
 reset role;
 select is((select status from public.memberships where user_id='ab000000-0000-0000-0000-000000000005'), 'suspended', 'suspension is preserved');
 select is((select status from public.recruitment_applications where applicant_id='ab000000-0000-0000-0000-000000000005'), 'shortlisted', 'failed activation rolls back selection');
+update public.memberships set status='revoked' where user_id='ab000000-0000-0000-0000-000000000005';
+set local role authenticated;
+select pg_temp.test_set_claims('request.jwt.claims','{"sub":"ab000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',true);
+select throws_ok($$select public.approve_recruitment_membership(pg_temp.application_for('ab000000-0000-0000-0000-000000000005'), current_date+365)$$, '22023', 'Existing membership cannot be activated through recruitment', 'approval cannot override a revocation');
+reset role;
+select is((select status from public.memberships where user_id='ab000000-0000-0000-0000-000000000005'), 'revoked', 'revocation is preserved');
+-- A privileged decision-maker cannot activate their own membership.
+set local role authenticated;
+select pg_temp.test_set_claims('request.jwt.claims','{"sub":"ab000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',true);
+select lives_ok($$select pg_temp.apply_for_membership()$$, 'decision maker may submit an application');
+select lives_ok($$select public.review_recruitment_application(pg_temp.application_for('ab000000-0000-0000-0000-000000000001'), 'initial_screening')$$, 'self application can enter screening');
+select lives_ok($$select public.review_recruitment_application(pg_temp.application_for('ab000000-0000-0000-0000-000000000001'), 'shortlisted')$$, 'self application can be shortlisted');
+select throws_ok($$select public.approve_recruitment_membership(pg_temp.application_for('ab000000-0000-0000-0000-000000000001'), current_date+365)$$, '42501', 'You cannot approve your own application', 'decision maker cannot approve their own application');
+reset role;
 select ok(exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='recruitment_progress_signals'), 'private progress signals are published for realtime');
 select * from finish();
 rollback;

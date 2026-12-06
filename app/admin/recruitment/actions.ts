@@ -226,8 +226,11 @@ export async function reviewRecruitmentApplicationAction(
     ? await requireRecruitmentDecisionMaker()
     : await requireRecruitmentManager();
   const expiration = formString(formData, "membership_expiration_date");
-  if (status.data === "selected" && (!/^\d{4}-\d{2}-\d{2}$/.test(expiration) || Number.isNaN(new Date(`${expiration}T00:00:00Z`).getTime()))) {
-    return { error: "Choose a valid membership expiration date." };
+  if (status.data === "selected") {
+    const date = new Date(`${expiration}T00:00:00Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(expiration) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== expiration) {
+      return { error: "Choose a valid membership expiration date." };
+    }
   }
   const { data, error } = status.data === "selected"
     ? await supabase.rpc("approve_recruitment_membership", {

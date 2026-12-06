@@ -46,6 +46,21 @@ describe("membership application progress", () => {
     expect(screen.getByText(/membership is not currently active/)).toBeInTheDocument();
   });
 
+  it("marks skipped interviews as not required when membership is approved", () => {
+    render(<RecruitmentProgress membershipActive application={{ ...application, status: "selected", visited_statuses: ["submitted", "initial_screening", "shortlisted", "selected"] }} />);
+    expect(screen.getByText("Current stage:")).toHaveTextContent("Approved");
+    const rows = within(screen.getByRole("list", { name: "Application stages" })).getAllByRole("listitem");
+    expect(rows[3]).toHaveTextContent("Interview scheduledNot required");
+    expect(rows[5]).toHaveTextContent("ApprovedCurrent");
+  });
+
+  it("uses actual history when showing stages reached before rejection", () => {
+    render(<RecruitmentProgress application={{ ...application, status: "rejected", visited_statuses: ["submitted", "initial_screening", "rejected"] }} />);
+    const rows = within(screen.getByRole("list", { name: "Application stages" })).getAllByRole("listitem");
+    expect(rows[1]).toHaveTextContent("Under reviewCompleted");
+    expect(rows[2]).toHaveTextContent("ShortlistedNot reached");
+  });
+
   it("refreshes while visible and stops when hidden or unmounted", () => {
     vi.useFakeTimers();
     refresh.mockClear();

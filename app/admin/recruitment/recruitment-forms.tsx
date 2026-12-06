@@ -123,13 +123,11 @@ export function RecruitmentStatusControl({
   applicationId,
   status,
   label,
-  canMakeFinalDecision,
   interviewScheduled,
 }: {
   applicationId: string;
   status: string;
   label: string;
-  canMakeFinalDecision?: boolean;
   interviewScheduled?: boolean;
 }) {
   const action = reviewRecruitmentApplicationAction.bind(null, applicationId);
@@ -156,12 +154,10 @@ export function RecruitmentStatusControl({
           <input className={inputClass} name="membership_expiration_date" required type="date" />
         </label>
       )}
-      {canMakeFinalDecision && (
-        <label className="mb-3 block text-sm font-medium">
-          Decision note (optional)
-          <textarea className={textAreaClass} maxLength={2000} name="note" />
-        </label>
-      )}
+      <label className="mb-3 block text-sm font-medium">
+        Internal review note (optional)
+        <textarea className={textAreaClass} maxLength={2000} name="note" />
+      </label>
       <button
         className="rounded-md bg-[#1f6f3a] px-3 py-2 text-xs font-semibold text-white hover:bg-[#238636] disabled:opacity-60"
         disabled={pending}

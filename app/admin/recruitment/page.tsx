@@ -392,7 +392,6 @@ function RecruitmentApplicationCard({
           {canMakeFinalDecision && !["selected", "rejected"].includes(application.status) && (
             <RecruitmentStatusControl
               applicationId={application.application_id}
-              canMakeFinalDecision
               label="Reject application"
               status="rejected"
             />
@@ -400,7 +399,6 @@ function RecruitmentApplicationCard({
           {["shortlisted", "interview_completed"].includes(application.status) && canMakeFinalDecision && (
             <RecruitmentStatusControl
               applicationId={application.application_id}
-              canMakeFinalDecision
               label="Approve membership"
               status="selected"
             />
