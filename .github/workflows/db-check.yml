@@ -113,7 +113,20 @@ jobs:
 
       - name: Run pgTAP RLS and schema tests
         if: steps.detect.outputs.db == 'true'
-        run: supabase test db
+        run: |
+          set +e
+          set -o pipefail
+          supabase test db 2>&1 | tee /tmp/supabase-test-output.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            # Surface the pgTAP summary in the check annotations as well as logs.
+            summary=$(tail -80 /tmp/supabase-test-output.log)
+            summary=${summary//'%'/'%25'}
+            summary=${summary//$'\r'/'%0D'}
+            summary=${summary//$'\n'/'%0A'}
+            echo "::error title=Database test failure::$summary"
+          fi
+          exit "$status"
 
       - name: Stop the local Supabase stack
         if: always() && steps.detect.outputs.db == 'true'
