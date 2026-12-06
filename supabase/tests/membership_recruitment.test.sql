@@ -68,6 +68,17 @@ select throws_ok($$select pg_temp.apply_for_membership()$$, '22023', 'An adminis
 select pg_temp.test_set_claims('request.jwt.claims','{"sub":"ab000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',true);
 select lives_ok($$select pg_temp.apply_for_membership()$$, 'second user applies');
 select is((select count(*) from public.recruitment_progress_signals), 1::bigint, 'applicant cannot read another user progress signal even when it exists');
+reset role;
+insert into public.recruitment_cycles(id, name, opens_on, closes_on, status) values
+  ('ac000000-0000-0000-0000-000000000001', 'Legacy cycle', current_date, current_date + 30, 'open');
+set local role authenticated;
+select pg_temp.test_set_claims('request.jwt.claims','{"sub":"ab000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',true);
+select throws_ok($$select public.submit_recruitment_application('ac000000-0000-0000-0000-000000000001',
+  'Example Applicant', 'external', '', '', '', '', '+1 555 555 0100', '', '',
+  'Testing', 'Open source', 'Test project', 'Volunteer experience',
+  'I would like to contribute to the club.', 'I can help with testing and documentation.',
+  null, 'Technology', 'Weekends')$$, '22023', 'You have already applied for this recruitment cycle',
+  'active application prevents submission through a different legacy cycle');
 select pg_temp.test_set_claims('request.jwt.claims','{"sub":"ab000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',true);
 select lives_ok($$select public.review_recruitment_application(pg_temp.application_for('ab000000-0000-0000-0000-000000000004'), 'initial_screening')$$, 'manager starts second review');
 select lives_ok($$select public.review_recruitment_application(pg_temp.application_for('ab000000-0000-0000-0000-000000000004'), 'shortlisted')$$, 'manager shortlists applicant');
