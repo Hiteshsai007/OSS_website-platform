@@ -1,5 +1,5 @@
 begin;
-select plan(15);
+select no_plan();
 
 -- 01: unbound higher Secretary + bound Tech Lead; 02: disconnected GitHub;
 -- 03: suspended; 04: unverified email; 05: unbound Tech Lead;
@@ -43,9 +43,11 @@ on conflict (user_id, category) do update set in_app_enabled = false;
 insert into public.projects (id, slug, title, summary, description, category, status, visibility, source) values
  ('fb000000-0000-0000-0000-000000000001', 'notify-no-lead', 'No lead project', 'Summary', 'Description', 'web', 'active', 'public', 'approved_external'),
  ('fb000000-0000-0000-0000-000000000002', 'notify-has-lead', 'Lead project', 'Summary', 'Description', 'web', 'active', 'public', 'approved_external'),
- ('fb000000-0000-0000-0000-000000000003', 'notify-actor', 'Actor project', 'Summary', 'Description', 'web', 'active', 'public', 'approved_external');
+ ('fb000000-0000-0000-0000-000000000003', 'notify-actor', 'Actor project', 'Summary', 'Description', 'web', 'active', 'public', 'approved_external'),
+ ('fb000000-0000-0000-0000-000000000004', 'notify-unverified-lead', 'Unverified lead project', 'Summary', 'Description', 'web', 'active', 'public', 'approved_external');
 insert into public.project_members(project_id, user_id, role, status)
-values ('fb000000-0000-0000-0000-000000000002', 'fa000000-0000-0000-0000-000000000010', 'lead', 'active');
+values ('fb000000-0000-0000-0000-000000000002', 'fa000000-0000-0000-0000-000000000010', 'lead', 'active'),
+       ('fb000000-0000-0000-0000-000000000004', 'fa000000-0000-0000-0000-000000000004', 'lead', 'active');
 
 select is(public.rbac_effective_role('fa000000-0000-0000-0000-000000000001'), 'secretary', 'historical role is higher than the bound role');
 select is(public.rbac_github_eligible_role('fa000000-0000-0000-0000-000000000001'), 'tech_lead', 'prospective effective role ignores unbound higher assignment');
@@ -55,6 +57,7 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"fa000000-0000-0000-0000-000000000009","role":"authenticated","aal":"aal1"}', true);
 select lives_ok($$select public.submit_project_participation_request('fb000000-0000-0000-0000-000000000001', 'contributor', 'I would like to help build and test this project.')$$, 'applicant submits to a project with no lead');
 select lives_ok($$select public.submit_project_participation_request('fb000000-0000-0000-0000-000000000002', 'contributor', 'I would like to help build and test this project.')$$, 'applicant submits to a project with a lead');
+select lives_ok($$select public.submit_project_participation_request('fb000000-0000-0000-0000-000000000004', 'contributor', 'I would like to help build and test this project.')$$, 'applicant submits to project with an unverified lead');
 reset role;
 
 select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000001' and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000001/requests'), 1::bigint, 'bound Tech Lead receives fallback despite an unbound higher role');
@@ -62,6 +65,30 @@ select is((select count(*) from public.notifications where user_id = 'fa000000-0
 select is((select count(*) from public.notifications where user_id in ('fa000000-0000-0000-0000-000000000002', 'fa000000-0000-0000-0000-000000000003', 'fa000000-0000-0000-0000-000000000004', 'fa000000-0000-0000-0000-000000000005', 'fa000000-0000-0000-0000-000000000006', 'fa000000-0000-0000-0000-000000000007') and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000001/requests'), 0::bigint, 'disconnected, suspended, unverified, unbound, higher non-manager and opted-out users receive no fallback');
 select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000010' and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000002/requests'), 1::bigint, 'project-scoped lead is notified');
 select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000001' and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000002/requests'), 0::bigint, 'global fallback remains disabled when a project lead exists');
+
+select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000004' and title = 'New project participation request' and href like '%000000000004/requests'), 0::bigint, 'unverified project lead receives no reviewer notice');
+select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000001' and title = 'New project participation request' and href like '%000000000004/requests'), 1::bigint, 'eligible global reviewer receives fallback when lead is unverified');
+select is((select priority from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000010' and title = 'New project participation request'), 'important', 'project reviewer notice is important');
+-- A malformed historical notice must fail closed, not leak to its owner.
+insert into public.notifications (user_id, category, title, body, href) values
+ ('fa000000-0000-0000-0000-000000000010', 'projects', 'New project participation request', 'Malformed private notice', '/dashboard/projects/not-a-uuid/requests'),
+ ('fa000000-0000-0000-0000-000000000010', 'projects', 'Personal notice', 'Personal notice visible', '/dashboard/projects');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"fa000000-0000-0000-0000-000000000010","role":"authenticated","aal":"aal1"}', true);
+select is((select count(*) from public.notifications where title = 'New project participation request'), 0::bigint, 'lead cannot view reviewer details without MFA');
+select is((select count(*) from public.notifications where title = 'Personal notice'), 1::bigint, 'personal notice remains visible without reviewer MFA');
+select set_config('request.jwt.claims', '{"sub":"fa000000-0000-0000-0000-000000000010","role":"authenticated","aal":"aal2"}', true);
+select is((select count(*) from public.notifications where title = 'New project participation request'), 1::bigint, 'authorized lead can view only correctly scoped reviewer notice');
+select ok((public.export_my_personal_data() -> 'notifications')::text like '%Lead project%' and (public.export_my_personal_data() -> 'notifications')::text not like '%Malformed private notice%', 'export includes authorized reviewer notice but rejects malformed scope');
+select throws_ok($$update public.notifications set priority = 'critical' where title = 'Personal notice'$$, '42501', null, 'recipient cannot forge priority');
+reset role;
+update public.project_members set role = 'contributor' where project_id = 'fb000000-0000-0000-0000-000000000002' and user_id = 'fa000000-0000-0000-0000-000000000010';
+set local role authenticated;
+select is((select count(*) from public.notifications where title = 'New project participation request'), 0::bigint, 'former lead loses access to existing reviewer notice');
+select ok((public.export_my_personal_data() -> 'notifications')::text not like '%Lead project%' and (public.export_my_personal_data() -> 'notifications')::text like '%Personal notice visible%', 'export applies the same current project authorization');
+select lives_ok($$update public.notifications set read_at = now() where title = 'New project participation request'$$, 'former lead cannot update hidden notice');
+reset role;
+select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000010' and title = 'New project participation request' and read_at is not null), 0::bigint, 'hidden notice was not modified');
 
 -- Actual review still requires a registered GitHub session and AAL2.
 insert into auth.sessions(id, user_id, created_at, updated_at) values ('fc000000-0000-0000-0000-000000000001', 'fa000000-0000-0000-0000-000000000001', now(), now());
