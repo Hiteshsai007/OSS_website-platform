@@ -28,6 +28,7 @@ export default async function AdminEventEngagementPage({
       backLabel={`Back to ${event.title}`}
       description="Manage anonymous and identified feedback forms, consent-aware gallery albums, bulk uploads, and photo removal requests."
       eyebrow="Event Engagement"
+      showHeader={false}
       title={`${event.title} — Feedback & Gallery`}
     >
       <div className="mt-8">

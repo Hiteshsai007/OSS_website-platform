@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -10,10 +11,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export interface AuthSessionAccount {
+  /** Server-checked has_permission('admin.access'); never an authorization grant. */
+  canAccessAdmin?: boolean;
   user: {
     id: string;
     email: string | null;
@@ -94,30 +97,36 @@ export function notifyAuthSessionChanged(action: AuthSessionChangeAction = "refr
   }
 }
 
-async function fetchAuthSessionAccount(): Promise<AuthSessionAccount | null> {
-  if (typeof fetch !== "function") {
-    return null;
+type SessionLookup =
+  | { kind: "authenticated"; account: AuthSessionAccount }
+  | { kind: "invalid" }
+  | { kind: "unavailable" };
+
+async function fetchAuthSessionAccount(): Promise<SessionLookup> {
+  if (typeof fetch !== "function") return { kind: "unavailable" };
+
+  try {
+    const response = await fetch("/api/auth/me", {
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+
+    // Account guard denials include signed-out, MFA-required, unverified and
+    // restricted accounts. Never retain identity UI for a confirmed denial.
+    if (response.status === 401 || response.status === 403) return { kind: "invalid" };
+    if (!response.ok) return { kind: "unavailable" };
+
+    const payload = (await response.json().catch(() => null)) as {
+      success?: boolean;
+      data?: AuthSessionAccount;
+    } | null;
+    if (payload?.success && typeof payload.data?.user?.id === "string" && payload.data.user.id) {
+      return { kind: "authenticated", account: payload.data };
+    }
+  } catch {
+    // Network failures do not prove that the session is invalid.
   }
-
-  const response = await fetch("/api/auth/me", {
-    credentials: "same-origin",
-    cache: "no-store",
-  });
-
-  if (!response?.ok) {
-    return null;
-  }
-
-  const payload = (await response.json().catch(() => null)) as {
-    success?: boolean;
-    data?: AuthSessionAccount;
-  } | null;
-
-  if (payload?.success && payload.data?.user) {
-    return payload.data;
-  }
-
-  return null;
+  return { kind: "unavailable" };
 }
 
 function useAuthSessionState(options?: { syncRouter?: boolean }): AuthSessionContextValue {
@@ -131,31 +140,34 @@ function useAuthSessionState(options?: { syncRouter?: boolean }): AuthSessionCon
   const [account, setAccount] = useState<AuthSessionAccount | null>(null);
   const generationRef = useRef(0);
   const mountedRef = useRef(true);
+  const verifiedUserIdRef = useRef<string | null>(null);
 
   const loadSession = useCallback(async () => {
     const generation = ++generationRef.current;
+    // Hide privileged navigation while its database decision is refreshed.
+    setAccount((current) => current?.canAccessAdmin ? { ...current, canAccessAdmin: false } : current);
 
-    try {
-      const nextAccount = await fetchAuthSessionAccount();
-      if (!mountedRef.current || generation !== generationRef.current) return;
+    const result = await fetchAuthSessionAccount();
+    if (!mountedRef.current || generation !== generationRef.current) return;
 
-      if (nextAccount) {
-        setAccount(nextAccount);
-        setStatus("authenticated");
-      } else {
-        setAccount(null);
-        setStatus("unauthenticated");
-      }
-    } catch {
-      if (!mountedRef.current || generation !== generationRef.current) return;
+    if (result.kind === "authenticated") {
+      verifiedUserIdRef.current = result.account.user.id;
+      setAccount(result.account);
+      setStatus("authenticated");
+    } else if (result.kind === "invalid") {
+      verifiedUserIdRef.current = null;
       setAccount(null);
       setStatus("unauthenticated");
+    } else {
+      // Preserve the known account on transient failures but leave admin hidden.
+      setStatus((current) => current === "loading" ? "unauthenticated" : current);
     }
   }, []);
 
   const clearSession = useCallback(
     (clearOptions?: { redirectTo?: string }) => {
       generationRef.current += 1;
+      verifiedUserIdRef.current = null;
       setAccount(null);
       setStatus("unauthenticated");
       notifyAuthSessionChanged("signed_out");
@@ -178,11 +190,12 @@ function useAuthSessionState(options?: { syncRouter?: boolean }): AuthSessionCon
     }, 0);
 
     const supabase = createSupabaseBrowserClient();
-    const subscription = supabase?.auth.onAuthStateChange((event) => {
+    const subscription = supabase?.auth.onAuthStateChange((event, session) => {
       if (!mountedRef.current) return;
 
       if (event === "SIGNED_OUT") {
         generationRef.current += 1;
+        verifiedUserIdRef.current = null;
         setAccount(null);
         setStatus("unauthenticated");
         if (syncRouter) {
@@ -191,7 +204,14 @@ function useAuthSessionState(options?: { syncRouter?: boolean }): AuthSessionCon
         return;
       }
 
-      if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "TOKEN_REFRESHED") {
+      if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "TOKEN_REFRESHED" || event === "MFA_CHALLENGE_VERIFIED") {
+        // A sign-in may switch users; do not retain the previous identity if
+        // the new session lookup fails.
+        if (event === "SIGNED_IN" && (!session?.user?.id || session.user.id !== verifiedUserIdRef.current)) {
+          verifiedUserIdRef.current = null;
+          setAccount(null);
+          setStatus("loading");
+        }
         void loadSession();
         if (syncRouter && event === "SIGNED_IN") {
           routerRef.current.refresh();
@@ -205,14 +225,24 @@ function useAuthSessionState(options?: { syncRouter?: boolean }): AuthSessionCon
       const action = custom.detail?.action ?? "refresh";
       if (action === "signed_out") {
         generationRef.current += 1;
+        verifiedUserIdRef.current = null;
         setAccount(null);
         setStatus("unauthenticated");
       } else {
+        if (action === "signed_in") {
+          verifiedUserIdRef.current = null;
+          setAccount(null);
+          setStatus("loading");
+        }
         void loadSession();
       }
     }
 
     window.addEventListener(AUTH_SESSION_EVENT, handleSessionEvent);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") void loadSession();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     let channel: BroadcastChannel | null = null;
     if (typeof BroadcastChannel !== "undefined") {
@@ -223,12 +253,18 @@ function useAuthSessionState(options?: { syncRouter?: boolean }): AuthSessionCon
           const action = message.data?.action ?? "refresh";
           if (action === "signed_out") {
             generationRef.current += 1;
+            verifiedUserIdRef.current = null;
             setAccount(null);
             setStatus("unauthenticated");
             if (syncRouter) {
               routerRef.current.refresh();
             }
           } else {
+            if (action === "signed_in") {
+              verifiedUserIdRef.current = null;
+              setAccount(null);
+              setStatus("loading");
+            }
             void loadSession();
             if (syncRouter && action === "signed_in") {
               routerRef.current.refresh();
@@ -245,6 +281,7 @@ function useAuthSessionState(options?: { syncRouter?: boolean }): AuthSessionCon
       clearTimeout(initialLoadTimer);
       subscription?.data.subscription.unsubscribe();
       window.removeEventListener(AUTH_SESSION_EVENT, handleSessionEvent);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       channel?.close();
     };
   }, [loadSession, syncRouter]);
@@ -264,9 +301,26 @@ function useAuthSessionState(options?: { syncRouter?: boolean }): AuthSessionCon
 
 const AuthSessionContext = createContext<AuthSessionContextValue | null>(null);
 
+function SessionRouteRefresh({ refresh }: { refresh: () => Promise<void> }) {
+  const pathname = usePathname();
+  const previousPathname = useRef(pathname);
+  useEffect(() => {
+    if (previousPathname.current !== pathname) {
+      previousPathname.current = pathname;
+      void refresh();
+    }
+  }, [pathname, refresh]);
+  return null;
+}
+
 export function AuthSessionProvider({ children }: { children: ReactNode }) {
   const value = useAuthSessionState({ syncRouter: true });
-  return <AuthSessionContext.Provider value={value}>{children}</AuthSessionContext.Provider>;
+  return (
+    <AuthSessionContext.Provider value={value}>
+      <Suspense fallback={null}><SessionRouteRefresh refresh={value.refreshSession} /></Suspense>
+      {children}
+    </AuthSessionContext.Provider>
+  );
 }
 
 /**
@@ -285,30 +339,31 @@ function useStandaloneFallbackSession(enabled: boolean): AuthSessionContextValue
   const [account, setAccount] = useState<AuthSessionAccount | null>(null);
   const generationRef = useRef(0);
   const mountedRef = useRef(true);
+  const verifiedUserIdRef = useRef<string | null>(null);
 
   const loadSession = useCallback(async () => {
     if (!enabled) return;
     const generation = ++generationRef.current;
+    setAccount((current) => current?.canAccessAdmin ? { ...current, canAccessAdmin: false } : current);
 
-    try {
-      const nextAccount = await fetchAuthSessionAccount();
-      if (!mountedRef.current || generation !== generationRef.current) return;
-      if (nextAccount) {
-        setAccount(nextAccount);
-        setStatus("authenticated");
-      } else {
-        setAccount(null);
-        setStatus("unauthenticated");
-      }
-    } catch {
-      if (!mountedRef.current || generation !== generationRef.current) return;
+    const result = await fetchAuthSessionAccount();
+    if (!mountedRef.current || generation !== generationRef.current) return;
+    if (result.kind === "authenticated") {
+      verifiedUserIdRef.current = result.account.user.id;
+      setAccount(result.account);
+      setStatus("authenticated");
+    } else if (result.kind === "invalid") {
+      verifiedUserIdRef.current = null;
       setAccount(null);
       setStatus("unauthenticated");
+    } else {
+      setStatus((current) => current === "loading" ? "unauthenticated" : current);
     }
   }, [enabled]);
 
   const clearSession = useCallback(() => {
     generationRef.current += 1;
+    verifiedUserIdRef.current = null;
     setAccount(null);
     setStatus("unauthenticated");
     notifyAuthSessionChanged("signed_out");
@@ -324,17 +379,24 @@ function useStandaloneFallbackSession(enabled: boolean): AuthSessionContextValue
     }, 0);
 
     const supabase = createSupabaseBrowserClient();
-    const subscription = supabase?.auth.onAuthStateChange((event) => {
+    const subscription = supabase?.auth.onAuthStateChange((event, session) => {
       if (!mountedRef.current) return;
       if (event === "SIGNED_OUT") {
         generationRef.current += 1;
+        verifiedUserIdRef.current = null;
         setAccount(null);
         setStatus("unauthenticated");
       } else if (
         event === "SIGNED_IN"
         || event === "USER_UPDATED"
         || event === "TOKEN_REFRESHED"
+        || event === "MFA_CHALLENGE_VERIFIED"
       ) {
+        if (event === "SIGNED_IN" && (!session?.user?.id || session.user.id !== verifiedUserIdRef.current)) {
+          verifiedUserIdRef.current = null;
+          setAccount(null);
+          setStatus("loading");
+        }
         void loadSession();
       }
     });
@@ -344,9 +406,15 @@ function useStandaloneFallbackSession(enabled: boolean): AuthSessionContextValue
       const custom = event as CustomEvent<{ action?: AuthSessionChangeAction }>;
       if (custom.detail?.action === "signed_out") {
         generationRef.current += 1;
+        verifiedUserIdRef.current = null;
         setAccount(null);
         setStatus("unauthenticated");
       } else {
+        if (custom.detail?.action === "signed_in") {
+          verifiedUserIdRef.current = null;
+          setAccount(null);
+          setStatus("loading");
+        }
         void loadSession();
       }
     }

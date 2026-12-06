@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
+import { SiteHeader } from "@/components/layout/site-header";
 import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
 
 export const instant = false;
@@ -22,5 +23,5 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     redirect("/dashboard");
   }
 
-  return <>{children}</>;
+  return <><SiteHeader />{children}</>;
 }
