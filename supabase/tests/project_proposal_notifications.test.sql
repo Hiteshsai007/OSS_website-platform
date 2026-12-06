@@ -30,11 +30,11 @@ select ok(not has_function_privilege('authenticated', 'public.notify_project_pro
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"ea000000-0000-0000-0000-000000000006","role":"authenticated","aal":"aal1"}', true);
 select lives_ok($$insert into public.project_proposals (
-  id, proposer_id, title, short_description, problem_statement, proposed_solution,
+  proposer_id, title, short_description, problem_statement, proposed_solution,
   objectives, expected_outcomes, technologies, timeline, milestones, required_skills,
   proposed_team, submission_rationale, status
 ) values (
-  'eb000000-0000-0000-0000-000000000001', auth.uid(), 'Private proposal', 'Summary', 'Problem', 'Solution',
+  auth.uid(), 'Private proposal', 'Summary', 'Problem', 'Solution',
   array['Objective'], 'Outcome', array['SQL'], 'One month', array['Milestone'], array['SQL'],
   array['Team'], 'Rationale', 'submitted'
 )$$, 'applicant can submit a proposal directly');
@@ -46,26 +46,26 @@ select is((select body from public.notifications where user_id = 'ea000000-0000-
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"ea000000-0000-0000-0000-000000000006","role":"authenticated","aal":"aal1"}', true);
-select lives_ok($$insert into public.project_proposals (id, proposer_id, title) values ('eb000000-0000-0000-0000-000000000002', auth.uid(), 'Draft')$$, 'applicant can save a draft');
+select lives_ok($$insert into public.project_proposals (proposer_id, title) values (auth.uid(), 'Draft')$$, 'applicant can save a draft');
 reset role;
 select is((select count(*) from public.notifications where href = '/admin/projects/proposals/eb000000-0000-0000-0000-000000000002'), 0::bigint, 'draft creates no notification');
 set local role authenticated;
-select lives_ok($$update public.project_proposals set status = 'submitted', short_description = 'Summary', problem_statement = 'Problem', proposed_solution = 'Solution', objectives = array['Objective'], expected_outcomes = 'Outcome', technologies = array['SQL'], timeline = 'One month', milestones = array['Milestone'], required_skills = array['SQL'], proposed_team = array['Team'], submission_rationale = 'Rationale' where id = 'eb000000-0000-0000-0000-000000000002'$$, 'applicant submits the draft');
+select lives_ok($$update public.project_proposals set status = 'submitted', short_description = 'Summary', problem_statement = 'Problem', proposed_solution = 'Solution', objectives = array['Objective'], expected_outcomes = 'Outcome', technologies = array['SQL'], timeline = 'One month', milestones = array['Milestone'], required_skills = array['SQL'], proposed_team = array['Team'], submission_rationale = 'Rationale' where title = 'Draft'$$, 'applicant submits the draft');
 reset role;
 select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and href = '/admin/projects/proposals/eb000000-0000-0000-0000-000000000002'), 1::bigint, 'draft-to-submitted sends one notification');
-update public.project_proposals set status = 'submitted' where id = 'eb000000-0000-0000-0000-000000000002';
+update public.project_proposals set status = 'submitted' where title = 'Draft';
 select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and href = '/admin/projects/proposals/eb000000-0000-0000-0000-000000000002'), 1::bigint, 'repeated submitted status does not notify again');
-update public.project_proposals set status = 'under_review', reviewed_by = 'ea000000-0000-0000-0000-000000000001', reviewed_at = now() where id = 'eb000000-0000-0000-0000-000000000002';
+update public.project_proposals set status = 'under_review', reviewed_by = 'ea000000-0000-0000-0000-000000000001', reviewed_at = now() where title = 'Draft';
 select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and href = '/admin/projects/proposals/eb000000-0000-0000-0000-000000000002'), 1::bigint, 'entering review does not send a submission notification');
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"ea000000-0000-0000-0000-000000000007","role":"authenticated","aal":"aal1"}', true);
 select lives_ok($$insert into public.project_proposals (
-  id, proposer_id, title, short_description, problem_statement, proposed_solution,
+  proposer_id, title, short_description, problem_statement, proposed_solution,
   objectives, expected_outcomes, technologies, timeline, milestones, required_skills,
   proposed_team, submission_rationale, status
 ) values (
-  'eb000000-0000-0000-0000-000000000003', auth.uid(), 'Manager proposal', 'Summary', 'Problem', 'Solution',
+  auth.uid(), 'Manager proposal', 'Summary', 'Problem', 'Solution',
   array['Objective'], 'Outcome', array['SQL'], 'One month', array['Milestone'], array['SQL'],
   array['Team'], 'Rationale', 'submitted'
 )$$, 'eligible manager can submit a proposal');
