@@ -29,10 +29,11 @@ def spawn(sql, name):
     return p
 
 
-def await_state(name, event_type, event):
+def await_state(name, event_type, event=None):
     end = time.monotonic() + 25
     while time.monotonic() < end:
-        value = run(f"select count(*) from pg_stat_activity where application_name = '{name}' and wait_event_type = '{event_type}' and wait_event = '{event}';")
+        event_filter = f" and wait_event = '{event}'" if event else ""
+        value = run(f"select count(*) from pg_stat_activity where application_name = '{name}' and wait_event_type = '{event_type}'{event_filter};")
         if value == "1":
             return
         time.sleep(0.15)
@@ -53,6 +54,7 @@ def service_sql(body):
 def main():
     fixture = Path("supabase/tests/helpers/rbac-fixtures.inc").read_text()
     run(fixture + f"""
+      update public.president_event_digest_settings set collection_enabled = true where singleton;
       insert into auth.users (id, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at) values
         ('{PRESIDENT}', 'digest-concurrency-president@example.test', now(), '{{}}', '{{}}', now(), now()),
         ('{FIRST}', 'digest-concurrency-first@example.test', now(), '{{}}', '{{}}', now(), now()),
@@ -108,6 +110,79 @@ def main():
         """)
         assert result.splitlines() == ["1:1", "2", "0"], result
         print("Digest late-commit and concurrent-processor checks passed.")
+
+        # Test both orderings of profile deletion vs registration. The profile
+        # lock lets earlier registrations finish before cleanup and makes later
+        # registrations recheck status after waiting for deletion to commit.
+        users = [f"ec100000-0000-0000-0000-{i:012d}" for i in range(1, 5)]
+        events = [f"ed100000-0000-0000-0000-{i:012d}" for i in range(1, 5)]
+        for index, (user, event) in enumerate(zip(users, events), 1):
+            run(f"""
+              insert into auth.users (id, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+              values ('{user}', 'digest-cleanup-{index}@example.test', now(), '{{}}', '{{}}', now(), now());
+              insert into public.events (id, slug, title, summary, starts_at, ends_at, status)
+              values ('{event}', 'digest-cleanup-{index}', 'Event', 'Summary', now() + interval '10 days', now() + interval '11 days', 'published');
+            """)
+        def registration(user, event):
+            return f"insert into public.event_registrations (event_id, user_id, status) values ('{event}', '{user}', 'registered');"
+
+        # Deletion first: registration waits, sees the committed deleted status,
+        # and must not create either a receipt or a personal confirmation.
+        deleting = spawn(f"begin; update public.profiles set account_status = 'deleted' where id = '{users[0]}'; delete from public.notifications where user_id = '{users[0]}'; select pg_sleep(15); commit;", "digest_delete_first")
+        processes.append(deleting)
+        await_state("digest_delete_first", "Timeout", "PgSleep")
+        registering = spawn("begin; " + registration(users[0], events[0]) + " commit;", "digest_register_after_delete")
+        processes.append(registering)
+        await_state("digest_register_after_delete", "Lock")
+        finish(deleting)
+        finish(registering)
+        result = run(f"""
+          select count(*) from public.president_event_digest_receipts where registration_id in (select id from public.event_registrations where user_id = '{users[0]}');
+          select count(*) from public.notifications where user_id = '{users[0]}' and title = 'Event registration received';
+        """)
+        assert result.splitlines() == ["0", "0"], result
+
+        # Registration first: deletion waits for the profile share lock, then
+        # its cleanup removes the already-committed receipt.
+        registering = spawn("begin; " + registration(users[1], events[1]) + " select pg_sleep(15); commit;", "digest_register_first")
+        processes.append(registering)
+        await_state("digest_register_first", "Timeout", "PgSleep")
+        deleting = spawn(f"begin; update public.profiles set account_status = 'deleted' where id = '{users[1]}'; delete from public.notifications where user_id = '{users[1]}'; commit;", "digest_delete_after_register")
+        processes.append(deleting)
+        await_state("digest_delete_after_register", "Lock")
+        finish(registering)
+        finish(deleting)
+        result = run(f"select count(*) from public.president_event_digest_receipts where registration_id in (select id from public.event_registrations where user_id = '{users[1]}');")
+        assert result == "0", result
+
+        # Disabling waits for in-flight enqueue and then purges the queue.
+        registering = spawn("begin; " + registration(users[3], events[3]) + " select pg_sleep(15); commit;", "digest_register_before_disable")
+        processes.append(registering)
+        await_state("digest_register_before_disable", "Timeout", "PgSleep")
+        disabling = spawn("begin; update public.president_event_digest_settings set collection_enabled = false where singleton; commit;", "digest_disable")
+        processes.append(disabling)
+        await_state("digest_disable", "Lock")
+        finish(registering)
+        finish(disabling)
+        assert run("select count(*) from public.president_event_digest_receipts;") == "0"
+        run("update public.president_event_digest_settings set collection_enabled = true where singleton;")
+
+        # Deleting a President concurrently must also prevent a late receipt to
+        # that recipient. The registrant remains active and gets their own notice.
+        deleting = spawn(f"begin; update public.profiles set account_status = 'deleted' where id = '{PRESIDENT}'; select pg_sleep(15); commit;", "digest_recipient_delete")
+        processes.append(deleting)
+        await_state("digest_recipient_delete", "Timeout", "PgSleep")
+        registering = spawn("begin; " + registration(users[2], events[2]) + " commit;", "digest_recipient_register")
+        processes.append(registering)
+        await_state("digest_recipient_register", "Lock")
+        finish(deleting)
+        finish(registering)
+        result = run(f"""
+          select count(*) from public.president_event_digest_receipts where recipient_id = '{PRESIDENT}';
+          select count(*) from public.notifications where user_id = '{users[2]}' and title = 'Event registration received';
+        """)
+        assert result.splitlines() == ["0", "1"], result
+        print("Digest deletion and disable race checks passed.")
     finally:
         for process in processes:
             if process.poll() is None:

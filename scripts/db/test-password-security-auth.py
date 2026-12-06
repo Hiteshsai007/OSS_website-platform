@@ -26,18 +26,22 @@ anon_key = local_env["ANON_KEY"]
 service_key = local_env["SERVICE_ROLE_KEY"]
 
 
-def api(path, payload, bearer, key, method="POST"):
+def api(path, payload, bearer, key, method="POST", prefer=None, expected_error=None):
     request = urllib.request.Request(
         api_url + path,
         data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", "apikey": key, "Authorization": "Bearer " + bearer},
+        headers={"Content-Type": "application/json", "apikey": key, "Authorization": "Bearer " + bearer, **({"Prefer": prefer} if prefer else {})},
         method=method,
     )
     try:
         with urllib.request.urlopen(request, timeout=15) as response:
+            if expected_error is not None:
+                raise AssertionError(f"Expected HTTP {expected_error}, but request succeeded")
             return json.load(response)
     except urllib.error.HTTPError as error:
-        raise RuntimeError(f"Local Auth request failed with HTTP {error.code}") from None
+        if error.code == expected_error:
+            return None
+        raise RuntimeError(f"Local API request failed with HTTP {error.code}") from None
 
 
 def notice_count(user_id):
@@ -57,6 +61,20 @@ def main():
     assert notice_count(user_id) == "0", "account creation must not create a password-change alert"
     session = api("/auth/v1/token?grant_type=password", {"email": email, "password": "Start-local-test-123!"}, anon_key, anon_key)
     assert notice_count(user_id) == "0", "sign-in must not create a password-change alert"
+    # Exercise the same PostgREST merge-duplicates upsert used by settings,
+    # including the id column in ON CONFLICT DO UPDATE.
+    token = session["access_token"]
+    prefer = "resolution=merge-duplicates,return=representation"
+    path = "/rest/v1/notification_outreach_consent?on_conflict=user_id"
+    choices = {"user_id": user_id, "public_events": True, "public_announcements": False, "membership_opportunities": False}
+    assert api(path, choices, token, anon_key, prefer=prefer)[0]["public_events"] is True
+    choices["public_events"] = False
+    assert api(path, choices, token, anon_key, prefer=prefer)[0]["public_events"] is False
+    other = api("/auth/v1/admin/users", {"email": "outreach-other@example.test", "password": "Other-local-test-123!", "email_confirm": True}, service_key, service_key)
+    other_id = str(uuid.UUID(other["id"]))
+    api(path, {**choices, "user_id": other_id}, token, anon_key, prefer=prefer, expected_error=403)
+    api("/rest/v1/notification_outreach_consent?user_id=eq." + user_id, {"user_id": other_id}, token, anon_key, "PATCH", expected_error=403)
+    print("Local PostgREST outreach upsert and ownership checks passed.")
     api("/auth/v1/user", {"password": "Changed-local-test-456!"}, session["access_token"], anon_key, "PUT")
     assert notice_count(user_id) == "1", "a real Auth password update must produce one critical notice"
     print("Local Auth password-change notification check passed.")

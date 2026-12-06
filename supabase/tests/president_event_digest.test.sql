@@ -13,6 +13,17 @@ select pg_temp.prepare_rbac_fixture();
 insert into public.notification_preferences (user_id, category, in_app_enabled) values ('df000000-0000-0000-0000-000000000004', 'events', false) on conflict (user_id, category) do update set in_app_enabled = false;
 insert into public.events (id, slug, title, summary, starts_at, ends_at, status)
 values ('d1000000-0000-0000-0000-000000000001', 'digest-event', 'Event', 'Summary', now() + interval '10 days', now() + interval '11 days', 'published');
+select is((select collection_enabled from public.president_event_digest_settings), false, 'digest collection defaults to disabled');
+set local role authenticated;
+select throws_ok($$select * from public.president_event_digest_settings$$, '42501', null, 'ordinary users cannot access collection settings');
+reset role;
+insert into public.event_registrations (id, event_id, user_id, status)
+values ('d2000000-0000-0000-0000-000000000004', 'd1000000-0000-0000-0000-000000000001', 'df000000-0000-0000-0000-000000000002', 'registered');
+select is((select count(*) from public.president_event_digest_receipts), 0::bigint, 'no receipt is collected while disabled');
+delete from public.event_registrations where id = 'd2000000-0000-0000-0000-000000000004';
+set local role service_role;
+update public.president_event_digest_settings set collection_enabled = true where singleton;
+reset role;
 insert into public.event_registrations (id, event_id, user_id, status)
 values
   ('d2000000-0000-0000-0000-000000000001', 'd1000000-0000-0000-0000-000000000001', 'df000000-0000-0000-0000-000000000002', 'registered'),
@@ -124,5 +135,12 @@ select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 select is(public.process_president_event_digests(), 0, 'late receipt does not resurrect a deleted digest');
 reset role;
 select is((select count(*) from public.notifications where title = 'Daily event registration summary'), 0::bigint, 'deleted digest remains deleted');
+insert into public.president_event_digest_receipts (recipient_id, registration_id, digest_day)
+values ('df000000-0000-0000-0000-000000000001', 'd2000000-0000-0000-0000-000000000099', current_date);
+set local role service_role;
+update public.president_event_digest_settings set collection_enabled = false where singleton;
+select throws_ok($$select public.process_president_event_digests()$$, '55000', null, 'processor reports disabled collection rather than silently succeeding');
+reset role;
+select is((select count(*) from public.president_event_digest_receipts), 0::bigint, 'disabling collection removes stored receipts');
 select * from finish();
 rollback;

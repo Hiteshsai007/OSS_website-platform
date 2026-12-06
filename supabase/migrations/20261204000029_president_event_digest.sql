@@ -26,6 +26,19 @@ returns boolean language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public.president_event_digest_eligible(uuid) from public, anon, authenticated;
 
+-- Collection is separately gated in the database because an application or
+-- workflow switch cannot prevent SQL triggers from queueing receipts. Missing
+-- configuration is treated as disabled. Only trusted service operators may
+-- turn it on, after the processor and schedule have been reviewed.
+create table public.president_event_digest_settings (
+  singleton boolean primary key default true check (singleton),
+  collection_enabled boolean not null default false
+);
+insert into public.president_event_digest_settings (singleton) values (true);
+alter table public.president_event_digest_settings enable row level security;
+revoke all on public.president_event_digest_settings from public, anon, authenticated;
+grant select, update (collection_enabled) on public.president_event_digest_settings to service_role;
+
 -- This private queue contains recipient, source identifier and time only; it
 -- never includes names, email addresses or event content.
 create table public.president_event_digest_receipts (
@@ -39,6 +52,22 @@ create table public.president_event_digest_receipts (
 create index president_event_digest_due_idx on public.president_event_digest_receipts (digest_day, recipient_id) where processed_at is null;
 alter table public.president_event_digest_receipts enable row level security;
 revoke all on public.president_event_digest_receipts from public, anon, authenticated;
+
+-- Disabling collection removes existing receipts atomically. Queue inserts hold
+-- a SHARE lock on the settings row so a racing disable cannot leave new rows.
+create function public.purge_disabled_president_event_digest_receipts()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if not new.collection_enabled then
+    delete from public.president_event_digest_receipts;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.purge_disabled_president_event_digest_receipts() from public, anon, authenticated;
+create trigger purge_disabled_president_event_digest_receipts
+after update of collection_enabled on public.president_event_digest_settings
+for each row execute function public.purge_disabled_president_event_digest_receipts();
 
 -- The unique key and transaction lock prevent concurrent/retried jobs from
 -- creating multiple digest notifications for a recipient and local day.
@@ -59,6 +88,15 @@ declare recipient record; bucket date;
 begin
   if new.status not in ('registered', 'pending_approval', 'waitlisted', 'approved') then return new; end if;
   if tg_op = 'UPDATE' and old.status not in ('cancelled', 'rejected') then return new; end if;
+  -- Synchronize with a disabling settings update before any receipt is queued.
+  perform 1 from public.president_event_digest_settings s
+    where s.singleton and s.collection_enabled for share;
+  if not found then return new; end if;
+  -- A profile deletion holds an incompatible row lock while removing receipts.
+  -- Recheck after acquiring the lock, so a transaction that waited for deletion
+  -- cannot leave a receipt referencing the deleted registrant.
+  perform 1 from public.profiles p where p.id = new.user_id and p.account_status = 'active' for share;
+  if not found then return new; end if;
   -- Each bucket closes at 18:00 in India, including events since the preceding
   -- close. clock_timestamp reflects actual trigger execution, not tx start.
   bucket := ((clock_timestamp() at time zone 'Asia/Kolkata' - interval '18 hours')::date + 1);
@@ -70,6 +108,14 @@ begin
       and coalesce((select pref.in_app_enabled from public.notification_preferences pref
         where pref.user_id = a.user_id and pref.category = 'events'), true)
   loop
+    -- Also serialize against deletion of each recipient; recheck permissions
+    -- and preference after waiting for the profile lock.
+    perform 1 from public.profiles p where p.id = recipient.user_id and p.account_status = 'active' for share;
+    if not found or not public.president_event_digest_eligible(recipient.user_id)
+      or not coalesce((select pref.in_app_enabled from public.notification_preferences pref
+        where pref.user_id = recipient.user_id and pref.category = 'events'), true) then
+      continue;
+    end if;
     insert into public.president_event_digest_receipts(recipient_id, registration_id, digest_day)
     values (recipient.user_id, new.id, bucket);
   end loop;
@@ -93,6 +139,10 @@ declare
 begin
   if auth.role() is distinct from 'service_role' then
     raise exception 'Service role required' using errcode = '42501';
+  end if;
+  perform 1 from public.president_event_digest_settings s where s.singleton and s.collection_enabled for share;
+  if not found then
+    raise exception 'Event digest collection is disabled' using errcode = '55000';
   end if;
   due_through := (clock_timestamp() at time zone 'Asia/Kolkata' - interval '18 hours')::date;
   for item in

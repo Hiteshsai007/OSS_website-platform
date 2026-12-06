@@ -14,7 +14,7 @@ revoke all on public.notification_outreach_consent from public, anon, authentica
 grant select on public.notification_outreach_consent to authenticated;
 grant insert (user_id, public_events, public_announcements, membership_opportunities)
   on public.notification_outreach_consent to authenticated;
-grant update (public_events, public_announcements, membership_opportunities)
+grant update (user_id, public_events, public_announcements, membership_opportunities)
   on public.notification_outreach_consent to authenticated;
 
 create policy notification_outreach_consent_owner_read
