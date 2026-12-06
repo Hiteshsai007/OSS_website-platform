@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { HomepageEditor } from "@/app/admin/homepage/homepage-editor";
+import { getPermissionDecisions } from "@/lib/auth/permissions";
 import { requireHomepageManager } from "@/lib/auth/require-homepage-manager";
 import { listPublishedEvents } from "@/lib/events";
 import {
@@ -38,6 +39,7 @@ export default async function AdminHomepagePage({
 }) {
   const params = await searchParams;
   const supabase = await requireHomepageManager();
+  const permissions = await getPermissionDecisions(supabase, ["events.manage", "projects.manage"]);
   const [{ data: versionRows, error: versionError }, availableEvents] =
     await Promise.all([
       supabase.rpc("list_homepage_content_versions"),
@@ -97,6 +99,8 @@ export default async function AdminHomepagePage({
           startsAt: event.starts_at,
         }))}
         content={content}
+        canManageEvents={permissions["events.manage"]}
+        canManageProjects={permissions["projects.manage"]}
         key={sourceId ?? "default"}
         previewHref={sourceId ? `/admin/homepage/preview/${sourceId}` : null}
       />

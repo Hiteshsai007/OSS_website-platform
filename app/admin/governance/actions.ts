@@ -8,7 +8,6 @@ import {
 } from "@/lib/auth/require-governance";
 import {
   assignLeadershipInputSchema,
-  userPermissionInputSchema,
 } from "@/lib/governance-schema";
 
 export type GovernanceActionState = {
@@ -97,41 +96,10 @@ export async function revokeLeadershipRoleAction(
 
 export async function setUserPermissionOverrideAction(
   _previousState: GovernanceActionState,
-  formData: FormData,
+  _formData: FormData,
 ): Promise<GovernanceActionState> {
-  const parsed = userPermissionInputSchema.safeParse({
-    user_id: formString(formData, "user_id"),
-    permission_key: formString(formData, "permission_key"),
-    mode: formString(formData, "mode"),
-  });
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Check the permission override details." };
-  }
-
-  const supabase = await requirePermissionsManager();
-  const { user_id, permission_key, mode } = parsed.data;
-
-  const result = mode === "clear"
-    ? await supabase.rpc("clear_user_permission_override", {
-      target_user_id: user_id,
-      permission_key,
-    })
-    : await supabase.rpc("set_user_permission", {
-      target_user_id: user_id,
-      permission_key,
-      granted: mode === "grant",
-    });
-
-  if (result.error) {
-    const message = expectedRpcError(result.error);
-    if (message) return { error: message };
-    throw new Error(`Unable to update permission override: ${result.error.message}`);
-  }
-
-  revalidateGovernancePaths();
-  return {
-    success: mode === "clear"
-      ? `Cleared ${permission_key} override.`
-      : `${mode === "grant" ? "Granted" : "Denied"} ${permission_key}.`,
-  };
+  void _previousState;
+  void _formData;
+  await requirePermissionsManager();
+  return { error: "Individual permission overrides are disabled; assign a supported role instead." };
 }

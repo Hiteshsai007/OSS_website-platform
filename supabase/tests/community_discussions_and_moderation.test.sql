@@ -771,6 +771,7 @@ select is(
 );
 
 -- 42d. Suspended moderator with active AAL2 session is blocked from private report queue
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 update public.profiles
 set account_status = 'suspended'
 where id = '56000000-0000-0000-0000-000000000001';
@@ -842,6 +843,7 @@ select throws_ok(
 );
 
 reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 select lives_ok(
   $$delete from auth.users where id = '56000000-0000-0000-0000-000000000001'$$,
   '43. Hard-deleting a moderator from auth.users preserves history via ON DELETE SET NULL without constraint errors'

@@ -351,6 +351,7 @@ select throws_ok(
 );
 
 reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 update public.profiles set account_status = 'suspended' where id = '67000000-0000-0000-0000-000000000001';
 
 set local role authenticated;

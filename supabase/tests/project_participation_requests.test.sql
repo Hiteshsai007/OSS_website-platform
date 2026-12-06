@@ -30,6 +30,9 @@ update public.profiles set display_name = 'Applicant Dan' where id = '78000000-0
 update public.profiles set display_name = 'Manager Frank' where id = '78000000-0000-0000-0000-000000000006';
 
 -- Grant projects.manage explicitly to Manager Frank (user 06)
+insert into public.leadership_assignments (user_id, role_id)
+select '78000000-0000-0000-0000-000000000006', id from public.roles where key = 'tech_lead';
+
 insert into public.user_permissions (user_id, permission_id, effect, granted_by)
 select '78000000-0000-0000-0000-000000000006', id, 'grant', '78000000-0000-0000-0000-000000000006'
 from public.permissions where key = 'projects.manage';

@@ -7,6 +7,7 @@ import {
   setUserPermissionOverrideAction,
   type GovernanceActionState,
 } from "@/app/admin/governance/actions";
+import { leadershipRoleKeys } from "@/lib/governance-schema";
 import type {
   AdminUserRow,
   GovernancePermission,
@@ -25,13 +26,15 @@ function userLabel(user: AdminUserRow): string {
 export function AssignLeadershipForm({
   users,
   roles,
+  currentUserId,
 }: {
   users: AdminUserRow[];
   roles: GovernanceRole[];
+  currentUserId: string;
 }) {
   const [state, formAction, pending] = useActionState(assignLeadershipRoleAction, initialState);
-  const verifiedUsers = users.filter((user) => user.email_verified);
-  const assignableRoles = roles.filter((role) => role.role_key !== "member");
+  const verifiedUsers = users.filter((user) => user.email_verified && user.user_id !== currentUserId);
+  const assignableRoles = roles.filter((role) => (leadershipRoleKeys as readonly string[]).includes(role.role_key));
 
   return (
     <form action={formAction} className="mt-5 grid gap-4 rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 sm:grid-cols-[1.5fr_1fr_auto] sm:items-end">

@@ -1,31 +1,38 @@
 import Link from "next/link";
+import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
+import { getPermissionDecisions } from "@/lib/auth/permissions";
 
 const availableTools = [
-  ["Users", "/admin/users"],
-  ["Privacy & deletion requests", "/admin/privacy"],
-  ["Leadership & roles", "/admin/roles"],
-  ["Permission overrides", "/admin/permissions"],
-  ["Audit logs", "/admin/audit-logs"],
-  ["Memberships", "/admin/memberships"],
-  ["Contact inquiries", "/admin/contact"],
-  ["Projects", "/admin/projects"],
-  ["Project proposals", "/admin/projects/proposals"],
-  ["Achievements & leaderboard", "/admin/achievements"],
-  ["Events", "/admin/events"],
-  ["Community moderation", "/admin/moderation"],
-  ["Profile moderation", "/admin/profiles/moderation"],
-  ["Recruitment", "/admin/recruitment"],
-  ["Announcements", "/admin/announcements"],
-  ["Sponsors", "/admin/sponsors"],
-  ["Homepage content", "/admin/homepage"],
-  ["Platform settings", "/admin/settings"],
+  ["Users", "/admin/users", ["users.read"]],
+  ["Privacy & deletion requests", "/admin/privacy", ["users.manage"]],
+  ["Leadership & roles", "/admin/roles", ["leadership.assign"]],
+  ["Permission history", "/admin/permissions", ["permissions.grant"]],
+  ["Audit logs", "/admin/audit-logs", ["audit.read"]],
+  ["Memberships", "/admin/memberships", ["memberships.manage"]],
+  ["Contact inquiries", "/admin/contact", ["contact.manage"]],
+  ["Projects", "/admin/projects", ["projects.manage"]],
+  ["Project proposals", "/admin/projects/proposals", ["projects.manage"]],
+  ["Achievements & leaderboard", "/admin/achievements", ["achievements.manage", "leaderboard.manage"]],
+  ["Events", "/admin/events", ["events.manage"]],
+  ["Community moderation", "/admin/moderation", ["community.moderate"]],
+  ["Profile moderation", "/admin/profiles/moderation", ["profiles.moderate", "community.moderate"]],
+  ["Recruitment", "/admin/recruitment", ["recruitment.manage"]],
+  ["Announcements", "/admin/announcements", ["announcements.manage", "announcements.approve"]],
+  ["Sponsors", "/admin/sponsors", ["sponsors.manage", "sponsors.approve"]],
+  ["Homepage content", "/admin/homepage", ["content.manage"]],
+  ["Platform settings", "/admin/settings", ["settings.manage"]],
 ] as const;
 
 const upcomingTools = [
   "Analytics",
 ] as const;
 
-export default function AdminPage() {
+export const instant = false;
+
+export default async function AdminPage() {
+  const supabase = await requireVerifiedUser();
+  const decisions = await getPermissionDecisions(supabase, availableTools.flatMap(([, , permissions]) => [...permissions]));
+  const visibleTools = availableTools.filter(([, , permissions]) => permissions.some((permission) => decisions[permission]));
   return (
     <main className="mx-auto max-w-6xl px-5 py-12 sm:px-8">
       <header className="border-b border-[var(--border)] pb-8">
@@ -35,7 +42,7 @@ export default function AdminPage() {
         </p>
       </header>
       <nav className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Available administration tools">
-        {availableTools.map(([label, href]) => (
+        {visibleTools.map(([label, href]) => (
           <Link className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 font-semibold transition-colors hover:border-[var(--accent)]" href={href} key={href}>
             {label}
           </Link>

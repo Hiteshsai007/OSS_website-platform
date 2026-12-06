@@ -86,10 +86,14 @@ export function HomepageEditor({
   content,
   availableEvents = [],
   previewHref = null,
+  canManageEvents = false,
+  canManageProjects = false,
 }: {
   content: HomepageContent;
   availableEvents?: HomepageEditorEventOption[];
   previewHref?: string | null;
+  canManageEvents?: boolean;
+  canManageProjects?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(saveHomepageContentAction, initialState);
   const [selectedFeaturedEventIds, setSelectedFeaturedEventIds] = useState<string[]>(() =>
@@ -180,19 +184,18 @@ export function HomepageEditor({
           <div>
             <h2 className="text-xl font-semibold">Featured upcoming events</h2>
             <p className="mt-2 text-sm text-[var(--muted)]">
-              Select up to 6 published upcoming events to highlight first in the homepage Upcoming Events section. Projects can be featured from{" "}
-              <Link className="font-medium text-[#56d364] hover:underline" href="/admin/projects">
-                Project administration
-              </Link>
-              .
+              Select up to 6 published upcoming events to highlight first in the homepage Upcoming Events section.
+              {canManageProjects && <> Projects can be featured from{" "}
+                <Link className="font-medium text-[#56d364] hover:underline" href="/admin/projects">Project administration</Link>.
+              </>}
             </p>
           </div>
-          <Link
+          {canManageEvents && <Link
             className="text-xs font-semibold text-[#56d364] hover:underline"
             href="/admin/events"
           >
             Manage events
-          </Link>
+          </Link>}
         </div>
         {selectedFeaturedEventIds.map((id) => (
           <input key={`featured-hidden-${id}`} name="featured_event_ids" type="hidden" value={id} />

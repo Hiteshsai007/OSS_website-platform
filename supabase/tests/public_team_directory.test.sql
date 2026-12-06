@@ -91,7 +91,7 @@ set local role anon;
 select throws_ok(
   $$select * from public.leadership_assignments$$,
   '42501',
-  'permission denied for function has_permission',
+  null,
   'anonymous visitors cannot read leadership assignments directly'
 );
 

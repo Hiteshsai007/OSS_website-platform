@@ -286,13 +286,13 @@ select set_config(
   true
 );
 
-select lives_ok(
+select throws_ok(
   $$select public.set_user_permission(
     '10000000-0000-0000-0000-000000000002',
     'users.read',
     true
-  )$$,
-  'president can grant an individual permission'
+  )$$, '42501', 'Individual permission overrides are disabled; assign a supported role instead',
+  'individual grants cannot bypass role permissions'
 );
 
 select set_config(
@@ -303,8 +303,8 @@ select set_config(
 
 select is(
   public.has_permission('users.read'),
-  true,
-  'individual permission grant takes effect'
+  false,
+  'individual permission grant does not elevate a member'
 );
 
 select set_config(
@@ -313,13 +313,13 @@ select set_config(
   true
 );
 
-select lives_ok(
+select throws_ok(
   $$select public.set_user_permission(
     '10000000-0000-0000-0000-000000000002',
     'users.read',
     false
-  )$$,
-  'president can revoke an individual permission'
+  )$$, '42501', 'Individual permission overrides are disabled; assign a supported role instead',
+  'individual denies cannot override role permissions'
 );
 
 select set_config(
@@ -347,7 +347,7 @@ select throws_ok(
     true
   )$$,
   '42501',
-  'Permission change is not authorized',
+  'Individual permission overrides are disabled; assign a supported role instead',
   'administrator cannot grant a permission to themselves'
 );
 

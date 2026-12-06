@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { z } from "zod";
-import { PermissionOverrideForm } from "@/app/admin/governance/governance-forms";
 import { requirePermissionsManager } from "@/lib/auth/require-governance";
 import {
   adminUserRowSchema,
@@ -36,7 +35,7 @@ export default async function AdminPermissionsPage() {
           </Link>
           <h1 className="mt-3 text-3xl font-semibold">Permission overrides</h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">
-            Grant or deny individual permissions without changing an account&apos;s leadership designation. Self-modification is blocked and every change is audited.
+            Historical individual permission overrides are retained for audit only. Access is determined by the highest supported role; overrides no longer affect permissions.
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
@@ -50,14 +49,9 @@ export default async function AdminPermissionsPage() {
       </div>
 
       <section className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
-        <h2 className="text-xl font-semibold">Set individual permission override</h2>
-        <PermissionOverrideForm permissions={permissions} users={users} />
-      </section>
-
-      <section className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
-        <h2 className="text-xl font-semibold">Active overrides ({usersWithOverrides.length})</h2>
+        <h2 className="text-xl font-semibold">Historical overrides ({usersWithOverrides.length})</h2>
         {usersWithOverrides.length === 0 ? (
-          <p className="mt-4 text-sm text-[var(--muted)]">No individual permission overrides are active.</p>
+          <p className="mt-4 text-sm text-[var(--muted)]">No individual permission override records were found.</p>
         ) : (
           <ul className="mt-4 space-y-3">
             {usersWithOverrides.map((user) => (

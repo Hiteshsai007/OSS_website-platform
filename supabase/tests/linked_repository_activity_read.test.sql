@@ -15,6 +15,9 @@ values
 insert into public.project_members (project_id, user_id, role, status) values
   ('af100000-0000-0000-0000-000000000003', 'af000000-0000-0000-0000-000000000001', 'contributor', 'active'),
   ('af100000-0000-0000-0000-000000000003', 'af000000-0000-0000-0000-000000000002', 'contributor', 'left');
+insert into public.leadership_assignments (user_id, role_id)
+select 'af000000-0000-0000-0000-000000000003', id from public.roles where key = 'tech_lead';
+
 insert into public.user_permissions (user_id, permission_id, effect)
 select 'af000000-0000-0000-0000-000000000003', id, 'grant' from public.permissions where key = 'projects.manage';
 

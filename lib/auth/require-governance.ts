@@ -1,21 +1,11 @@
 import { redirect } from "next/navigation";
+import { getPermissionDecisions } from "@/lib/auth/permissions";
 import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
 
 async function requireAnyPermission(permissions: readonly string[]) {
   const supabase = await requireVerifiedUser();
-  const checks = await Promise.all(
-    permissions.map((required_permission) =>
-      supabase.rpc("has_permission", { required_permission }),
-    ),
-  );
-
-  for (const result of checks) {
-    if (result.error) {
-      throw result.error;
-    }
-  }
-
-  if (!checks.some((result) => result.data === true)) {
+  const checks = await getPermissionDecisions(supabase, permissions);
+  if (!permissions.some((permission) => checks[permission])) {
     redirect("/admin");
   }
 

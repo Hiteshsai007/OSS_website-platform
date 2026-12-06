@@ -40,6 +40,12 @@ values
   ('89800000-0000-0000-0000-000000000004', 'ret-applicant-2@example.com', now())
 on conflict (id) do nothing;
 
+insert into public.leadership_assignments (user_id, role_id)
+select '89800000-0000-0000-0000-000000000001', id from public.roles where key = 'vice_president';
+
+insert into public.leadership_assignments (user_id, role_id)
+select '89800000-0000-0000-0000-000000000002', id from public.roles where key = 'vice_president';
+
 insert into public.user_permissions (user_id, permission_id, effect)
 select u.id, p.id, 'grant'
 from (values

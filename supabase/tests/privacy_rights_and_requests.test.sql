@@ -41,6 +41,12 @@ on conflict (id) do nothing;
 
 -- Grant users.manage permission to privacy-admin AND suspended user 0005
 -- (to verify suspended managers are blocked at the DB layer even with AAL2).
+insert into public.leadership_assignments (user_id, role_id)
+select '89700000-0000-0000-0000-000000000001', id from public.roles where key = 'vice_president';
+
+insert into public.leadership_assignments (user_id, role_id)
+select '89700000-0000-0000-0000-000000000005', id from public.roles where key = 'vice_president';
+
 insert into public.user_permissions (user_id, permission_id, effect)
 select u.id, p.id, 'grant'
 from (values
@@ -725,6 +731,7 @@ select is(
 
 -- 8. Sole active President cannot be deleted without leadership handover.
 reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 update public.leadership_assignments la
 set revoked_at = now()
 from public.roles r

@@ -28,6 +28,9 @@ set display_name = 'Dave Member', username = 'dave_mem', profile_visibility = 'm
 where id = '71000000-0000-0000-0000-000000000005';
 
 -- Grant leader permissions
+insert into public.leadership_assignments (user_id, role_id)
+select '71000000-0000-0000-0000-000000000001', id from public.roles where key = 'vice_president';
+
 insert into public.user_permissions (user_id, permission_id, granted_by)
 select '71000000-0000-0000-0000-000000000001', id, '71000000-0000-0000-0000-000000000001'
 from public.permissions

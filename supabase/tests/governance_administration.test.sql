@@ -127,9 +127,10 @@ select throws_ok(
   'duplicate active leadership assignments are rejected'
 );
 
-select lives_ok(
+select throws_ok(
   $$select public.set_user_permission('31000000-0000-0000-0000-000000000002', 'audit.read', true)$$,
-  'president can grant explicit oversight permission to faculty coordinator'
+  '42501', 'Individual permission overrides are disabled; assign a supported role instead',
+  'overrides cannot grant faculty coordinator elevated permissions'
 );
 
 select set_config(
@@ -138,9 +139,10 @@ select set_config(
   true
 );
 
-select ok(
-  (select count(*) >= 1 from public.list_audit_logs(50, 'leadership_assignments')),
-  'faculty coordinator with explicit audit.read permission can view leadership audit logs'
+select throws_ok(
+  $$select * from public.list_audit_logs(50, 'leadership_assignments')$$,
+  '42501', 'Audit-log read permission is required',
+  'faculty coordinator cannot view leadership audit logs'
 );
 
 select set_config(
@@ -149,9 +151,10 @@ select set_config(
   true
 );
 
-select lives_ok(
+select throws_ok(
   $$select public.clear_user_permission_override('31000000-0000-0000-0000-000000000002', 'audit.read')$$,
-  'president can clear an explicit permission override'
+  '42501', 'Individual permission overrides are retained for audit and cannot be changed',
+  'historical overrides remain unchanged'
 );
 
 select set_config(

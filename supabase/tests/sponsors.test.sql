@@ -8,8 +8,8 @@ as $$
 declare
   new_id uuid := gen_random_uuid();
 begin
-  insert into auth.users (id, email, raw_user_meta_data, aud, role)
-  values (new_id, target_email, jsonb_build_object('full_name', split_part(target_email, '@', 1)), 'authenticated', 'authenticated');
+  insert into auth.users (id, email, raw_user_meta_data, aud, role, email_confirmed_at)
+  values (new_id, target_email, jsonb_build_object('full_name', split_part(target_email, '@', 1)), 'authenticated', 'authenticated', now());
 
   return new_id;
 end;
@@ -28,7 +28,7 @@ begin
   insert into public.leadership_assignments (user_id, role_id)
   values (manager_id, manager_role_id);
 
-  perform set_config('request.jwt.claims', json_build_object('sub', manager_id::text, 'aal', 'aal2')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', manager_id::text, 'aal', 'aal2')::text, true);
   perform set_config('role', 'authenticated', true);
 
   tier_id := public.upsert_sponsor_tier(
@@ -96,13 +96,13 @@ select is((select count(*)::int from public.list_public_sponsors()), 0, 'unappro
 select is((select count(*)::int from public.list_public_sponsor_tiers()), 1, 'approved active non-custom tier is visible to anon');
 
 -- 5-6: Outsider cannot call admin RPCs or read sponsors table directly
-select set_config('request.jwt.claims', json_build_object('sub', current_setting('tests.outsider_id'), 'aal', 'aal2')::text, true);
+select set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', current_setting('tests.outsider_id'), 'aal', 'aal2')::text, true);
 set local role authenticated;
 select throws_ok('select * from public.list_admin_sponsors()', 'Insufficient permissions to view sponsor records.', 'outsider blocked from admin sponsors');
 select is((select count(*)::int from public.sponsors), 0, 'outsider sees 0 rows in sponsors via RLS');
 
 -- 7-9: Sponsor manager approves public listing and public RPC shows only safe fields
-select set_config('request.jwt.claims', json_build_object('sub', current_setting('tests.manager_id'), 'aal', 'aal2')::text, true);
+select set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', current_setting('tests.manager_id'), 'aal', 'aal2')::text, true);
 select lives_ok(
   format('select public.set_sponsor_public_approval(%L::uuid, true)', current_setting('tests.sponsor_id')),
   'sponsor manager can approve sponsor for public display'
@@ -120,7 +120,7 @@ select ok(
   'public sponsor RPC returns only approved public fields'
 );
 
-select set_config('request.jwt.claims', json_build_object('sub', current_setting('tests.manager_id'), 'aal', 'aal2')::text, true);
+select set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', current_setting('tests.manager_id'), 'aal', 'aal2')::text, true);
 set local role authenticated;
 select public.upsert_sponsor(
   current_setting('tests.sponsor_id')::uuid,
@@ -144,7 +144,7 @@ select public.update_sponsor_pipeline(current_setting('tests.sponsor_id')::uuid,
 select is((select assigned_rep_id from public.list_admin_sponsors() where sponsor_id = current_setting('tests.sponsor_id')::uuid), current_setting('tests.manager_id')::uuid, 'pipeline updates preserve the assigned representative');
 
 -- 11-12: Unapproving hides sponsor immediately and audit log records approval
-select set_config('request.jwt.claims', json_build_object('sub', current_setting('tests.manager_id'), 'aal', 'aal2')::text, true);
+select set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', current_setting('tests.manager_id'), 'aal', 'aal2')::text, true);
 set local role authenticated;
 select lives_ok(
   format('select public.set_sponsor_public_approval(%L::uuid, false)', current_setting('tests.sponsor_id')),

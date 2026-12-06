@@ -111,8 +111,8 @@ select set_config(
 select throws_ok(
   $$select public.update_membership_lifecycle_settings(3, array[7, 14])$$,
   '42501',
-  'Membership management permission is required',
-  'only membership managers can configure expiry rules'
+  'Platform settings permission is required',
+  'only the President can configure expiry rules'
 );
 
 set local role authenticated;
@@ -317,15 +317,15 @@ select is(
 );
 
 select ok(
-  not public.has_permission('projects.manage'),
-  'expiry suspension removes inherited management permissions'
+  public.has_permission('projects.manage'),
+  'expiry does not silently revoke a leadership role'
 );
 
 select is(
   (select count(*) from public.user_permissions
    where user_id = auth.uid() and revoked_at is null),
-  0::bigint,
-  'expiry suspension revokes custom permissions'
+  1::bigint,
+  'expiry retains legacy override records for audit'
 );
 
 select is(
