@@ -85,6 +85,7 @@ select is((select count(*) from public.notifications where title = 'Daily event 
 reset role;
 select is((select count(*) from public.president_event_digest_receipts where processed_at is null), 0::bigint, 'ineligible queued events are discarded, not replayed later');
 -- Deleted summaries must not be recreated by a later commit.
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 update public.leadership_assignments set revoked_at = now() where user_id = 'df000000-0000-0000-0000-000000000001' and revoked_at is null;
 insert into public.leadership_assignments (user_id, role_id)
 select 'df000000-0000-0000-0000-000000000001', id from public.roles where key = 'president';
