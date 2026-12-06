@@ -106,9 +106,11 @@ export default function JoinPage() {
                     <Link className={buttonClasses({ variant: "primary", size: "sm" })} href="/projects">
                       Explore projects <ArrowRight aria-hidden="true" className="size-4" />
                     </Link>
-                    <Link className={buttonClasses({ variant: "outline", size: "sm" })} href="/register">
-                      Create an account
-                    </Link>
+                    <GuestOnly>
+                      <Link className={buttonClasses({ variant: "outline", size: "sm" })} href="/register">
+                        Create an account
+                      </Link>
+                    </GuestOnly>
                   </div>
                 </div>
               }

@@ -1,4 +1,5 @@
 export type Rgb = [number, number, number];
+export type Rgba = [number, number, number, number];
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 
@@ -43,6 +44,19 @@ const percent = (raw: string | undefined, fallback: number): number => {
   return Number.isFinite(number) ? clamp01(number / 100) : fallback;
 };
 
+/** Alpha accepts `0.5`, `50%`, or an omitted value (opaque). */
+const alpha = (raw: string | undefined): number | null => {
+  if (raw === undefined) return 1;
+  const value = raw.trim();
+  if (!value) return null;
+  if (value.endsWith('%')) {
+    const p = Number.parseFloat(value.slice(0, -1));
+    return Number.isFinite(p) ? clamp01(p / 100) : null;
+  }
+  const n = Number.parseFloat(value);
+  return Number.isFinite(n) ? clamp01(n) : null;
+};
+
 const hslToRgb = (h: number, s: number, l: number): Rgb => {
   const hueValue = ((h % 360) + 360) % 360;
   const c = (1 - Math.abs(2 * l - 1)) * s;
@@ -72,37 +86,58 @@ const splitChannels = (source: string): string[] =>
     .filter(Boolean);
 
 /**
- * Parses a colour author string into normalised RGB without ever handing it to
+ * Parses a colour author string into normalised RGBA without ever handing it to
  * a canvas `fillStyle`, so untrusted theme/admin values cannot reach a DOM sink.
- * Supports hex and the rgb()/hsl() function forms that the motion components use;
- * anything else falls back to `null` so callers can pick a safe default.
+ * Supports hex and the rgb()/hsl() function forms (comma and space-separated
+ * `a b c / alpha` syntax) that the motion components use, including their alpha
+ * channels; anything else falls back to `null` so callers can pick a safe
+ * default.
  */
-export const cssColorToRgb = (input: string): Rgb | null => {
+export const cssColorToRgba = (input: string): Rgba | null => {
   const value = input.trim();
   if (!value) return null;
   if (HEX.test(value)) {
     const hex = value.slice(1);
     const expand = (part: string) => Number.parseInt(part.length === 1 ? part + part : part, 16) / 255;
     if (hex.length === 3 || hex.length === 4) {
-      return [expand(hex[0]), expand(hex[1]), expand(hex[2])];
+      return [expand(hex[0]), expand(hex[1]), expand(hex[2]), hex.length === 4 ? expand(hex[3]) : 1];
     }
-    return [expand(hex.slice(0, 2)), expand(hex.slice(2, 4)), expand(hex.slice(4, 6))];
+    return [
+      expand(hex.slice(0, 2)),
+      expand(hex.slice(2, 4)),
+      expand(hex.slice(4, 6)),
+      hex.length === 8 ? expand(hex.slice(6, 8)) : 1
+    ];
   }
   const rgbMatch = RGB.exec(value);
   if (rgbMatch) {
     const parts = splitChannels(rgbMatch[1]);
-    if (parts.length < 3) return null;
+    if (parts.length < 3 || parts.length > 4) return null;
     const channels = parts.slice(0, 3).map(channel);
     if (channels.some(part => part === null)) return null;
-    return channels as Rgb;
+    const a = alpha(parts[3]);
+    if (a === null) return null;
+    return [channels[0] as number, channels[1] as number, channels[2] as number, a];
   }
   const hslMatch = HSL.exec(value);
   if (hslMatch) {
     const parts = splitChannels(hslMatch[1]);
-    if (parts.length < 3) return null;
+    if (parts.length < 3 || parts.length > 4) return null;
     const h = hue(parts[0]);
     if (h === null) return null;
-    return hslToRgb(h, percent(parts[1], 0), percent(parts[2], 0));
+    const a = alpha(parts[3]);
+    if (a === null) return null;
+    return [...hslToRgb(h, percent(parts[1], 0), percent(parts[2], 0)), a];
   }
   return null;
+};
+
+/**
+ * RGB-only view of {@link cssColorToRgba}. Zero-alpha colours are transparent,
+ * so they parse to `null` instead of an opaque-looking triple.
+ */
+export const cssColorToRgb = (input: string): Rgb | null => {
+  const rgba = cssColorToRgba(input);
+  if (!rgba || rgba[3] <= 0) return null;
+  return [rgba[0], rgba[1], rgba[2]];
 };

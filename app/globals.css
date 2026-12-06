@@ -12,6 +12,7 @@
   --accent-fg: #56d364;
   --accent-solid: #1f6f3a;
   --accent-solid-hover: #238636;
+  --focus-ring: #56d364;
   --control-border: #8b949e;
   --danger: var(--color-red-500);
   --danger-fg: var(--color-red-200);
@@ -70,6 +71,7 @@
   --accent-fg: #1a7f37;
   --accent-solid: #1f6f3a;
   --accent-solid-hover: #1a5c30;
+  --focus-ring: #1f6f3a;
   --control-border: #656d76;
   --danger: var(--color-red-600);
   --danger-fg: var(--color-red-700);
@@ -124,7 +126,7 @@ textarea:focus-visible,
 select:focus-visible,
 summary:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
 }
 
 .skip-link {

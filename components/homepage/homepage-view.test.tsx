@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { HomepageView } from "@/components/homepage/homepage-view";
 import { parsedDefaultHomepageContent } from "@/lib/homepage-content-schema";
@@ -210,8 +210,19 @@ describe("HomepageView", () => {
       />,
     );
 
-    expect(screen.queryByRole("link", { name: /Club achievements/i })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /about the club/i }).length).toBeGreaterThan(0);
+    // The community section keeps its own shortcuts ("Meet the team") while
+    // the disabled achievements section leaks nothing into it — checked inside
+    // that section so the separate About section's link cannot mask a leak.
+    const communitySection = screen
+      .getAllByRole("link", { name: /Meet the team/i })[0]
+      .closest("section");
+    expect(communitySection).not.toBeNull();
+    expect(
+      within(communitySection as HTMLElement).getByRole("link", { name: /Meet the team/i }),
+    ).toBeInTheDocument();
+    expect(
+      within(communitySection as HTMLElement).queryByRole("link", { name: /Club achievements/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("keeps the achievements shortcut when the achievements section is enabled", () => {
