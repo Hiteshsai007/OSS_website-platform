@@ -38,6 +38,7 @@ select is(public.process_president_event_digests(), 1, 'due registration creates
 select is(public.process_president_event_digests(), 0, 'retry is idempotent');
 reset role;
 select is((select count(*) from public.notifications where title = 'Daily event registration summary'), 1::bigint, 'one digest notification is stored');
+select is((select priority from public.notifications where title = 'Daily event registration summary'), 'informational', 'routine event digest is informational');
 select is((select count(*) from public.president_event_digest_receipts where processed_at is null), 1::bigint, 'future bucket remains queued');
 -- A receipt committed after the initial processor's snapshot must be included
 -- in the same summary on retry, without a second inbox row.

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { notificationCategoryLabels } from "@/lib/notification-schema";
+import { notificationCategoryLabels, notificationPriorityLabels } from "@/lib/notification-schema";
 import {
   formatNotificationTimestamp,
   getSafeInternalNotificationHref,
@@ -113,6 +113,9 @@ export function NotificationsLiveList({
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
                       {notificationCategoryLabels[notification.category]}
+                      {notification.priority ? (
+                        <span className="ml-2">{notificationPriorityLabels[notification.priority]} priority</span>
+                      ) : null}
                       {isUnread ? (
                         <span className="ml-2 text-[#2da44e]">Unread</span>
                       ) : null}

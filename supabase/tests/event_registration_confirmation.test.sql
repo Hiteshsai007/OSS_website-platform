@@ -16,6 +16,7 @@ select lives_ok($$select public.register_for_event('d4000000-0000-0000-0000-0000
 reset role;
 select is((select count(*) from public.notifications where user_id = 'd3000000-0000-0000-0000-000000000001' and title = 'Event registration received'), 1::bigint, 'first registration creates one confirmation');
 select is((select body from public.notifications where user_id = 'd3000000-0000-0000-0000-000000000001' and title = 'Event registration received'), 'Your event registration is confirmed.', 'confirmation reflects registration state');
+select is((select priority from public.notifications where user_id = 'd3000000-0000-0000-0000-000000000001' and title = 'Event registration received'), 'informational', 'registration confirmation is informational');
 update public.notification_preferences set in_app_enabled = false where user_id = 'd3000000-0000-0000-0000-000000000002' and category = 'events';
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"d3000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}', true);

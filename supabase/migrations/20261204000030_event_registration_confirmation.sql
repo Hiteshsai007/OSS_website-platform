@@ -11,13 +11,13 @@ begin
   end if;
   if not coalesce((select pref.in_app_enabled from public.notification_preferences pref
     where pref.user_id = new.user_id and pref.category = 'events'), true) then return new; end if;
-  insert into public.notifications(user_id, category, title, body, href)
+  insert into public.notifications(user_id, category, title, body, href, priority)
   values (new.user_id, 'events', 'Event registration received',
     case new.status
       when 'registered' then 'Your event registration is confirmed.'
       when 'pending_approval' then 'Your event registration is awaiting approval.'
       else 'Your event registration is on the waitlist.'
-    end, '/dashboard/events');
+    end, '/dashboard/events', 'informational');
   return new;
 end;
 $$;

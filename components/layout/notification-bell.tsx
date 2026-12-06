@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { Bell, Check, CheckCheck } from "lucide-react";
-import { notificationCategoryLabels } from "@/lib/notification-schema";
+import { notificationCategoryLabels, notificationPriorityLabels } from "@/lib/notification-schema";
 import {
   formatNotificationTimestamp,
   getSafeInternalNotificationHref,
@@ -191,6 +191,11 @@ export function NotificationBell({ userId }: NotificationBellProps) {
                             <span className="font-mono text-[10px] uppercase tracking-wider text-muted">
                               {notificationCategoryLabels[item.category]}
                             </span>
+                            {item.priority ? (
+                              <span className="font-mono text-[10px] uppercase tracking-wider text-muted">
+                                {notificationPriorityLabels[item.priority]} priority
+                              </span>
+                            ) : null}
                           </div>
                           {safeHref ? (
                             <Link

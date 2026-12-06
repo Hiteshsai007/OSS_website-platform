@@ -40,6 +40,7 @@ function buildMockSupabase({
   initialRows = [NOTIF_1],
   unreadTotal = 1,
   updateError = null as { message: string } | null,
+  priorityUnavailable = false,
 } = {}) {
   const handlers: Record<string, ChangeHandler> = {};
   const filters: Array<{ event: string; filter: string }> = [];
@@ -84,6 +85,9 @@ function buildMockSupabase({
           order: vi.fn(() => ({
             limit: vi.fn(async () => {
               fetchCalls += 1;
+              if (priorityUnavailable && _cols.includes("priority")) {
+                return { data: null, error: { code: "42703", message: "column notifications.priority does not exist" } };
+              }
               if (fetchError) {
                 return { data: null, error: fetchError };
               }
@@ -145,6 +149,16 @@ describe("useRealtimeNotifications", () => {
     expect(result.current.notifications).toEqual([]);
     expect(result.current.unreadCount).toBe(0);
     expect(result.current.loading).toBe(false);
+  });
+
+  it("falls back to the legacy list if the priority migration is not installed", async () => {
+    const mock = buildMockSupabase({ priorityUnavailable: true });
+    createClientMock.mockReturnValue(mock.client);
+    const { result } = renderHook(() => useRealtimeNotifications({ userId: USER_ID, limit: 8 }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.notifications).toEqual([NOTIF_1]);
+    expect(result.current.error).toBeNull();
+    expect(mock.getFetchCalls()).toBe(2);
   });
 
   it("loads notifications, subscribes filtered to userId, handles live INSERT/UPDATE/DELETE, and cleans up", async () => {

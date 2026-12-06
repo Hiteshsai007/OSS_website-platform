@@ -126,10 +126,10 @@ begin
             read_at = null
         where n.id = notice_id;
       else
-        insert into public.notifications (user_id, category, title, body, href, required_permission, required_role)
+        insert into public.notifications (user_id, category, title, body, href, required_permission, required_role, priority)
         values (item.recipient_id, 'events', 'Daily event registration summary',
           format('%s event registration activity item(s) were recorded for the period ending %s at 18:00 IST.', pending_count, item.digest_day),
-          '/admin/events', 'events.manage', 'president') returning id into notice_id;
+          '/admin/events', 'events.manage', 'president', 'informational') returning id into notice_id;
         insert into public.president_event_digest_runs(recipient_id, digest_day, notification_id, registration_count)
         values (item.recipient_id, item.digest_day, notice_id, pending_count);
         sent_count := sent_count + 1;

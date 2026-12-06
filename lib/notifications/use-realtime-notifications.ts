@@ -1,5 +1,7 @@
 "use client";
 
+import { isMissingPriorityColumn, notificationColumns, notificationColumnsWithPriority } from "./columns";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { notificationRowSchema } from "@/lib/notification-schema";
@@ -118,14 +120,13 @@ export function useRealtimeNotifications({
       for (let attempt = 0; attempt < 3; attempt += 1) {
         const startEpoch = mutationEpochRef.current;
 
-        let listQuery = supabase
-          .from("notifications")
-          .select("id, category, title, body, href, created_at, read_at")
-          .eq("user_id", userId)
-          .order("created_at", { ascending: false });
-
-        if (typeof limit === "number" && limit > 0) {
-          listQuery = listQuery.limit(limit);
+        function listQuery(columns: string) {
+          const query = supabase!
+            .from("notifications")
+            .select(columns)
+            .eq("user_id", userId!)
+            .order("created_at", { ascending: false });
+          return typeof limit === "number" && limit > 0 ? query.limit(limit) : query;
         }
 
         const countQuery = supabase
@@ -134,7 +135,10 @@ export function useRealtimeNotifications({
           .eq("user_id", userId)
           .is("read_at", null);
 
-        const [listRes, countRes] = await Promise.all([listQuery, countQuery]);
+        const [primaryListRes, countRes] = await Promise.all([listQuery(notificationColumnsWithPriority), countQuery]);
+        const listRes = isMissingPriorityColumn(primaryListRes.error)
+          ? await listQuery(notificationColumns)
+          : primaryListRes;
         if (!mountedRef.current || generation !== fetchGenerationRef.current) {
           return { applied: false, needsRetry: false };
         }

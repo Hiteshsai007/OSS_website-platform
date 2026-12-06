@@ -35,9 +35,20 @@ export const notificationCategoryLabels: Record<NotificationCategory, string> = 
   permissions: "Account permissions",
 };
 
+export const notificationPriorities = ["critical", "important", "informational"] as const;
+export const notificationPrioritySchema = z.enum(notificationPriorities);
+export type NotificationPriority = z.infer<typeof notificationPrioritySchema>;
+export const notificationPriorityLabels: Record<NotificationPriority, string> = {
+  critical: "Critical",
+  important: "Important",
+  informational: "Informational",
+};
+
 export const notificationRowSchema = z.object({
   id: z.string().uuid(),
   category: notificationCategorySchema,
+  // Older databases and unaudited legacy producers have no classification.
+  priority: notificationPrioritySchema.nullable().optional(),
   title: z.string().min(1),
   body: z.string(),
   href: z.string().nullable(),

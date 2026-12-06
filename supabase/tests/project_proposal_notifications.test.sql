@@ -74,5 +74,6 @@ reset role;
 select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000007' and href = (select '/admin/projects/proposals/' || id::text from public.project_proposals where title = 'Manager proposal')), 0::bigint, 'manager is not notified as reviewer of own proposal');
 select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and href = (select '/admin/projects/proposals/' || id::text from public.project_proposals where title = 'Manager proposal')), 1::bigint, 'other eligible managers still receive notification');
 
+select ok(not exists (select 1 from public.notifications where title = 'New project proposal' and priority is distinct from 'important'), 'proposal reviewer notices have important priority');
 select * from finish();
 rollback;

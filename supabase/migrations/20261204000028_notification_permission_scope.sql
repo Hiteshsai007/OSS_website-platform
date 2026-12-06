@@ -2,14 +2,19 @@
 -- remain unscoped. Only trusted database producers may set this field.
 alter table public.notifications add column required_permission text;
 
+-- A null priority means the legacy producer has not yet been audited. Never
+-- infer a security notice's severity from its category or silently downgrade it.
+alter table public.notifications add column priority text
+  check (priority in ('critical', 'important', 'informational'));
+
 -- Known reviewer notices produced before this migration are generic but still
 -- administrative. Scope only the exact known category, title and destination.
 update public.notifications
-set required_permission = 'projects.manage'
+set required_permission = 'projects.manage', priority = 'important'
 where category = 'projects' and title = 'New project proposal'
   and href like '/admin/projects/proposals/%' and required_permission is null;
 update public.notifications
-set required_permission = 'recruitment.manage'
+set required_permission = 'recruitment.manage', priority = 'important'
 where category = 'recruitment' and title = 'New membership application'
   and href like '/admin/recruitment?cycle=%' and required_permission is null;
 
@@ -50,10 +55,10 @@ begin
       and coalesce((select p.in_app_enabled from public.notification_preferences p
         where p.user_id = assignment.user_id and p.category = 'projects'), true)
   loop
-    insert into public.notifications (user_id, category, title, body, href, required_permission)
+    insert into public.notifications (user_id, category, title, body, href, required_permission, priority)
     values (reviewer.user_id, 'projects', 'New project proposal',
       'A project proposal has been submitted for review.',
-      '/admin/projects/proposals/' || new.id::text, 'projects.manage');
+      '/admin/projects/proposals/' || new.id::text, 'projects.manage', 'important');
   end loop;
   return new;
 end;
@@ -73,10 +78,10 @@ begin
       and coalesce((select p.in_app_enabled from public.notification_preferences p
         where p.user_id = a.user_id and p.category = 'recruitment'), true)
   loop
-    insert into public.notifications (user_id, category, title, body, href, required_permission)
+    insert into public.notifications (user_id, category, title, body, href, required_permission, priority)
     values (reviewer.user_id, 'recruitment', 'New membership application',
       'A membership application has been submitted for review.',
-      '/admin/recruitment?cycle=' || new.cycle_id::text, 'recruitment.manage');
+      '/admin/recruitment?cycle=' || new.cycle_id::text, 'recruitment.manage', 'important');
   end loop;
   return new;
 end;
