@@ -89,6 +89,16 @@ select ok((public.export_my_personal_data() -> 'notifications')::text not like '
 select lives_ok($$update public.notifications set read_at = now() where title = 'New project participation request'$$, 'former lead cannot update hidden notice');
 reset role;
 select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000010' and title = 'New project participation request' and read_at is not null), 0::bigint, 'hidden notice was not modified');
+update public.project_members set role = 'lead' where project_id = 'fb000000-0000-0000-0000-000000000002' and user_id = 'fa000000-0000-0000-0000-000000000010';
+update public.profiles set account_status = 'suspended' where id = 'fa000000-0000-0000-0000-000000000010';
+set local role authenticated;
+select is((select count(*) from public.notifications where title = 'New project participation request'), 0::bigint, 'suspension hides previously received reviewer notice');
+reset role;
+update public.profiles set account_status = 'active' where id = 'fa000000-0000-0000-0000-000000000010';
+update auth.users set email_confirmed_at = null where id = 'fa000000-0000-0000-0000-000000000010';
+set local role authenticated;
+select is((select count(*) from public.notifications where title = 'New project participation request'), 0::bigint, 'loss of verified email hides previously received reviewer notice');
+reset role;
 
 -- Actual review still requires a registered GitHub session and AAL2.
 insert into auth.sessions(id, user_id, created_at, updated_at) values ('fc000000-0000-0000-0000-000000000001', 'fa000000-0000-0000-0000-000000000001', now(), now());
