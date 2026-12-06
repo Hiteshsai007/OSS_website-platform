@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({ createClient: vi.fn(), rpc: vi.fn() }));
 vi.mock("@supabase/supabase-js", () => ({ createClient: mocks.createClient }));
 import { GET } from "./route";
 const job = "11111111-1111-4111-8111-111111111111";
-const token = "22222222-2222-4222-8222-222222222222";
+const lease = "22222222-2222-4222-8222-222222222222";
 const req = (authorization = "Bearer cron-secret") => new NextRequest("https://untrusted.example.test/api/cron/password-security-email", { headers: { authorization } });
 
 describe("password security email worker", () => {
@@ -18,7 +18,7 @@ describe("password security email worker", () => {
     vi.stubEnv("RESEND_FROM_EMAIL", "Club <sender@example.test>");
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://club.example.test");
     mocks.rpc.mockReset().mockImplementation(async (name: string) => {
-      if (name === "claim_password_security_emails") return { data: [{ job_id: job, token }], error: null };
+      if (name === "claim_password_security_emails") return { data: [{ job_id: job, token: lease }], error: null };
       if (name === "prepare_password_security_email") return { data: [{ recipient_email: "person@example.test" }], error: null };
       if (name === "finish_password_security_email") return { data: true, error: null };
       if (name === "password_security_email_health") return { data: [{ failed_count: 0, overdue_count: 0 }], error: null };
@@ -46,25 +46,25 @@ describe("password security email worker", () => {
     expect(options?.headers).toMatchObject({ "Idempotency-Key": `password-change/${job}` });
     expect(String(options?.body)).toContain("https://club.example.test/forgot-password");
     expect(String(options?.body)).not.toContain("untrusted.example.test");
-    expect(mocks.rpc).toHaveBeenCalledWith("finish_password_security_email", { target_job: job, target_token: token, accepted: true, failure: null });
+    expect(mocks.rpc).toHaveBeenCalledWith("finish_password_security_email", { target_job: job, target_token: lease, accepted: true, failure: null });
   });
   it("records provider errors for retry without logging the address or response", async () => {
     vi.mocked(fetch).mockResolvedValue(new Response("private response", { status: 429 }));
     const logger = vi.spyOn(console, "error").mockImplementation(() => {});
     expect((await GET(req())).status).toBe(503);
-    expect(mocks.rpc).toHaveBeenCalledWith("finish_password_security_email", { target_job: job, target_token: token, accepted: false, failure: "provider_failure" });
+    expect(mocks.rpc).toHaveBeenCalledWith("finish_password_security_email", { target_job: job, target_token: lease, accepted: false, failure: "provider_failure" });
     expect(JSON.stringify(logger.mock.calls)).not.toMatch(/person@example|private response/);
   });
   it("does not send if a verified recipient cannot be prepared", async () => {
     mocks.rpc.mockImplementation(async (name: string) => name === "claim_password_security_emails"
-      ? { data: [{ job_id: job, token }], error: null }
+      ? { data: [{ job_id: job, token: lease }], error: null }
       : name === "prepare_password_security_email" ? { data: [], error: null }
         : name === "password_security_email_health" ? { data: [{ failed_count: 0, overdue_count: 0 }], error: null }
           : { data: true, error: null });
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect((await GET(req())).status).toBe(503);
     expect(fetch).not.toHaveBeenCalled();
-    expect(mocks.rpc).toHaveBeenCalledWith("finish_password_security_email", { target_job: job, target_token: token, accepted: false, failure: "unavailable_recipient" });
+    expect(mocks.rpc).toHaveBeenCalledWith("finish_password_security_email", { target_job: job, target_token: lease, accepted: false, failure: "unavailable_recipient" });
   });
   it("does not claim success when database claim or acknowledgement fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -72,7 +72,7 @@ describe("password security email worker", () => {
     expect((await GET(req())).status).toBe(503);
     expect(fetch).not.toHaveBeenCalled();
     mocks.rpc.mockImplementation(async (name: string) => name === "claim_password_security_emails"
-      ? { data: [{ job_id: job, token }], error: null }
+      ? { data: [{ job_id: job, token: lease }], error: null }
       : name === "prepare_password_security_email" ? { data: [{ recipient_email: "person@example.test" }], error: null }
         : name === "password_security_email_health" ? { data: [{ failed_count: 0, overdue_count: 0 }], error: null }
           : { data: false, error: null });
