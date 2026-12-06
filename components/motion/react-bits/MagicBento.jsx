@@ -514,7 +514,7 @@ const MagicBento = ({
     if (!root || typeof ResizeObserver === 'undefined' || typeof IntersectionObserver === 'undefined') return;
 
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const motion = !settingsRef.current.disableAnimations && !reduced;
+    const motion = !disableAnimations && !reduced;
     const playIntro = motion && settingsRef.current.intro;
     if (motion) root.dataset.motion = '';
     else delete root.dataset.motion;
