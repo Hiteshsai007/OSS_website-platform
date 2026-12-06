@@ -51,5 +51,13 @@ insert into public.event_registrations (event_id, user_id, status) values
   ('d4000000-0000-0000-0000-000000000002', 'd3000000-0000-0000-0000-000000000003', 'pending_approval'),
   ('d4000000-0000-0000-0000-000000000002', 'd3000000-0000-0000-0000-000000000004', 'pending_approval');
 select is((select count(*) from public.notifications where user_id in ('d3000000-0000-0000-0000-000000000003', 'd3000000-0000-0000-0000-000000000004') and title = 'Event registration received'), 0::bigint, 'unverified and suspended accounts receive no confirmation');
+-- Even with a still-valid Auth row, anonymized accounts cannot create or
+-- recover registrations after deletion.
+reset role;
+update public.profiles set account_status = 'deleted' where id = 'd3000000-0000-0000-0000-000000000001';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"d3000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}', true);
+select throws_ok($$select public.register_for_event('d4000000-0000-0000-0000-000000000001')$$, '42501', null, 'deleted user cannot register even with a valid Auth row');
+reset role;
 select * from finish();
 rollback;

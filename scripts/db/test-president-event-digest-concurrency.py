@@ -131,11 +131,27 @@ def main():
         deleting = spawn(f"begin; update public.profiles set account_status = 'deleted' where id = '{users[0]}'; delete from public.notifications where user_id = '{users[0]}'; select pg_sleep(15); commit;", "digest_delete_first")
         processes.append(deleting)
         await_state("digest_delete_first", "Timeout", "PgSleep")
-        registering = spawn("begin; " + registration(users[0], events[0]) + " commit;", "digest_register_after_delete")
+        registering = spawn(f"""
+          begin;
+          set local role authenticated;
+          select set_config('request.jwt.claims', '{{"sub":"{users[0]}","role":"authenticated","aal":"aal1"}}', true);
+          do $$ begin
+            begin
+              perform public.register_for_event('{events[0]}');
+              raise exception 'deleted account registration unexpectedly succeeded';
+            exception when insufficient_privilege then null;
+            end;
+          end $$;
+          commit;
+        """, "digest_register_after_delete")
         processes.append(registering)
         await_state("digest_register_after_delete", "Lock")
         finish(deleting)
         finish(registering)
+        assert run(f"select count(*) from public.event_registrations where user_id = '{users[0]}';") == "0"
+        # Also simulate a privileged/direct insertion after deletion: triggers
+        # independently refuse both notification types for an inactive profile.
+        run(registration(users[0], events[0]))
         result = run(f"""
           select count(*) from public.president_event_digest_receipts where registration_id in (select id from public.event_registrations where user_id = '{users[0]}');
           select count(*) from public.notifications where user_id = '{users[0]}' and title = 'Event registration received';
