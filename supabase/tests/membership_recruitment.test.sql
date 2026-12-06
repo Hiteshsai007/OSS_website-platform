@@ -45,7 +45,7 @@ select throws_ok($$select public.allow_membership_reapplication(pg_temp.applicat
 select pg_temp.test_set_claims('request.jwt.claims','{"sub":"ab000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',true);
 select is((select status from public.get_my_membership_recruitment_progress()), 'initial_screening', 'applicant sees review status');
 select ok((select 'initial_screening' = any(visited_statuses) from public.get_my_membership_recruitment_progress()), 'progress includes actual visited stages');
-select unlike((select row_to_json(p)::text from public.get_my_membership_recruitment_progress() p), 'Private reviewer note', 'applicant progress never exposes internal note');
+select ok(position('Private reviewer note' in (select row_to_json(p)::text from public.get_my_membership_recruitment_progress() p)) = 0, 'applicant progress never exposes internal note');
 select throws_ok($$select public.allow_membership_reapplication(pg_temp.application_for('ab000000-0000-0000-0000-000000000003'))$$, '42501', null, 'applicant cannot permit own reapplication');
 
 select pg_temp.test_set_claims('request.jwt.claims','{"sub":"ab000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',true);
