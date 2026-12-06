@@ -1,5 +1,5 @@
 begin;
-select plan(16);
+select plan(17);
 
 -- 1 president, 2 opted out, 3 suspended, 4 unverified, 5 unbound,
 -- 6 applicant, 7 eligible president who also submits a proposal.
