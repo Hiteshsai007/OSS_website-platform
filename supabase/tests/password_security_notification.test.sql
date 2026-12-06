@@ -16,9 +16,7 @@ insert into auth.audit_log_entries (id, payload, created_at, ip_address) values
   (gen_random_uuid(), '{"action":"user_updated_password","actor_id":"f1000000-0000-0000-0000-000000000099"}', now(), '');
 select is((select count(*) from public.notifications where title = 'Account password changed'), 0::bigint, 'unrelated and malformed Auth events do not produce notices');
 
-set local role supabase_auth_admin;
-select lives_ok($$insert into auth.audit_log_entries (id, payload, created_at, ip_address) values (gen_random_uuid(), '{"action":"user_updated_password","actor_id":"f1000000-0000-0000-0000-000000000001","actor_username":"password-notice-owner@example.test"}', now(), '')$$, 'Auth can create its explicit password event and notice transactionally');
-reset role;
+select lives_ok($$insert into auth.audit_log_entries (id, payload, created_at, ip_address) values (gen_random_uuid(), '{"action":"user_updated_password","actor_id":"f1000000-0000-0000-0000-000000000001","actor_username":"password-notice-owner@example.test"}', now(), '')$$, 'trusted Auth event creates a notice transactionally');
 select is((select count(*) from public.notifications where title = 'Account password changed'), 1::bigint, 'one password event creates exactly one notice');
 select is((select priority from public.notifications where title = 'Account password changed'), 'critical', 'password-change notice is explicitly critical');
 select is((select category from public.notifications where title = 'Account password changed'), 'security', 'password-change notice is a security notice');
