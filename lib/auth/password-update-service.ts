@@ -1,6 +1,7 @@
 import { after, type NextRequest } from "next/server";
 import { z } from "zod";
 import { sendAuthNotification } from "@/lib/email/auth-notifications";
+import { consumeSharedRateLimit } from "@/lib/security/rate-limit";
 import { recordSecurityAudit } from "@/lib/security/audit";
 import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -13,9 +14,6 @@ export const passwordUpdateSchema = z.object({
     .regex(/\d/, "Password must include at least one number."),
 });
 
-const EMAIL_COOLDOWN_MS = 60_000;
-const recentPasswordEmails = new Map<string, number>();
-
 export type PasswordUpdateOutcome =
   | { ok: true }
   | {
@@ -23,6 +21,7 @@ export type PasswordUpdateOutcome =
       code: string;
       message: string;
       status: number;
+      retryAfterSeconds?: number;
     };
 
 export async function performPasswordUpdate(
@@ -63,19 +62,27 @@ export async function performPasswordUpdate(
     };
   }
 
-  const now = Date.now();
-  const persistedLastSent = Number(user.user_metadata?.password_email_notified_at ?? 0);
-  const lastEmailAt = Math.max(
-    recentPasswordEmails.get(user.id) ?? 0,
-    Number.isFinite(persistedLastSent) ? persistedLastSent : 0,
-  );
-  const canNotify = now - lastEmailAt >= EMAIL_COOLDOWN_MS;
-
-  const { password } = parsed.data;
-  const { error: updateError } = await supabase.auth.updateUser({
-    password,
-    ...(canNotify ? { data: { password_email_notified_at: now } } : {}),
+  // Limit requests before changing the password, never suppress notices for
+  // successful changes. The shared limiter has a local fallback if unavailable.
+  const adminClient = createSupabaseSecretClient();
+  const limit = await consumeSharedRateLimit({
+    supabase: adminClient,
+    scope: "account-change-request",
+    identifier: user.id,
+    maxAttempts: 5,
+    windowSeconds: 3600,
+    lockSeconds: 0,
   });
+  if (!limit.allowed) {
+    return { ok: false, code: "RATE_LIMITED", message: "Too many password change attempts. Please try again later.", status: 429, retryAfterSeconds: limit.retryAfterSeconds };
+  }
+
+  // Each successful password change merits an alert. User metadata is
+  // writable by the account holder and must never decide whether a mandatory
+  // security notice is sent. This delivery remains best effort until a durable
+  // outbox is available.
+  const { password } = parsed.data;
+  const { error: updateError } = await supabase.auth.updateUser({ password });
 
   if (updateError) {
     return {
@@ -87,33 +94,34 @@ export async function performPasswordUpdate(
   }
 
   await recordSecurityAudit({
-    supabase: createSupabaseSecretClient(),
+    supabase: adminClient,
     actorId: user.id,
     action: "auth.password_updated",
     targetType: "profile",
     targetId: user.id,
   });
 
-  if (canNotify) {
-    recentPasswordEmails.set(user.id, now);
-    const recipientEmail = user.email;
-    const recipientName =
-      typeof user.user_metadata?.display_name === "string"
-        ? user.user_metadata.display_name
-        : typeof user.user_metadata?.full_name === "string"
-          ? user.user_metadata.full_name
-          : recipientEmail.split("@")[0];
-    const siteUrl = request.nextUrl.origin;
+  const recipientEmail = user.email;
+  const recipientName =
+    typeof user.user_metadata?.display_name === "string"
+      ? user.user_metadata.display_name
+      : typeof user.user_metadata?.full_name === "string"
+        ? user.user_metadata.full_name
+        : recipientEmail.split("@")[0];
+  const siteUrl = request.nextUrl.origin;
 
-    after(async () => {
-      await sendAuthNotification({
-        type: "password_updated",
-        toEmail: recipientEmail,
-        recipientName,
-        siteUrl,
-      }).catch(() => null);
-    });
-  }
+  after(async () => {
+    const result = await sendAuthNotification({
+      type: "password_updated",
+      toEmail: recipientEmail,
+      recipientName,
+      siteUrl,
+    }).catch(() => ({ sent: false }));
+    if (!result.sent) {
+      // Never log addresses, request bodies, provider responses or credentials.
+      console.error("Password security email delivery failed or is unconfigured.");
+    }
+  });
 
   await supabase.auth.signOut({ scope: "others" }).catch(() => null);
   return { ok: true };

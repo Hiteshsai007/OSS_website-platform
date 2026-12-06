@@ -16,6 +16,8 @@ interface NotificationBellProps {
 
 export function NotificationBell({ userId }: NotificationBellProps) {
   const [open, setOpen] = useState(false);
+  const [validatedOpen, setValidatedOpen] = useState(false);
+  const [validationFailed, setValidationFailed] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -30,10 +32,24 @@ export function NotificationBell({ userId }: NotificationBellProps) {
     liveAnnouncement,
     markAsRead,
     markAllAsRead,
+    refresh,
   } = useRealtimeNotifications({
     userId,
     limit: 8,
   });
+
+  // Never reveal cached notices on opening until the current RLS-filtered
+  // query succeeds. Failed or superseded queries remain fail-closed.
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    void refresh().then((ok) => {
+      if (!active) return;
+      setValidatedOpen(ok);
+      setValidationFailed(!ok);
+    });
+    return () => { active = false; };
+  }, [open, refresh]);
 
   useEffect(() => {
     if (!open) return;
@@ -99,7 +115,11 @@ export function NotificationBell({ userId }: NotificationBellProps) {
         aria-haspopup="dialog"
         aria-label={buttonLabel}
         className="relative inline-flex size-10 items-center justify-center rounded-md border border-border bg-surface text-muted transition-colors duration-150 hover:border-foreground/40 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          setValidatedOpen(false);
+          setValidationFailed(false);
+          setOpen((prev) => !prev);
+        }}
         ref={triggerRef}
         title={buttonLabel}
         type="button"
@@ -129,12 +149,12 @@ export function NotificationBell({ userId }: NotificationBellProps) {
                 Notifications
               </h2>
               <p className="text-xs text-muted">
-                {unreadCount === 0
+                {!validatedOpen ? "Checking access…" : unreadCount === 0
                   ? "All caught up"
                   : `${unreadCount} unread`}
               </p>
             </div>
-            {unreadCount > 0 ? (
+            {validatedOpen && unreadCount > 0 ? (
               <button
                 className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-accent-fg transition-colors hover:bg-surface disabled:opacity-50 motion-reduce:transition-none"
                 disabled={markingAll}
@@ -157,7 +177,9 @@ export function NotificationBell({ userId }: NotificationBellProps) {
           ) : null}
 
           <div className="max-h-96 overflow-y-auto">
-            {loading ? (
+            {!validatedOpen && validationFailed ? (
+              <p className="px-4 py-6 text-center text-xs text-muted">Unable to verify access. Close and reopen to try again.</p>
+            ) : !validatedOpen || loading ? (
               <p className="px-4 py-6 text-center text-xs text-muted">
                 Loading notifications...
               </p>

@@ -113,7 +113,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
                 </div>
 
                 {category === "security" ? (
-                  <StatusBadge tone="accent">Email and in-app required</StatusBadge>
+                  <StatusBadge tone="accent">In-app required; email delivery is best effort</StatusBadge>
                 ) : (
                   <form
                     action={updateNotificationPreferenceAction}

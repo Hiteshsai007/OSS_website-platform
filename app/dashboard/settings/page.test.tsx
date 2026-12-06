@@ -27,6 +27,7 @@ describe("optional outreach preferences", () => {
     expect(screen.getByRole("checkbox", { name: "Public announcements" })).not.toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Membership opportunities" })).not.toBeChecked();
     expect(screen.getByText(/when these notifications become available/)).toBeInTheDocument();
+    expect(screen.getByText("In-app required; email delivery is best effort")).toBeInTheDocument();
   });
   it("restores only explicitly opted-in choices", async () => {
     setup({ public_events: true, public_announcements: false, membership_opportunities: true });

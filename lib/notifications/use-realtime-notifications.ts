@@ -37,7 +37,7 @@ export interface UseRealtimeNotificationsResult {
   liveAnnouncement: string;
   markAsRead: (id: string) => Promise<boolean>;
   markAllAsRead: () => Promise<boolean>;
-  refresh: () => Promise<void>;
+  refresh: () => Promise<boolean>;
 }
 
 function broadcastNotificationSync(detail: SyncEventDetail) {
@@ -626,9 +626,7 @@ export function useRealtimeNotifications({
     return true;
   }, [fetchLatest, userId]);
 
-  const refresh = useCallback(async () => {
-    await fetchLatest(true);
-  }, [fetchLatest]);
+  const refresh = useCallback(async () => fetchLatest(true), [fetchLatest]);
 
   if (!userId) {
     return {

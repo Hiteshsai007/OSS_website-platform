@@ -44,14 +44,18 @@ def api(path, payload, bearer, key, method="POST", prefer=None, expected_error=N
         raise RuntimeError(f"Local API request failed with HTTP {error.code}") from None
 
 
-def notice_count(user_id):
-    # This test talks only to the fixed local container. The id was returned by
-    # local Auth and parsed as UUID before it is interpolated into SQL.
-    sql = f"select count(*) from public.notifications where user_id = '{user_id}' and title = 'Account password changed' and priority = 'critical';"
+def local_sql(sql):
     return subprocess.run(
         ["docker", "exec", "-i", "supabase_db_oss-website-platform", "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "postgres"],
         input=sql, capture_output=True, text=True, check=True, timeout=15,
     ).stdout.strip()
+
+
+def notice_count(user_id):
+    # This test talks only to the fixed local container. The id was returned by
+    # local Auth and parsed as UUID before it is interpolated into SQL.
+    sql = f"select count(*) from public.notifications where user_id = '{user_id}' and title = 'Account password changed' and priority = 'critical';"
+    return local_sql(sql)
 
 
 def main():
@@ -78,6 +82,16 @@ def main():
     api("/auth/v1/user", {"password": "Changed-local-test-456!"}, session["access_token"], anon_key, "PUT")
     assert notice_count(user_id) == "1", "a real Auth password update must produce one critical notice"
     print("Local Auth password-change notification check passed.")
+    # Check the experimental outbox against an actual Auth update, not just a
+    # synthetic audit fixture. Everything remains within the disposable stack.
+    local_sql("update public.password_security_email_settings set collection_enabled = true where singleton;")
+    try:
+        api("/auth/v1/user", {"password": "Changed-again-local-test-789!"}, session["access_token"], anon_key, "PUT")
+        assert local_sql(f"select count(*) from public.password_security_email_outbox where user_id = '{user_id}';") == "1"
+        assert notice_count(user_id) == "2"
+    finally:
+        local_sql(f"update public.password_security_email_settings set collection_enabled = false where singleton; delete from public.password_security_email_outbox where user_id = '{user_id}';")
+    print("Local Auth password email outbox check passed.")
 
 
 if __name__ == "__main__":
