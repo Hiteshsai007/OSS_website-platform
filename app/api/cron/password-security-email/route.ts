@@ -1,0 +1,85 @@
+import { createClient } from "@supabase/supabase-js";
+import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
+import { isCronAuthorized } from "@/lib/cron-auth";
+
+export const maxDuration = 30;
+const jobsSchema = z.array(z.object({ job_id: z.string().uuid(), token: z.string().uuid() })).max(10);
+const healthSchema = z.array(z.object({ failed_count: z.number().int().nonnegative(), overdue_count: z.number().int().nonnegative() })).length(1);
+const recipientSchema = z.array(z.object({ recipient_email: z.string().email() })).max(1);
+
+// Disabled by default. This is only the explicit Auth password-update event,
+// not a general critical-notification dispatcher.
+export async function GET(request: NextRequest) {
+  const secret = process.env.CRON_SECRET;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SECRET_KEY;
+  const providerKey = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.RESEND_FROM_EMAIL?.trim() || process.env.FROM_EMAIL?.trim();
+  const site = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  let siteOrigin: string | undefined;
+  try {
+    const parsed = new URL(site ?? "");
+    if (parsed.protocol === "https:" && !parsed.username && !parsed.password && parsed.pathname === "/" && !parsed.search && !parsed.hash) {
+      siteOrigin = parsed.origin;
+    }
+  } catch { /* malformed configuration is treated as disabled */ }
+  if (process.env.PASSWORD_SECURITY_EMAIL_ENABLED !== "true" || !secret || !url || !key || !providerKey || !from || !siteOrigin) {
+    return NextResponse.json({ error: "Password security email processing is not configured." }, { status: 503 });
+  }
+  if (!isCronAuthorized(request.headers.get("authorization"), secret)) {
+    return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  }
+  const db = createClient(url, key, { auth: { autoRefreshToken: false, detectSessionInUrl: false, persistSession: false } });
+  const { data, error } = await db.rpc("claim_password_security_emails");
+  const jobs = jobsSchema.safeParse(data);
+  if (error || !jobs.success) {
+    console.error("Password security email claim failed.", error?.code ?? "invalid_result");
+    return NextResponse.json({ error: "Password security email processing failed." }, { status: 503 });
+  }
+  const results = await Promise.all(jobs.data.map(async ({ job_id, token }) => {
+    try {
+      const prepared = await db.rpc("prepare_password_security_email", { target_job: job_id, target_token: token });
+      const recipients = recipientSchema.safeParse(prepared.data);
+      if (prepared.error || !recipients.success) return false; // Let lease expire on DB errors.
+      let accepted = false;
+      let failure = "unavailable_recipient";
+      if (recipients.data.length === 1) {
+        failure = "provider_failure";
+        try {
+          const response = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${providerKey}`, "Content-Type": "application/json", "Idempotency-Key": `password-change/${job_id}` },
+            body: JSON.stringify({
+              from, to: [recipients.data[0].recipient_email],
+              subject: "Your OSS Club password was changed",
+              text: `Your account password was changed. If you did not authorize this, reset your password and contact the club team.\n\n${siteOrigin}/forgot-password`,
+            }),
+            signal: AbortSignal.timeout(8_000),
+          });
+          accepted = response.ok;
+        } catch { /* Network errors are retryable; no provider data is logged. */ }
+      }
+      const finished = await db.rpc("finish_password_security_email", {
+        target_job: job_id, target_token: token, accepted, failure: accepted ? null : failure,
+      });
+      return !finished.error && finished.data === true && accepted;
+    } catch {
+      // An unexpected error leaves the lease for retry, never report success.
+      return false;
+    }
+  }));
+  const failures = results.filter((result) => !result).length;
+  const healthResult = await db.rpc("password_security_email_health");
+  const health = healthSchema.safeParse(healthResult.data);
+  if (healthResult.error || !health.success) {
+    console.error("Password security email health check failed.");
+    return NextResponse.json({ error: "Password security email processing failed." }, { status: 503 });
+  }
+  const { failed_count: failedCount, overdue_count: overdueCount } = health.data[0];
+  if (failures || failedCount || overdueCount) {
+    console.error("Password security email batch needs attention.", { failures, failedCount, overdueCount });
+    return NextResponse.json({ processed: results.length, failed: failures, failedCount, overdueCount }, { status: 503 });
+  }
+  return NextResponse.json({ processed: results.length, failed: 0, failedCount: 0, overdueCount: 0 });
+}

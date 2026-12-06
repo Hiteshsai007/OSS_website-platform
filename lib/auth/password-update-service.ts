@@ -13,9 +13,6 @@ export const passwordUpdateSchema = z.object({
     .regex(/\d/, "Password must include at least one number."),
 });
 
-const EMAIL_COOLDOWN_MS = 60_000;
-const recentPasswordEmails = new Map<string, number>();
-
 export type PasswordUpdateOutcome =
   | { ok: true }
   | {
@@ -63,19 +60,12 @@ export async function performPasswordUpdate(
     };
   }
 
-  const now = Date.now();
-  const persistedLastSent = Number(user.user_metadata?.password_email_notified_at ?? 0);
-  const lastEmailAt = Math.max(
-    recentPasswordEmails.get(user.id) ?? 0,
-    Number.isFinite(persistedLastSent) ? persistedLastSent : 0,
-  );
-  const canNotify = now - lastEmailAt >= EMAIL_COOLDOWN_MS;
-
+  // Each successful password change merits an alert. User metadata is
+  // writable by the account holder and must never decide whether a mandatory
+  // security notice is sent. This delivery remains best effort until a durable
+  // outbox is available.
   const { password } = parsed.data;
-  const { error: updateError } = await supabase.auth.updateUser({
-    password,
-    ...(canNotify ? { data: { password_email_notified_at: now } } : {}),
-  });
+  const { error: updateError } = await supabase.auth.updateUser({ password });
 
   if (updateError) {
     return {
@@ -94,26 +84,27 @@ export async function performPasswordUpdate(
     targetId: user.id,
   });
 
-  if (canNotify) {
-    recentPasswordEmails.set(user.id, now);
-    const recipientEmail = user.email;
-    const recipientName =
-      typeof user.user_metadata?.display_name === "string"
-        ? user.user_metadata.display_name
-        : typeof user.user_metadata?.full_name === "string"
-          ? user.user_metadata.full_name
-          : recipientEmail.split("@")[0];
-    const siteUrl = request.nextUrl.origin;
+  const recipientEmail = user.email;
+  const recipientName =
+    typeof user.user_metadata?.display_name === "string"
+      ? user.user_metadata.display_name
+      : typeof user.user_metadata?.full_name === "string"
+        ? user.user_metadata.full_name
+        : recipientEmail.split("@")[0];
+  const siteUrl = request.nextUrl.origin;
 
-    after(async () => {
-      await sendAuthNotification({
-        type: "password_updated",
-        toEmail: recipientEmail,
-        recipientName,
-        siteUrl,
-      }).catch(() => null);
-    });
-  }
+  after(async () => {
+    const result = await sendAuthNotification({
+      type: "password_updated",
+      toEmail: recipientEmail,
+      recipientName,
+      siteUrl,
+    }).catch(() => ({ sent: false }));
+    if (!result.sent) {
+      // Never log addresses, request bodies, provider responses or credentials.
+      console.error("Password security email delivery failed or is unconfigured.");
+    }
+  });
 
   await supabase.auth.signOut({ scope: "others" }).catch(() => null);
   return { ok: true };

@@ -24,6 +24,7 @@ on:
       - '.github/workflows/db-check.yml'
       - 'scripts/db/test-president-event-digest-concurrency.py'
       - 'scripts/db/test-password-security-auth.py'
+      - 'scripts/db/test-password-email-concurrency.py'
   push:
     branches: ['**']
     paths:
@@ -31,6 +32,7 @@ on:
       - '.github/workflows/db-check.yml'
       - 'scripts/db/test-president-event-digest-concurrency.py'
       - 'scripts/db/test-password-security-auth.py'
+      - 'scripts/db/test-password-email-concurrency.py'
   workflow_dispatch:
 
 concurrency:
@@ -140,6 +142,10 @@ jobs:
       - name: Test concurrent digest processing
         if: steps.detect.outputs.db == 'true'
         run: python3 scripts/db/test-president-event-digest-concurrency.py
+
+      - name: Test concurrent password email claims
+        if: steps.detect.outputs.db == 'true'
+        run: python3 scripts/db/test-password-email-concurrency.py
 
       - name: Stop the local Supabase stack
         if: always() && steps.detect.outputs.db == 'true'
