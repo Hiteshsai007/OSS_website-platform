@@ -9,12 +9,12 @@ import {
   notificationPreferenceRowSchema,
 } from "@/lib/notification-schema";
 import { z } from "zod";
-import { updateNotificationPreferenceAction } from "./actions";
+import { updateNotificationPreferenceAction, updateOutreachConsentAction } from "./actions";
 
 export const instant = false;
 
 type SettingsPageProps = {
-  searchParams: Promise<{ saved?: string }>;
+  searchParams: Promise<{ saved?: string; outreach?: string }>;
 };
 
 export default async function SettingsPage({ searchParams }: SettingsPageProps) {
@@ -42,7 +42,17 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
     throw new Error("Notification preferences are incomplete for this account.");
   }
 
-  const { saved } = await searchParams;
+  const outreachResult = await supabase.from("notification_outreach_consent")
+    .select("public_events, public_announcements, membership_opportunities")
+    .eq("user_id", userData.user.id)
+    .maybeSingle();
+  if (outreachResult.error) {
+    throw new Error(`Unable to load outreach preferences: ${outreachResult.error.message}`);
+  }
+  const outreach = z.object({
+    public_events: z.boolean(), public_announcements: z.boolean(), membership_opportunities: z.boolean(),
+  }).nullable().parse(outreachResult.data);
+  const { saved, outreach: outreachSaved } = await searchParams;
   const savedCategory = notificationCategorySchema.safeParse(saved);
   const preferencesByCategory = new Map(
     preferences.map((preference) => [preference.category, preference]),
@@ -59,6 +69,18 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
           {notificationCategoryLabels[savedCategory.data]} preferences saved.
         </Alert>
       ) : null}
+
+      {outreachSaved === "saved" && <Alert variant="success">Optional outreach preferences saved.</Alert>}
+      <section aria-labelledby="outreach-heading" className="mb-6 rounded border border-border bg-surface p-4">
+        <h2 className="font-semibold" id="outreach-heading">Optional outreach</h2>
+        <p className="mt-2 text-sm text-muted">Choose which optional opportunities you want to receive when these notifications become available. They are off until you opt in; category delivery settings also apply.</p>
+        <form action={updateOutreachConsentAction} className="mt-4 space-y-3">
+          <label className="flex items-center gap-2 text-sm"><input defaultChecked={outreach?.public_events ?? false} name="public_events" type="checkbox" /> Public events</label>
+          <label className="flex items-center gap-2 text-sm"><input defaultChecked={outreach?.public_announcements ?? false} name="public_announcements" type="checkbox" /> Public announcements</label>
+          <label className="flex items-center gap-2 text-sm"><input defaultChecked={outreach?.membership_opportunities ?? false} name="membership_opportunities" type="checkbox" /> Membership opportunities</label>
+          <button className="rounded border border-border bg-background px-3 py-1.5 text-sm font-semibold hover:bg-surface-elevated" type="submit">Save outreach preferences</button>
+        </form>
+      </section>
 
       <section className="overflow-hidden rounded border border-border bg-surface">
         <div className="border-b border-border bg-surface-elevated px-4 py-2">
