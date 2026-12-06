@@ -1,7 +1,7 @@
 begin;
 \ir helpers/rbac-fixtures.inc
 
-select plan(37);
+select plan(38);
 
 -- 1. Verify privileges on retention tables and RPCs.
 select ok(
@@ -57,6 +57,7 @@ cross join public.permissions p
 where p.key = 'users.manage'
 on conflict (user_id, permission_id) do update set revoked_at = null, effect = 'grant';
 
+select pg_temp.prepare_rbac_fixture();
 update public.profiles
 set account_status = 'suspended'
 where id = '89800000-0000-0000-0000-000000000002';
@@ -105,6 +106,8 @@ select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89800000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
+select is(public.current_platform_role(), 'vice_president', 'suspended retention manager retains a bound role for the status-gate test');
+
 
 select throws_ok(
   $$select public.execute_data_retention_job(false, 'manual_admin')$$,

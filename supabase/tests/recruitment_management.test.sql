@@ -570,8 +570,9 @@ select lives_ok($$select public.assign_recruitment_reviewer(
   'a GitHub-bound reviewer can be assigned while signed out');
 select ok(not has_function_privilege('authenticated', 'public.rbac_github_eligible_role(uuid)', 'EXECUTE'),
   'the prospective role helper is not exposed to clients');
+select set_config('test.assigned_application', (select application_id::text from public.list_recruitment_applications('22000000-0000-0000-0000-000000000001') where applicant_email='recruitment-external@example.test'), true);
 select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"21000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}', true);
-select throws_ok($$select public.submit_recruitment_evaluation(null, 5::smallint, 5::smallint, 5::smallint, 5::smallint, 5::smallint, 5::smallint, '')$$,
+select throws_ok($$select public.submit_recruitment_evaluation(current_setting('test.assigned_application')::uuid, 5::smallint, 5::smallint, 5::smallint, 5::smallint, 5::smallint, 5::smallint, '')$$,
   '42501', 'Recruitment-management permission is required', 'assignment does not grant review access without a verified GitHub session');
 
 select * from finish();

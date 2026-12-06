@@ -1,5 +1,5 @@
 begin;
-select plan(32);
+select plan(33);
 
 insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
 select ('cb000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid,
@@ -48,6 +48,11 @@ select set_config('request.jwt.claims', '{"sub":"cb000000-0000-0000-0000-0000000
 select is(public.current_platform_role(), 'tech_lead', 'second roster tech lead');
 select set_config('request.jwt.claims', '{"sub":"cb000000-0000-0000-0000-000000000008","session_id":"cc000000-0000-0000-0000-000000000008","role":"authenticated","aal":"aal2"}', true);
 select is(public.current_platform_role(), 'tech_lead', 'manual grant takes effect immediately in verified session');
+reset role;
+insert into auth.sessions (id,user_id,created_at,updated_at) values ('cc000000-0000-0000-0000-000000000011','cb000000-0000-0000-0000-000000000001',now(),now());
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"cb000000-0000-0000-0000-000000000001","session_id":"cc000000-0000-0000-0000-000000000011","role":"authenticated","aal":"aal2"}', true);
+select is(public.current_platform_role(), 'member', 'a real but unregistered session on the linked President remains member');
 select set_config('request.jwt.claims', '{"sub":"cb000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2","app_metadata":{"provider":"github"}}', true);
 select is(public.current_platform_role(), 'member', 'email or Google session on linked president account is member');
 select ok(not public.has_permission('admin.access'), 'provider metadata alone cannot grant admin');

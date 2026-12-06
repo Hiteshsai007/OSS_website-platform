@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { getSafeReturnPath } from "@/lib/auth/redirect";
+import { GITHUB_SIGNIN_COOKIE, verifyGitHubSigninVerifier } from "@/lib/auth/github-signin-state";
 import { registerGitHubRoleSession } from "@/lib/auth/github-role-session";
 import { getPublicSupabaseConfig } from "@/lib/env";
 import { scheduleWelcomeEmailIfNeeded } from "@/lib/auth/route-helpers";
@@ -50,7 +51,11 @@ export async function GET(request: NextRequest) {
     destination.searchParams.set("google_link", "connected");
   }
 
+  const isVerifiedGitHubSignin = verifyGitHubSigninVerifier(
+    request.cookies.get(GITHUB_SIGNIN_COOKIE)?.value, request.cookies.getAll(), process.env.SUPABASE_SECRET_KEY,
+  );
   const response = NextResponse.redirect(destination);
+  response.cookies.set(GITHUB_SIGNIN_COOKIE, "", { httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:", path: "/auth/callback", maxAge: 0 });
   const supabase = createServerClient(config.url, config.publishableKey, {
     cookies: {
       getAll: () => request.cookies.getAll(),
@@ -143,7 +148,7 @@ export async function GET(request: NextRequest) {
   // Only an actual GitHub OAuth sign-in can confer leadership in this session.
   // The verifier checks the provider token with GitHub and binds the verified
   // ID to the server-validated Supabase session; URL parameters are not proof.
-  if (!isGitHubLink && !isGoogleLink && request.nextUrl.searchParams.get("provider") === "github" && exchangeData?.session) {
+  if (!isGitHubLink && !isGoogleLink && isVerifiedGitHubSignin && request.nextUrl.searchParams.get("provider") === "github" && exchangeData?.session) {
     try {
       await registerGitHubRoleSession(supabase, exchangeData.session, user.id);
     } catch (error) {

@@ -451,6 +451,12 @@ export function AuthForm({
       setErrorMessage("Accept the Terms and Privacy Notice before creating an account.");
       return;
     }
+    if (provider === "github") {
+      const start = new URL("/auth/github-start", window.location.origin);
+      start.searchParams.set("next", redirectTo);
+      window.location.assign(start.toString());
+      return;
+    }
     try {
       const supabase = createSupabaseBrowserClient();
       if (!supabase) {

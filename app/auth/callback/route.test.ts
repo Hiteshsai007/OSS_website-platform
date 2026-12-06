@@ -34,6 +34,7 @@ vi.mock("@/lib/supabase/secret", () => ({
 }));
 
 import { GET } from "./route";
+import { signGitHubSigninVerifier, GITHUB_SIGNIN_COOKIE } from "@/lib/auth/github-signin-state";
 
 describe("GET /auth/callback", () => {
   beforeEach(() => {
@@ -157,12 +158,18 @@ describe("GET /auth/callback", () => {
       from: vi.fn().mockReturnValue({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { account_status: "active" }, error: null }) }) }) }),
     };
     createServerClientMock.mockReturnValue(client);
-    await GET(new NextRequest("http://localhost:3000/auth/callback?code=code&provider=github"));
+    vi.stubEnv("SUPABASE_SECRET_KEY", "local-signing-key");
+    const name = "sb-localhost-auth-token-code-verifier";
+    const proof = signGitHubSigninVerifier(name, "signin-verifier", "local-signing-key")!;
+    const headers = { cookie: `${name}=signin-verifier; ${GITHUB_SIGNIN_COOKIE}=${proof}` };
+    await GET(new NextRequest("http://localhost:3000/auth/callback?code=code&provider=github", { headers }));
     expect(registerGitHubRoleSessionMock).toHaveBeenCalledOnce();
     expect(registerGitHubRoleSessionMock).toHaveBeenCalledWith(client, session, "user-1");
     registerGitHubRoleSessionMock.mockClear();
-    await GET(new NextRequest("http://localhost:3000/auth/callback?code=code&provider=google"));
-    await GET(new NextRequest("http://localhost:3000/auth/callback?code=code&intent=github-link&provider=github"));
+    await GET(new NextRequest("http://localhost:3000/auth/callback?code=code&provider=google", { headers }));
+    await GET(new NextRequest("http://localhost:3000/auth/callback?code=code&intent=github-link&provider=github", { headers }));
+    await GET(new NextRequest("http://localhost:3000/auth/callback?code=code&provider=github"));
+    await GET(new NextRequest("http://localhost:3000/auth/callback?code=code&provider=github", { headers: { cookie: `${name}=link-verifier; ${GITHUB_SIGNIN_COOKIE}=${proof}` } }));
     expect(registerGitHubRoleSessionMock).not.toHaveBeenCalled();
   });
 

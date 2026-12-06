@@ -297,17 +297,16 @@ select ok(
 );
 
 reset role;
+select is(
+  (select count(*) from public.leadership_assignments a join public.roles r on r.id = a.role_id
+   where a.user_id = '85000000-0000-0000-0000-000000000003' and a.revoked_at is null and r.key = 'tech_lead'),
+  1::bigint,
+  'expiry suspension retains the active tech lead assignment'
+);
 set local role authenticated;
 select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"85000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal2"}',
   true
-);
-
-select is(
-  (select count(*) from public.leadership_assignments
-   where user_id = auth.uid() and revoked_at is null),
-  0::bigint,
-  'expiry suspension revokes active leadership assignments'
 );
 
 select ok(

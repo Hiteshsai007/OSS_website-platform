@@ -28,7 +28,7 @@ describe("registerGitHubRoleSession", () => {
   it("verifies GitHub and registers the verified ID against the signed session", async () => {
     await registerGitHubRoleSession(supabase, session, user);
     expect(claims).toHaveBeenCalledWith("dummy");
-    expect(fetcher).toHaveBeenCalledWith("https://api.github.com/user", expect.objectContaining({ redirect: "error", cache: "no-store" }));
+    expect(fetcher).toHaveBeenCalledWith("https://api.github.com/user", expect.objectContaining({ redirect: "error", cache: "no-store", headers: expect.objectContaining({ Authorization: `Bearer ${session.provider_token}` }) }));
     expect(rpc).toHaveBeenCalledWith("register_github_role_session", { p_user_id: user, p_session_id: sessionId, p_github_account_id: 172893304 });
   });
 

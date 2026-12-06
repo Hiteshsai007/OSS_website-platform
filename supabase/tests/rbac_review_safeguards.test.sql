@@ -1,6 +1,6 @@
 begin;
 \ir helpers/rbac-fixtures.inc
-select plan(23);
+select plan(25);
 
 insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
 select ('db000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid,
@@ -45,6 +45,12 @@ select pg_temp.test_set_claims('request.jwt.claims','{"sub":"db000000-0000-0000-
 select lives_ok($$select public.request_account_deletion('step down')$$, 'deletion request allowed after eligible handover');
 select is(public.current_platform_role(), 'president', 'assignment remains while deletion is pending');
 select ok(not public.has_permission('admin.access'), 'pending deletion removes operational access');
+select pg_temp.test_set_claims('request.jwt.claims','{"sub":"db000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal2"}',true);
+select throws_ok($$select public.process_account_deletion_request((select id from public.account_deletion_requests where user_id='db000000-0000-0000-0000-000000000001'), 'cancel', 'test')$$,
+  '42501', 'A President must cancel deletion for a President account', 'vice president cannot restore a bound President account');
+reset role;
+select is((select status from public.account_deletion_requests where user_id='db000000-0000-0000-0000-000000000001'), 'pending', 'rejected cancellation leaves request pending');
+set local role authenticated;
 select pg_temp.test_set_claims('request.jwt.claims','{"sub":"db000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',true);
 select lives_ok($$select public.process_account_deletion_request((select id from public.account_deletion_requests where user_id='db000000-0000-0000-0000-000000000001'), 'cancel', 'handover cancelled')$$, 'other President can cancel the request');
 select pg_temp.test_set_claims('request.jwt.claims','{"sub":"db000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',true);
