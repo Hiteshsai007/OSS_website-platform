@@ -52,7 +52,7 @@ describe("Homepage progressive enhancements", () => {
     expect(room).toHaveStyle({ position: "absolute", width: "100%", height: "100%" });
     expect(room?.querySelector(".oss-grid-room-lines")).toHaveAttribute("stroke", "var(--oss-grid-line, #6c95b4)");
     expect(room?.querySelectorAll(".oss-grid-room-lines > rect")).toHaveLength(7);
-    expect(room?.querySelector(".oss-grid-room-scan rect")).toHaveAttribute("width", "1440");
+    expect(host.querySelector(".oss-grid-room-scan")).toHaveAttribute("aria-hidden", "true");
     expect(host.querySelector("canvas")).toBeNull();
     expect(room?.closest('[aria-hidden="true"]')).not.toBeNull();
   });

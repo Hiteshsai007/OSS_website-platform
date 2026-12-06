@@ -339,3 +339,19 @@ The project's broad Tailwind Turbopack loader initially treated the new `.module
 Stopped the old port3000 preview and started a distinctly addressed port3001 preview named **GridScan hero — updated preview**, process `gridscan-hero-updated-preview-566ae1fb`. Browser-verified 1200px light hero at 0.84 device scale (comparable to the user's supplied screenshot): grid/blue scan visible across the entire section, computed canvas host1200×865, changing scan transforms0.756→0.562, controls correctly positioned, no page errors. Verified static SVG visibility with JavaScript disabled. Seven-width, WebGL-blocked, missing-observer and reduced-motion explicit Play checks pass as before; the artificial missing-observer Next devtools warning remains separately identified.
 
 Final checks: lint, TypeScript and **546 tests / 116 files pass** (`/tmp/grid-module-final-tests.log`). Actual light hero screenshot `/tmp/gridscan-screenshot-section-light.png` reviewed. No backend, content, auth, route or production-deployment changes.
+
+## PR #104 — Lighthouse critical-path correction
+
+The PR's mobile Lighthouse check reported performance49, LCP3698ms and TBT54287ms. Kept `.github/lighthouse/config.json` and every assertion unchanged.
+
+Changes:
+- Small/touch screens retain an automatically animated grid, but no longer initialize the multi-pass WebGL renderer. Fine-pointer desktops still dynamically load the supplied GridScan. This avoids shader/context initialization competing with mobile page rendering.
+- Moved the fallback's moving frame from an SVG group/filter to a separate HTML layer. Desktop uses transform/opacity; narrow/touch screens move a small gradient scan band without allocating/scaling a full-height composited room surface. Play/Pause and reduced-motion opt-in remain functional; SVG grid geometry is still server rendered.
+- Split scoped GSAP/ScrollTrigger transitions into `homepage-transitions.tsx`, dynamically loaded after scrolling rather than during initial hydration. Do not apply opacity entrances to the already-rendered hero/header (potential LCP elements), or re-hide headings already on screen.
+- Use `content-visibility:auto` for below-fold sections with remembered intrinsic sizing, avoid unused 3D transforms on cards (tilt/magnetism are disabled), and omit touch-device pointer-glow paint layers. Existing links and server-rendered content remain intact.
+- Added regressions for narrow fine-pointer devices (including audit emulation), mobile animated fallback, and deferred scroll transitions with visible initial hero text.
+
+Validation:
+- Lint and TypeScript pass; **548 tests /117 files pass** (`/tmp/perf-final-tests.log`).
+- Production build succeeds against a temporary local empty-public-data HTTP fixture (`/tmp/perf-final-build.log`). This verifies production compilation/prerender without weakening Supabase's environment guard; it is not a real database/integration test. No fixture code, credentials, report JSON or build artifacts are committed.
+- Local Lighthouse13.7, production build, repository mobile screen/throttling settings, fresh Chromium/software rasterization: **performance99, accessibility100, best-practices96, SEO100; LCP1115ms, TBT122ms, CLS0.00078** (`/tmp/lh-software-raster.json`). Local Chromium's forced SwiftShader/serverless graphics flags themselves produced multi-second unattributable GPU tasks even without any WebGL canvas; the stated passing measurement uses `--disable-gpu` software rasterization, not those forced graphics flags. The mobile app still renders its animated scan under this setup. This is a local result, not a claim that the remote CI job has passed; CI uses real local Supabase and its own Chrome environment.

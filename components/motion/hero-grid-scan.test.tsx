@@ -2,13 +2,13 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HeroGridScan } from "./homepage-visuals";
 
-const preferences = vi.hoisted(() => ({ motion: true, fine: true, light: false }));
+const preferences = vi.hoisted(() => ({ motion: true, fine: true, light: false, desktop: true }));
 vi.mock("./use-light-mode", () => ({ useLightMode: () => preferences.light }));
 vi.mock("./use-media-query", () => ({
-  useMediaQuery: (query: string) => query.includes("no-preference") ? preferences.motion : query.includes("pointer") ? preferences.fine : true,
+  useMediaQuery: (query: string) => query.includes("no-preference") ? preferences.motion : query.includes("pointer") ? preferences.fine : preferences.desktop,
 }));
-vi.mock("./react-bits/GridScan", () => ({
-  default: function Shader(props: Record<string, unknown>) {
+vi.mock("next/dynamic", () => ({
+  default: () => function Shader(props: Record<string, unknown>) {
     return <div data-testid="grid-shader" data-options={JSON.stringify(props)} />;
   },
 }));
@@ -31,6 +31,7 @@ afterEach(() => {
   preferences.motion = true;
   preferences.fine = true;
   preferences.light = false;
+  preferences.desktop = true;
 });
 
 describe("Homepage GridScan configuration", () => {
@@ -44,12 +45,23 @@ describe("Homepage GridScan configuration", () => {
     });
   });
 
-  it("adapts to light mode and touch screens without removing the hero animation", () => {
+  it("uses the animated lightweight room on touch screens without starting WebGL", () => {
     enterViewport();
     preferences.light = true;
     preferences.fine = false;
     render(<HeroGridScan />);
-    expect(options()).toMatchObject({ lightMode: true, scanColor: "#0369a1", dpr: 0.75, interactive: false, points: false, autoScan: true });
+    expect(screen.queryByTestId("grid-shader")).toBeNull();
+    expect(document.querySelector(".oss-grid-room-scan")).toBeInTheDocument();
+    expect(document.querySelector(".oss-grid-visual")).toHaveAttribute("data-motion", "enabled");
+  });
+
+  it("does not compile the desktop shader in a narrow viewport even with a fine pointer", () => {
+    enterViewport();
+    preferences.desktop = false;
+    const { container } = render(<HeroGridScan />);
+    expect(screen.queryByTestId("grid-shader")).toBeNull();
+    expect(container.querySelector(".oss-grid-visual")).toHaveAttribute("data-motion", "enabled");
+    expect(container.querySelector(".oss-grid-room-scan")).toBeInTheDocument();
   });
 
   it("uses static room geometry when reduced motion is requested", () => {

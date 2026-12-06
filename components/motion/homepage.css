@@ -133,3 +133,15 @@
 .oss-bento .magic-bento__card:focus-within .magic-bento__light {
   background: radial-gradient(circle at center, color-mix(in srgb, var(--accent-fg) 16%, transparent), transparent 75%);
 }
+
+/* Keep below-the-fold cards (including masked glow layers) out of the initial
+   paint. Content stays server rendered, searchable and keyboard accessible. */
+.oss-home [data-home-reveal], .oss-home .oss-identity {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 600px;
+}
+/* Tilt/magnetism are disabled by the adapter: don't allocate an idle 3D surface. */
+.oss-bento .magic-bento__card { transform: none; }
+@media (pointer: coarse), (max-width: 767px) {
+  .oss-bento .magic-bento__light, .oss-bento .magic-bento__border { display: none; }
+}

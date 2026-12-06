@@ -12,6 +12,7 @@ export function GridRoomFallback() {
   const rows = Array.from({ length: 9 }, (_, index) => index * 125);
 
   return (
+    <>
     <svg className={`${gridStyles.room} oss-grid-room`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} viewBox="0 0 1440 1000" preserveAspectRatio="none" fill="none" focusable="false">
       <g className={`${gridStyles.lines} oss-grid-room-lines`} stroke="var(--oss-grid-line, #6c95b4)" strokeWidth="1.5" vectorEffect="non-scaling-stroke">
         {rings.map((scale) => (
@@ -32,9 +33,9 @@ export function GridRoomFallback() {
           </g>
         ))}
       </g>
-      <g className={`${gridStyles.scan} oss-grid-room-scan`}>
-        <rect x="0" y="0" width="1440" height="1000" />
-      </g>
     </svg>
+    {/* A separate composited HTML layer avoids repainting the SVG room each frame. */}
+    <div className={`${gridStyles.scan} oss-grid-room-scan`} aria-hidden="true" />
+    </>
   );
 }

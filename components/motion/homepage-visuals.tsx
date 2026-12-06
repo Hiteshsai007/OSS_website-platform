@@ -3,7 +3,6 @@
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { GridRoomFallback } from "./grid-room-fallback";
-import SuppliedGridScan from "./react-bits/GridScan";
 import gridStyles from "./hero-grid-scan.module.css";
 import { useLightMode } from "./use-light-mode";
 import { useMediaQuery } from "@/components/motion/use-media-query";
@@ -28,9 +27,10 @@ type LoopOptions = {
   color: string; edgeFade: number; interactive: boolean; pauseOnHover: boolean;
   scrollBoost: number;
 };
-// The above-the-fold hero must not wait for a separate dynamic shader chunk.
-// Browser-only WebGL initialization stays inside the supplied component's effect.
-const GridScan = SuppliedGridScan as ComponentType<GridOptions>;
+// The visible room/sweep is server rendered. Only fine-pointer desktops upgrade
+// to the multi-pass shader; small/touch devices keep the composited scan.
+const GridScan = dynamic<GridOptions>(() => import("./react-bits/GridScan").then(
+  (module) => module.default as ComponentType<GridOptions>), { ssr: false });
 const FaultyTerminal = dynamic<TerminalOptions>(() => import("./react-bits/FaultyTerminal").then(
   (module) => module.default as ComponentType<TerminalOptions>), { ssr: false });
 const CurvedLoop = dynamic<LoopOptions>(() => import("./react-bits/CurvedLoop").then(
@@ -83,6 +83,7 @@ function ActiveVisual({ children, fallback, desktopOnly = false, className = "",
 export function HeroGridScan() {
   const light = useLightMode();
   const finePointer = useMediaQuery("(pointer: fine)");
+  const desktop = useMediaQuery("(min-width: 768px)");
   const motion = useMediaQuery("(prefers-reduced-motion: no-preference)");
   const [playback, setPlayback] = useState<boolean | null>(null);
   const playing = playback ?? motion;
@@ -94,7 +95,7 @@ export function HeroGridScan() {
         style={{ position: "absolute", inset: 0, zIndex: 0, overflow: "hidden", pointerEvents: "none" }}
         data-motion={playing ? "enabled" : "paused"} data-active={playing ? "true" : "false"}>
         <GridRoomFallback />
-        {playing && motion && typeof ResizeObserver !== "undefined" && typeof IntersectionObserver !== "undefined" ? (
+        {playing && motion && desktop && finePointer && typeof ResizeObserver !== "undefined" && typeof IntersectionObserver !== "undefined" ? (
           <GridScan lightMode={light} linesColor={light ? "#365d79" : "#adcfe8"} scanColor={light ? "#0369a1" : "#7dd3fc"}
             lineThickness={light ? 1.4 : 1.8} cells={8} depth={5}
             depthFade={0.16} parallax={1} points={finePointer} reflection={0.5} shading={light ? 0.4 : 0.22}
