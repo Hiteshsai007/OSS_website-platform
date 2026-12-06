@@ -63,6 +63,17 @@ update public.password_security_email_settings set collection_enabled = false wh
 select is((select count(*) from leases l cross join lateral public.prepare_security_email_recipient(l.job_id, l.token)), 0::bigint, 'pausing revokes existing leases');
 reset role;
 select is((select count(*) from public.password_security_email_outbox where state = 'pending'), 1::bigint, 'paused lease returns to pending');
+-- A pause can revoke the final lease: it must never become attempt 11.
+update public.password_security_email_outbox set attempts = 10 where state = 'pending';
+set local role service_role;
+update public.password_security_email_settings set collection_enabled = true where singleton;
+select is((select count(*) from public.claim_password_security_emails()), 0::bigint, 'exhausted pending job is not leased again');
+reset role;
+select is((select state from public.password_security_email_outbox), 'failed', 'exhausted pending job becomes visible as failed');
+-- Start a fresh retry cycle to continue testing other recovery paths.
+set local role service_role;
+select ok(public.retry_failed_password_security_email((select job_id from leases limit 1), true), 'operator can recover exhausted job');
+reset role;
 -- Retry fingerprint changes and expired windows need human review, not an
 -- automatic request that may duplicate an earlier provider acceptance.
 set local role service_role;
@@ -74,8 +85,8 @@ select is((select result from leases l cross join lateral public.begin_password_
 select throws_ok($$select public.retry_failed_password_security_email((select job_id from leases limit 1), false)$$, '22023', null, 'manual retry requires acknowledgement of duplicate risk');
 select ok((select public.retry_failed_password_security_email(l.job_id, true) from leases l), 'trusted operator can requeue a failed job');
 reset role;
-select is((select count(*) from public.audit_logs where action = 'password_security_email.retry_requested'), 1::bigint, 'manual retry is audited');
-select is((select send_generation from public.password_security_email_outbox), 1, 'manual retry uses a new provider key generation');
+select is((select count(*) from public.audit_logs where action = 'password_security_email.retry_requested'), 2::bigint, 'manual retry is audited');
+select is((select send_generation from public.password_security_email_outbox), 2, 'manual retry uses a new provider key generation');
 set local role service_role;
 delete from leases;
 insert into leases select * from public.claim_password_security_emails();

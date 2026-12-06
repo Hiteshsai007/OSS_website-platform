@@ -11,7 +11,7 @@ export async function POST(request: NextRequest) {
 
   const outcome = await performPasswordUpdate(request, rawBody);
   if (!outcome.ok) {
-    return NextResponse.json({ error: outcome.message }, { status: outcome.status });
+    return NextResponse.json({ error: outcome.message }, { status: outcome.status, headers: outcome.retryAfterSeconds ? { "Retry-After": String(outcome.retryAfterSeconds) } : undefined });
   }
 
   return NextResponse.json({ updated: true }, { status: 200 });

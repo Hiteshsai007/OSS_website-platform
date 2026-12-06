@@ -1,6 +1,7 @@
 import { after, type NextRequest } from "next/server";
 import { z } from "zod";
 import { sendAuthNotification } from "@/lib/email/auth-notifications";
+import { consumeSharedRateLimit } from "@/lib/security/rate-limit";
 import { recordSecurityAudit } from "@/lib/security/audit";
 import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -20,6 +21,7 @@ export type PasswordUpdateOutcome =
       code: string;
       message: string;
       status: number;
+      retryAfterSeconds?: number;
     };
 
 export async function performPasswordUpdate(
@@ -60,6 +62,21 @@ export async function performPasswordUpdate(
     };
   }
 
+  // Limit requests before changing the password, never suppress notices for
+  // successful changes. The shared limiter has a local fallback if unavailable.
+  const secret = createSupabaseSecretClient();
+  const limit = await consumeSharedRateLimit({
+    supabase: secret,
+    scope: "password-update-account",
+    identifier: user.id,
+    maxAttempts: 5,
+    windowSeconds: 3600,
+    lockSeconds: 0,
+  });
+  if (!limit.allowed) {
+    return { ok: false, code: "RATE_LIMITED", message: "Too many password change attempts. Please try again later.", status: 429, retryAfterSeconds: limit.retryAfterSeconds };
+  }
+
   // Each successful password change merits an alert. User metadata is
   // writable by the account holder and must never decide whether a mandatory
   // security notice is sent. This delivery remains best effort until a durable
@@ -77,7 +94,7 @@ export async function performPasswordUpdate(
   }
 
   await recordSecurityAudit({
-    supabase: createSupabaseSecretClient(),
+    supabase: secret,
     actorId: user.id,
     action: "auth.password_updated",
     targetType: "profile",

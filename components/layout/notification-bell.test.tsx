@@ -47,6 +47,9 @@ const SAMPLE_ITEMS = [
 
 function setupRealtimeMock(initialRows = SAMPLE_ITEMS, unreadTotal = 2) {
   const handlers: Record<string, ChangeHandler> = {};
+  let rows = initialRows;
+  let unread = unreadTotal;
+  let queryError: { message: string } | null = null;
   const channelObj = {
     on: vi.fn(
       (_type: string, opts: { event: string }, cb: ChangeHandler) => {
@@ -63,14 +66,14 @@ function setupRealtimeMock(initialRows = SAMPLE_ITEMS, unreadTotal = 2) {
         if (opts?.head) {
           return {
             eq: vi.fn(() => ({
-              is: vi.fn().mockResolvedValue({ count: unreadTotal, error: null }),
+              is: vi.fn(async () => ({ count: unread, error: null })),
             })),
           };
         }
         return {
           eq: vi.fn(() => ({
             order: vi.fn(() => ({
-              limit: vi.fn().mockResolvedValue({ data: initialRows, error: null }),
+              limit: vi.fn(async () => ({ data: rows, error: queryError })),
             })),
           })),
         };
@@ -89,7 +92,7 @@ function setupRealtimeMock(initialRows = SAMPLE_ITEMS, unreadTotal = 2) {
   };
 
   createClientMock.mockReturnValue(client);
-  return { client, handlers };
+  return { client, handlers, setServerState: (nextRows: typeof initialRows, count: number) => { rows = nextRows; unread = count; }, setQueryError: (error: { message: string } | null) => { queryError = error; } };
 }
 
 describe("NotificationBell", () => {
@@ -122,7 +125,7 @@ describe("NotificationBell", () => {
     ).toBeInTheDocument();
 
     // Safe internal link renders as anchor; unsafe external link does NOT
-    const safeLink = screen.getByRole("link", {
+    const safeLink = await screen.findByRole("link", {
       name: "Participation approved",
     });
     expect(safeLink).toHaveAttribute("href", "/dashboard/projects");
@@ -146,7 +149,7 @@ describe("NotificationBell", () => {
   });
 
   it("updates badge and polite ARIA live region on real-time INSERT and supports quick mark-as-read", async () => {
-    const { handlers } = setupRealtimeMock(SAMPLE_ITEMS, 2);
+    const { handlers, setServerState } = setupRealtimeMock(SAMPLE_ITEMS, 2);
 
     render(<NotificationBell userId={USER_ID} />);
     await screen.findByTestId("notification-unread-badge");
@@ -173,10 +176,11 @@ describe("NotificationBell", () => {
       "New notification: New reply on your thread",
     );
 
+    setServerState([{ id: "79100000-0000-4000-8000-000000000003", category: "community", title: "New reply on your thread", priority: "critical", body: "Someone replied to your post.", href: "/community/general", created_at: "2026-12-04T12:00:00Z", read_at: null }, ...SAMPLE_ITEMS], 3);
     fireEvent.click(
       screen.getByRole("button", { name: "Notifications (3 unread)" }),
     );
-    expect(screen.getByText("Critical priority")).toBeInTheDocument();
+    expect(await screen.findByText("Critical priority")).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("button", {
         name: 'Mark "New reply on your thread" as read',
@@ -195,6 +199,22 @@ describe("NotificationBell", () => {
         screen.queryByTestId("notification-unread-badge"),
       ).not.toBeInTheDocument();
     });
+  });
+
+  it("rechecks access before showing cached notices and fails closed if verification fails", async () => {
+    const mock = setupRealtimeMock();
+    render(<NotificationBell userId={USER_ID} />);
+    const trigger = await screen.findByRole("button", { name: "Notifications (2 unread)" });
+    mock.setServerState([], 0);
+    fireEvent.click(trigger);
+    expect(screen.queryByText("Participation approved")).not.toBeInTheDocument();
+    expect(await screen.findByText(/No notifications yet/)).toBeInTheDocument();
+    fireEvent.click(trigger);
+    mock.setServerState(SAMPLE_ITEMS, 2);
+    mock.setQueryError({ message: "offline" });
+    fireEvent.click(trigger);
+    expect(await screen.findByText(/Unable to verify access/)).toBeInTheDocument();
+    expect(screen.queryByText("Participation approved")).not.toBeInTheDocument();
   });
 
   it("caps unread badge display at 99+", async () => {

@@ -66,6 +66,7 @@ select is((select count(*) from public.notifications where user_id = 'fa000000-0
 select is((select count(*) from public.notifications where user_id in ('fa000000-0000-0000-0000-000000000002', 'fa000000-0000-0000-0000-000000000003', 'fa000000-0000-0000-0000-000000000004', 'fa000000-0000-0000-0000-000000000005', 'fa000000-0000-0000-0000-000000000006', 'fa000000-0000-0000-0000-000000000007') and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000001/requests'), 0::bigint, 'disconnected, suspended, unverified, unbound, higher non-manager and opted-out users receive no fallback');
 select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000010' and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000002/requests'), 1::bigint, 'project-scoped lead is notified');
 select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000001' and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000002/requests'), 1::bigint, 'overlapping global and project reviewer receives exactly one notice');
+select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000008' and title = 'New project participation request' and href = '/dashboard/projects/fb000000-0000-0000-0000-000000000002/requests'), 1::bigint, 'global-only reviewer receives notice even when a project lead exists');
 
 select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000004' and title = 'New project participation request' and href like '%000000000004/requests'), 0::bigint, 'unverified project lead receives no reviewer notice');
 select is((select count(*) from public.notifications where user_id = 'fa000000-0000-0000-0000-000000000001' and title = 'New project participation request' and href like '%000000000004/requests'), 1::bigint, 'eligible global reviewer is notified even when a lead is unverified');
@@ -73,6 +74,7 @@ select is((select priority from public.notifications where user_id = 'fa000000-0
 -- A malformed historical notice must fail closed, not leak to its owner.
 insert into public.notifications (user_id, category, title, body, href) values
  ('fa000000-0000-0000-0000-000000000010', 'projects', 'New project participation request', 'Malformed private notice', '/dashboard/projects/not-a-uuid/requests'),
+ ('fa000000-0000-0000-0000-000000000010', 'projects', 'New project participation request', 'Other project private notice', '/dashboard/projects/FB000000-0000-0000-0000-000000000001/requests'),
  ('fa000000-0000-0000-0000-000000000010', 'projects', 'Personal notice', 'Personal notice visible', '/dashboard/projects');
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"fa000000-0000-0000-0000-000000000010","role":"authenticated","aal":"aal1"}', true);
@@ -80,7 +82,7 @@ select is((select count(*) from public.notifications where title = 'New project 
 select is((select count(*) from public.notifications where title = 'Personal notice'), 1::bigint, 'personal notice remains visible without reviewer MFA');
 select set_config('request.jwt.claims', '{"sub":"fa000000-0000-0000-0000-000000000010","role":"authenticated","aal":"aal2"}', true);
 select is((select count(*) from public.notifications where title = 'New project participation request'), 1::bigint, 'authorized lead can view only correctly scoped reviewer notice');
-select ok((public.export_my_personal_data() -> 'notifications')::text like '%Lead project%' and (public.export_my_personal_data() -> 'notifications')::text not like '%Malformed private notice%', 'export includes authorized reviewer notice but rejects malformed scope');
+select ok((public.export_my_personal_data() -> 'notifications')::text like '%Lead project%' and (public.export_my_personal_data() -> 'notifications')::text not like '%Malformed private notice%' and (public.export_my_personal_data() -> 'notifications')::text not like '%Other project private notice%', 'export includes authorized notice but rejects malformed and unrelated project scopes');
 select throws_ok($$update public.notifications set priority = 'critical' where title = 'Personal notice'$$, '42501', null, 'recipient cannot forge priority');
 reset role;
 update public.project_members set role = 'contributor' where project_id = 'fb000000-0000-0000-0000-000000000002' and user_id = 'fa000000-0000-0000-0000-000000000010';

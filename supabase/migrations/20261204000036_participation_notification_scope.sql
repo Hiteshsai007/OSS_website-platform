@@ -7,8 +7,9 @@ returns boolean language sql stable security definer set search_path = '' as $$
   select coalesce((
     select public.can_review_project_participation(project.id)
     from public.projects project
-    where target_href ~ '^/dashboard/projects/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/requests$'
-      and project.id::text = lower(split_part(target_href, '/', 4))
+    where project.id = case
+      when target_href ~ '^/dashboard/projects/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/requests$'
+      then split_part(target_href, '/', 4)::uuid else null end
   ), false);
 $$;
 revoke all on function public.can_read_participation_reviewer_notice(text) from public, anon;

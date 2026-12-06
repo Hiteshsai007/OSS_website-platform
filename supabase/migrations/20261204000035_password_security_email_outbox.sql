@@ -111,7 +111,7 @@ begin
   -- Crashed workers cannot consume retry attempts forever.
   update public.password_security_email_outbox o set state = 'failed', failure_code = 'provider_failure', lease_token = null, lease_until = null
   where o.id in (select q.id from public.password_security_email_outbox q
-    where q.state = 'leased' and q.lease_until <= clock_timestamp() and q.attempts >= 10
+    where q.attempts >= 10 and (q.state = 'pending' or (q.state = 'leased' and q.lease_until <= clock_timestamp()))
     order by q.created_at for update skip locked limit 100);
   delete from public.password_security_email_outbox o where o.id in (
     select q.id from public.password_security_email_outbox q
@@ -121,8 +121,8 @@ begin
   return query
     with candidates as (
       select o.id from public.password_security_email_outbox o
-      where (o.state = 'pending' and o.next_attempt_at <= clock_timestamp())
-         or (o.state = 'leased' and o.lease_until <= clock_timestamp())
+      where o.attempts < 10 and ((o.state = 'pending' and o.next_attempt_at <= clock_timestamp())
+         or (o.state = 'leased' and o.lease_until <= clock_timestamp()))
       order by o.created_at, o.id for update skip locked limit 10
     ), leased as (
       update public.password_security_email_outbox o

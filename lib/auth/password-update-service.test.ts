@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   audit: vi.fn(),
   send: vi.fn(),
   after: vi.fn(),
+  limit: vi.fn(),
 }));
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
@@ -14,6 +15,7 @@ vi.mock("next/server", async (importOriginal) => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: mocks.server }));
 vi.mock("@/lib/supabase/secret", () => ({ createSupabaseSecretClient: mocks.secret }));
+vi.mock("@/lib/security/rate-limit", () => ({ consumeSharedRateLimit: mocks.limit }));
 vi.mock("@/lib/security/audit", () => ({ recordSecurityAudit: mocks.audit }));
 vi.mock("@/lib/email/auth-notifications", () => ({ sendAuthNotification: mocks.send }));
 
@@ -33,6 +35,7 @@ describe("password change security email", () => {
       } }, error: null }),
       updateUser, signOut,
     } });
+    mocks.limit.mockResolvedValue({ allowed: true, remaining: 4, retryAfterSeconds: 0 });
     mocks.audit.mockResolvedValue(undefined);
     mocks.send.mockResolvedValue({ sent: true });
     mocks.after.mockImplementation((callback: () => Promise<void>) => callback());
@@ -47,6 +50,14 @@ describe("password change security email", () => {
     expect(updateUser).toHaveBeenNthCalledWith(2, { password: "Password456" });
     expect(mocks.send).toHaveBeenCalledTimes(2);
     expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ type: "password_updated", toEmail: "owner@example.test" }));
+  });
+
+  it("rejects a rate-limited account before changing its password or sending email", async () => {
+    mocks.limit.mockResolvedValue({ allowed: false, remaining: 0, retryAfterSeconds: 120 });
+    expect(await performPasswordUpdate(request, { password: "Password123" })).toMatchObject({ ok: false, status: 429, retryAfterSeconds: 120 });
+    expect(mocks.limit).toHaveBeenCalledWith(expect.objectContaining({ identifier: "user", maxAttempts: 5, windowSeconds: 3600 }));
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
   });
 
   it("does not send an email for a failed update", async () => {

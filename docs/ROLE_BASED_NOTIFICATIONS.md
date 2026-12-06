@@ -77,3 +77,18 @@ Migration `20261204000035` adds an independent, default-off collection gate for 
 The route and workflow are also separately disabled by default. The worker requires `PASSWORD_SECURITY_EMAIL_ENABLED=true` in both app environment and GitHub variables, `CRON_SECRET`, `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `RESEND_API_KEY`, a sender address (`RESEND_FROM_EMAIL` or `FROM_EMAIL`), and a trusted HTTPS origin in `NEXT_PUBLIC_SITE_URL`. It sends a generic message and supplies a stable provider idempotency key. Resend documents a 24-hour idempotency window and rejects changed payloads under the same key ([Resend idempotency documentation](https://resend.com/docs/dashboard/emails/idempotency-keys)). The worker records a keyed payload fingerprint and stops automatic retries after 23 hours or on a changed payload. Acceptance is **not** proof of delivery; bounce monitoring, provider behavior, and production rate limits still need verification. A revoked/deleted account or disabled collection is checked before requesting a send, but an external HTTP request already in flight cannot be recalled. A worker crash or timeout may retry after the lease expires; duplicate delivery remains possible despite these protections. A changed recipient, sender, site URL, or `CRON_SECRET` sends the job to review rather than silently changing the payload. A service-only manual retry requires explicit acknowledgement of possible duplicate delivery, records an audit entry, and creates a new idempotency key generation. No operator UI is provided. Scheduled batches are limited to 10 jobs every five minutes and failed or 15-minute-old outstanding jobs cause the worker to report failure; this is not a complete monitoring or reprocessing interface.
 
 **Do not enable this outbox yet.** Existing app password updates still attempt a separate best-effort email, so enabling the outbox may send duplicates. This experimental outbox cannot establish coverage for Auth actions that do not emit the tested audit event, has not been validated against the managed production Auth/provider, can add another failure point to the Auth transaction, and has multi-connection soft- and hard-deletion coverage but needs managed-provider, capacity, and end-to-end recovery testing. It does not deliver other critical security events or satisfy the broader notification requirements. No historical emails are backfilled.
+
+### Review follow-up limitations
+
+The password-update app endpoints limit attempts per authenticated account before
+calling Auth (five per hour) and attempt an alert for every accepted change.
+The shared limiter falls back to per-process memory if its database RPC is
+unavailable, so it is not a strict distributed limit during outages and does
+not govern direct calls to Supabase Auth.
+
+Opening the notification bell now requires a fresh RLS-filtered query before
+showing its cached list, and failures hide the list. This does not yet provide
+instant revocation of an already-open bell, full notifications page, live
+announcement, or unread badge when a role or membership changes without a
+notification-row event. Treat the live-cache revocation review finding as open;
+server-side reads and exports continue to enforce current permissions.

@@ -121,6 +121,48 @@ def main():
           select count(*) from public.notifications where user_id in ('{hard_users[0]}','{hard_users[1]}');
         """)
         assert result.splitlines() == ["0", "0"], result
+        # Real deletion RPC vs Auth's user-row-first password transaction.
+        # Exercise both orderings with collection on and off: the in-app audit
+        # trigger locks profiles regardless of the email setting.
+        admin = "f8100000-0000-0000-0000-000000000010"
+        race_users = [f"f8100000-0000-0000-0001-{i:012d}" for i in range(1, 5)]
+        race_requests = [f"f8200000-0000-0000-0001-{i:012d}" for i in range(1, 5)]
+        race_events = [f"f9100000-0000-0000-0001-{i:012d}" for i in range(1, 5)]
+        fixture = Path("supabase/tests/helpers/rbac-fixtures.inc").read_text()
+        run(fixture + f"""
+          insert into auth.users(id, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+          values ('{admin}', 'password-race-admin@example.test', now(), '{{}}', '{{}}', now(), now());
+          insert into public.leadership_assignments(user_id, role_id) select '{admin}', id from public.roles where key = 'president';
+          select pg_temp.prepare_rbac_fixture();
+        """)
+        for i, (user, req, event) in enumerate(zip(race_users, race_requests, race_events)):
+            run(f"""
+              update public.password_security_email_settings set collection_enabled = {'true' if i < 2 else 'false'} where singleton;
+              insert into auth.users(id, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+              values ('{user}', 'password-delete-race-{i}@example.test', now(), '{{}}', '{{}}', now(), now());
+              insert into public.account_deletion_requests(id, user_id) values ('{req}', '{user}');
+            """)
+            password_update = f"update auth.users set updated_at = clock_timestamp() where id = '{user}'; " + audit(user, event)
+            delete_rpc = f"set local role authenticated; select set_config('request.jwt.claims', '{{\"sub\":\"{admin}\",\"session_id\":\"{admin}\",\"role\":\"authenticated\",\"aal\":\"aal2\"}}', true); select public.process_account_deletion_request('{req}', 'complete');"
+            if i % 2 == 0:
+                first = spawn(f"begin; update auth.users set updated_at = clock_timestamp() where id = '{user}'; select pg_sleep(5); " + audit(user, event) + " commit;", f"auth_first_{i}")
+                processes.append(first)
+                await_state(f"auth_first_{i}", "Timeout", "PgSleep")
+                second = spawn("begin; " + delete_rpc + " commit;", f"delete_after_auth_{i}")
+                processes.append(second)
+                await_state(f"delete_after_auth_{i}", "Lock")
+            else:
+                first = spawn("begin; " + delete_rpc + " select pg_sleep(5); commit;", f"delete_first_{i}")
+                processes.append(first)
+                await_state(f"delete_first_{i}", "Timeout", "PgSleep")
+                second = spawn("begin; " + password_update + " commit;", f"auth_after_delete_{i}")
+                processes.append(second)
+                await_state(f"auth_after_delete_{i}", "Lock")
+            finish(first)
+            finish(second)
+            result = run(f"select (select account_status from public.profiles where id = '{user}') || ':' || (select count(*) from public.notifications where user_id = '{user}') || ':' || (select count(*) from public.password_security_email_outbox where user_id = '{user}');")
+            assert result == "deleted:0:0", result
+        print("Actual deletion RPC and Auth row-lock ordering checks passed.")
         print("Password email claims, lease expiry, disable and soft/hard deletion races passed.")
     finally:
         for process in processes:

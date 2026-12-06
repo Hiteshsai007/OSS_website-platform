@@ -9,6 +9,11 @@ export async function POST(request: NextRequest) {
 
   const outcome = await performPasswordUpdate(request, parsedBody.body);
   if (!outcome.ok) {
+    if (outcome.retryAfterSeconds) {
+      const response = apiError(outcome.code, outcome.message, outcome.status);
+      response.headers.set("Retry-After", String(outcome.retryAfterSeconds));
+      return response;
+    }
     return apiError(outcome.code, outcome.message, outcome.status);
   }
 
