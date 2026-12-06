@@ -16,8 +16,10 @@ vi.mock("@/components/team/core-team-section", () => ({
   CoreTeamSection: () => <div data-testid="core-team-section" />,
 }));
 
-vi.mock("@/components/motion/hero-grid-island", () => ({
-  HeroGridIsland: () => null,
+vi.mock("@/components/motion/homepage-visuals", () => ({
+  HeroGridScan: () => <div data-testid="grid-scan" />,
+  TerminalBackdrop: () => <div data-testid="faulty-terminal" />,
+  ClubIdentityTicker: () => <div data-testid="identity-ticker" />,
 }));
 
 const UUID_1 = "11111111-1111-4111-8111-111111111111";
@@ -165,6 +167,9 @@ describe("HomepageView", () => {
     );
 
     expect(screen.getByText("No public announcements yet")).toBeInTheDocument();
+    expect(screen.getByText("No featured projects published yet").closest(".magic-bento__cell")).not.toBeNull();
+    expect(screen.getByText("No upcoming events published").closest(".magic-bento__cell")).not.toBeNull();
+    expect(screen.getByText("No public announcements yet").closest(".magic-bento__cell")).not.toBeNull();
     expect(
       screen.getByText("No public leaderboard rankings yet"),
     ).toBeInTheDocument();
@@ -175,4 +180,40 @@ describe("HomepageView", () => {
       screen.queryByText("No approved sponsors published yet"),
     ).not.toBeInTheDocument();
   });
+
+  it("keeps effect placement, CMS ordering, approved pathways and calls to action", () => {
+    const { container } = render(
+      <HomepageView
+        content={{
+          ...parsedDefaultHomepageContent,
+          sections: [
+            { key: "about", enabled: true, order: 2 },
+            { key: "pathways", enabled: true, order: 1 },
+          ],
+        }}
+        featuredProjects={[]}
+        githubActivity={[]}
+        upcomingEvents={[]}
+      />,
+    );
+    const hero = screen.getByRole("heading", { level: 1 }).closest("section");
+    expect(hero).toHaveAttribute("id", "home-hero");
+    expect(hero).toHaveAttribute("aria-labelledby", "home-hero-title");
+    expect(screen.getByRole("region", { name: /Build in the open.*Grow together/i })).toBe(hero);
+    expect(hero).toContainElement(screen.getByTestId("grid-scan"));
+    expect(screen.getByTestId("site-header")).not.toContainElement(screen.getByTestId("grid-scan"));
+    expect(container.querySelector("[data-opening-backdrop]")).toBeNull();
+    expect(container.querySelectorAll('[data-testid="grid-scan"]')).toHaveLength(1);
+    expect(hero).not.toContainElement(screen.getByTestId("faulty-terminal"));
+    const body = container.querySelector("#homepage-content")!;
+    expect(body).toContainElement(screen.getByTestId("faulty-terminal"));
+    expect(body.querySelectorAll("section")[0]).toHaveAttribute("aria-labelledby", "pathways-heading");
+    expect(container.querySelectorAll(".magic-bento__cell")).toHaveLength(3);
+    expect(screen.getByRole("link", { name: "Find an issue to work on" })).toHaveAttribute("href", "/contribute");
+    expect(screen.getByRole("link", { name: "Browse the project directory" })).toHaveAttribute("href", "/projects");
+    expect(screen.getByRole("link", { name: "Discover the community" })).toHaveAttribute("href", "/community");
+    expect(screen.getByTestId("identity-ticker").nextElementSibling).toBeNull();
+    expect(screen.getByTestId("site-footer").previousElementSibling).toHaveAttribute("id", "main");
+  });
+
 });

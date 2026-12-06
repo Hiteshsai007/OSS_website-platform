@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { ArrowLeft, ArrowRight, ArrowUpRight, CircleDot, MessageSquare, Search, Tag } from "lucide-react";
+import { FlowingMenu } from "@/components/motion/flowing-menu";
 import { ContributorPullRequestList } from "@/components/contributions/contributor-pr-list";
 import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { PageShell } from "@/components/layout/page-shell";
@@ -168,6 +169,11 @@ export default async function ContributePage({ searchParams }: ContributePagePro
             read-only to your contribution dashboard—we never write back to GitHub.
           </Step>
         </ol>
+        <FlowingMenu className="mt-6" ariaLabel="Contribution pathways" items={[
+          { text: "Choose a project", link: "#official-repositories-heading" },
+          { text: "Find an open issue", link: "#open-issues-heading" },
+          { text: "Read contributor guide", link: "https://docs.github.com/en/get-started/exploring-projects-on-github/contributing-to-a-project", target: "_blank", rel: "noopener noreferrer" },
+        ]} />
       </section>
 
       {isVerifiedUser ? (

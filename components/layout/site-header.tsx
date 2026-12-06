@@ -53,8 +53,12 @@ export function SiteHeader() {
             >
               <Search aria-hidden="true" className="size-4" />
             </Link>
-            <ThemeToggle className="hidden sm:inline-flex" />
-            <HeaderAuthActions variant="desktop" />
+            <div className="hidden sm:block">
+              <ThemeToggle />
+            </div>
+            <div className="hidden items-center gap-2 sm:flex">
+              <HeaderAuthActions variant="desktop" />
+            </div>
             <MobileNavigation />
           </div>
         </div>
