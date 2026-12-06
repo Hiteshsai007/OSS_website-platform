@@ -29,7 +29,7 @@ set local role authenticated;
 select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"dd000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
 select is((select count(*) from public.notifications where title = 'Scoped notice'), 0::bigint, 'revoked role cannot read old staff notices');
 select is((select count(*) from public.notifications where title = 'Personal notice'), 1::bigint, 'revoked role still sees own personal notices');
-select is((with changed as (update public.notifications set read_at = null where id = 'de000000-0000-0000-0000-000000000001' returning id) select count(*) from changed), 0::bigint, 'revoked role cannot update a hidden staff notice');
+with changed as (update public.notifications set read_at = null where id = 'de000000-0000-0000-0000-000000000001' returning id) select is((select count(*) from changed), 0::bigint, 'revoked role cannot update a hidden staff notice');
 reset role;
 select * from finish();
 rollback;
