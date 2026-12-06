@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -10,10 +11,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export interface AuthSessionAccount {
+  /** Server-checked has_permission('admin.access'); never an authorization grant. */
+  canAccessAdmin?: boolean;
   user: {
     id: string;
     email: string | null;
@@ -134,6 +137,8 @@ function useAuthSessionState(options?: { syncRouter?: boolean }): AuthSessionCon
 
   const loadSession = useCallback(async () => {
     const generation = ++generationRef.current;
+    // Hide privileged navigation while its database decision is refreshed.
+    setAccount((current) => current?.canAccessAdmin ? { ...current, canAccessAdmin: false } : current);
 
     try {
       const nextAccount = await fetchAuthSessionAccount();
@@ -191,7 +196,7 @@ function useAuthSessionState(options?: { syncRouter?: boolean }): AuthSessionCon
         return;
       }
 
-      if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "TOKEN_REFRESHED") {
+      if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "TOKEN_REFRESHED" || event === "MFA_CHALLENGE_VERIFIED") {
         void loadSession();
         if (syncRouter && event === "SIGNED_IN") {
           routerRef.current.refresh();
@@ -213,6 +218,10 @@ function useAuthSessionState(options?: { syncRouter?: boolean }): AuthSessionCon
     }
 
     window.addEventListener(AUTH_SESSION_EVENT, handleSessionEvent);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") void loadSession();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     let channel: BroadcastChannel | null = null;
     if (typeof BroadcastChannel !== "undefined") {
@@ -245,6 +254,7 @@ function useAuthSessionState(options?: { syncRouter?: boolean }): AuthSessionCon
       clearTimeout(initialLoadTimer);
       subscription?.data.subscription.unsubscribe();
       window.removeEventListener(AUTH_SESSION_EVENT, handleSessionEvent);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       channel?.close();
     };
   }, [loadSession, syncRouter]);
@@ -264,9 +274,26 @@ function useAuthSessionState(options?: { syncRouter?: boolean }): AuthSessionCon
 
 const AuthSessionContext = createContext<AuthSessionContextValue | null>(null);
 
+function SessionRouteRefresh({ refresh }: { refresh: () => Promise<void> }) {
+  const pathname = usePathname();
+  const previousPathname = useRef(pathname);
+  useEffect(() => {
+    if (previousPathname.current !== pathname) {
+      previousPathname.current = pathname;
+      void refresh();
+    }
+  }, [pathname, refresh]);
+  return null;
+}
+
 export function AuthSessionProvider({ children }: { children: ReactNode }) {
   const value = useAuthSessionState({ syncRouter: true });
-  return <AuthSessionContext.Provider value={value}>{children}</AuthSessionContext.Provider>;
+  return (
+    <AuthSessionContext.Provider value={value}>
+      <Suspense fallback={null}><SessionRouteRefresh refresh={value.refreshSession} /></Suspense>
+      {children}
+    </AuthSessionContext.Provider>
+  );
 }
 
 /**
@@ -334,6 +361,7 @@ function useStandaloneFallbackSession(enabled: boolean): AuthSessionContextValue
         event === "SIGNED_IN"
         || event === "USER_UPDATED"
         || event === "TOKEN_REFRESHED"
+        || event === "MFA_CHALLENGE_VERIFIED"
       ) {
         void loadSession();
       }
