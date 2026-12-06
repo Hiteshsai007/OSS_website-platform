@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
 select plan(38);
 
@@ -30,6 +31,9 @@ update public.profiles set display_name = 'Applicant Dan' where id = '78000000-0
 update public.profiles set display_name = 'Manager Frank' where id = '78000000-0000-0000-0000-000000000006';
 
 -- Grant projects.manage explicitly to Manager Frank (user 06)
+insert into public.leadership_assignments (user_id, role_id)
+select '78000000-0000-0000-0000-000000000006', id from public.roles where key = 'tech_lead';
+
 insert into public.user_permissions (user_id, permission_id, effect, granted_by)
 select '78000000-0000-0000-0000-000000000006', id, 'grant', '78000000-0000-0000-0000-000000000006'
 from public.permissions where key = 'projects.manage';
@@ -107,8 +111,9 @@ select throws_ok(
 );
 
 reset role;
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000005', 'role', 'authenticated', 'aal', 'aal1')::text, true);
+select pg_temp.test_set_claims('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000005', 'role', 'authenticated', 'aal', 'aal1')::text, true);
 
 select throws_ok(
   $$select public.submit_project_participation_request('78100000-0000-0000-0000-000000000001', 'contributor', 'I would love to contribute TypeScript tests and UI polish.')$$,
@@ -117,7 +122,7 @@ select throws_ok(
   '2. Unverified email user cannot submit participation request'
 );
 
-select set_config('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000003', 'role', 'authenticated', 'aal', 'aal1')::text, true);
+select pg_temp.test_set_claims('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000003', 'role', 'authenticated', 'aal', 'aal1')::text, true);
 
 select throws_ok(
   $$insert into public.project_participation_requests (project_id, user_id, motivation) values ('78100000-0000-0000-0000-000000000001', '78000000-0000-0000-0000-000000000003', 'Bypassing RPC direct insert attempt text here.')$$,
@@ -165,7 +170,7 @@ select throws_ok(
 );
 
 -- Active member (Lead Alice) cannot request participation on their own active project
-select set_config('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000001', 'role', 'authenticated', 'aal', 'aal1')::text, true);
+select pg_temp.test_set_claims('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000001', 'role', 'authenticated', 'aal', 'aal1')::text, true);
 select throws_ok(
   $$select public.submit_project_participation_request('78100000-0000-0000-0000-000000000001', 'contributor', 'I am already an active lead on this project and should be blocked.')$$,
   '23505',
@@ -176,7 +181,7 @@ select throws_ok(
 -- =====================================================================
 -- 10-16. Valid submission, duplicate guard, history, notifications, RLS isolation
 -- =====================================================================
-select set_config('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000003', 'role', 'authenticated', 'aal', 'aal1')::text, true);
+select pg_temp.test_set_claims('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000003', 'role', 'authenticated', 'aal', 'aal1')::text, true);
 
 select lives_ok(
   $$select public.submit_project_participation_request(
@@ -262,7 +267,7 @@ select set_config(
 
 -- Unrelated authenticated user cannot see Applicant Cara's request via RLS
 set local role authenticated;
-select set_config('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000007', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+select pg_temp.test_set_claims('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000007', 'role', 'authenticated', 'aal', 'aal2')::text, true);
 
 select is(
   (select count(*)::integer from public.project_participation_requests),
@@ -283,7 +288,7 @@ select throws_ok(
 -- =====================================================================
 -- 19-22. Withdrawal optimistic locking + re-application
 -- =====================================================================
-select set_config('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000003', 'role', 'authenticated', 'aal', 'aal1')::text, true);
+select pg_temp.test_set_claims('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000003', 'role', 'authenticated', 'aal', 'aal1')::text, true);
 
 select throws_ok(
   $$select public.withdraw_project_participation_request(
@@ -323,7 +328,7 @@ select lives_ok(
 -- 22-27. Reviewer authorization, MFA (aal2), role escalation guard, self-review
 -- =====================================================================
 -- Lead Alice WITHOUT aal2 MFA
-select set_config('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000001', 'role', 'authenticated', 'aal', 'aal1')::text, true);
+select pg_temp.test_set_claims('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000001', 'role', 'authenticated', 'aal', 'aal1')::text, true);
 
 select is(
   public.has_project_participation_review_role('78100000-0000-0000-0000-000000000001'),
@@ -345,7 +350,7 @@ select throws_ok(
 );
 
 -- Maintainer Bob WITH aal2 MFA: can mark under_review, cannot grant 'maintainer' role
-select set_config('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000002', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+select pg_temp.test_set_claims('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000002', 'role', 'authenticated', 'aal', 'aal2')::text, true);
 
 select is(
   public.can_assign_project_maintainer_role('78100000-0000-0000-0000-000000000001'),
@@ -386,7 +391,7 @@ select throws_ok(
 -- 28-31. Rejection requires notes, self-review blocked, approval grants membership
 -- =====================================================================
 -- Lead Alice WITH aal2 MFA
-select set_config('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000001', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+select pg_temp.test_set_claims('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000001', 'role', 'authenticated', 'aal', 'aal2')::text, true);
 
 select throws_ok(
   $$select public.review_project_participation_request(
@@ -417,7 +422,7 @@ select lives_ok(
 );
 
 -- Applicant Cara re-applies after rejection; Lead Alice approves as maintainer
-select set_config('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000003', 'role', 'authenticated', 'aal', 'aal1')::text, true);
+select pg_temp.test_set_claims('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000003', 'role', 'authenticated', 'aal', 'aal1')::text, true);
 select lives_ok(
   $$select public.submit_project_participation_request(
       '78100000-0000-0000-0000-000000000001',
@@ -427,7 +432,7 @@ select lives_ok(
   '30. Applicant can re-apply after rejection'
 );
 
-select set_config('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000001', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+select pg_temp.test_set_claims('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000001', 'role', 'authenticated', 'aal', 'aal2')::text, true);
 select lives_ok(
   $$select public.review_project_participation_request(
       (select id from public.project_participation_requests
@@ -466,7 +471,7 @@ select is(
 -- 34-35. Former ('left') member reactivation on approval + self-review guard
 -- =====================================================================
 set local role authenticated;
-select set_config('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000004', 'role', 'authenticated', 'aal', 'aal1')::text, true);
+select pg_temp.test_set_claims('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000004', 'role', 'authenticated', 'aal', 'aal1')::text, true);
 select public.submit_project_participation_request(
   '78100000-0000-0000-0000-000000000001',
   'contributor',
@@ -474,7 +479,7 @@ select public.submit_project_participation_request(
 );
 
 -- Manager Frank (projects.manage) with aal2 approves Dan -> reactivates left membership
-select set_config('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000006', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+select pg_temp.test_set_claims('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000006', 'role', 'authenticated', 'aal', 'aal2')::text, true);
 select lives_ok(
   $$select public.review_project_participation_request(
       (select id from public.project_participation_requests
@@ -500,7 +505,7 @@ select is(
 
 -- Self-review guard: Manager Frank submits request for project 2, then tries to self-approve
 set local role authenticated;
-select set_config('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000006', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+select pg_temp.test_set_claims('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000006', 'role', 'authenticated', 'aal', 'aal2')::text, true);
 select public.submit_project_participation_request(
   '78100000-0000-0000-0000-000000000002',
   'contributor',
@@ -531,7 +536,7 @@ insert into public.project_members (project_id, user_id, role, status)
 values ('78100000-0000-0000-0000-000000000002', '78000000-0000-0000-0000-000000000003', 'maintainer', 'active');
 
 set local role authenticated;
-select set_config('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000006', 'role', 'authenticated', 'aal', 'aal2')::text, true);
+select pg_temp.test_set_claims('request.jwt.claims', json_build_object('sub', '78000000-0000-0000-0000-000000000006', 'role', 'authenticated', 'aal', 'aal2')::text, true);
 
 select throws_ok(
   $$select public.review_project_participation_request(

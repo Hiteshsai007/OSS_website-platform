@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
 select plan(35);
 
@@ -516,9 +517,9 @@ select ok(
   'collaboration channel is seeded as public and active'
 );
 
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"80000000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -541,7 +542,7 @@ select ok(
 -- =====================================================================
 reset role;
 set local role anon;
-select set_config('request.jwt.claims', '{}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{}', true);
 
 select is(
   (
@@ -719,8 +720,7 @@ select throws_ok(
 -- 4. Unconfirmed authenticated user is treated strictly as public-only
 -- =====================================================================
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"80000000-0000-4000-8000-000000000012","role":"authenticated"}',
   true
 );
@@ -741,8 +741,7 @@ select is(
 -- =====================================================================
 -- 5. Verified registered non-member tests
 -- =====================================================================
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"80000000-0000-4000-8000-000000000011","role":"authenticated"}',
   true
 );
@@ -803,8 +802,7 @@ select is(
 -- =====================================================================
 -- 6. Active club member (NOT on private project team) tests
 -- =====================================================================
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"80000000-0000-4000-8000-000000000013","role":"authenticated"}',
   true
 );
@@ -889,8 +887,7 @@ select is(
 -- =====================================================================
 -- 7. Active project team member sees their private project in feed
 -- =====================================================================
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"80000000-0000-4000-8000-000000000014","role":"authenticated"}',
   true
 );

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { z } from "zod";
+import { getPermissionDecisions } from "@/lib/auth/permissions";
 import { requireUsersGovernanceReader } from "@/lib/auth/require-governance";
 import { adminUserRowSchema } from "@/lib/governance-schema";
 
@@ -14,6 +15,7 @@ function formatDate(value: string): string {
 
 export default async function AdminUsersPage() {
   const supabase = await requireUsersGovernanceReader();
+  const decisions = await getPermissionDecisions(supabase, ["leadership.assign", "permissions.grant"]);
   const { data, error } = await supabase.rpc("list_admin_users");
   if (error) {
     throw new Error(`Unable to load platform accounts: ${error.message}`);
@@ -30,16 +32,16 @@ export default async function AdminUsersPage() {
           </Link>
           <h1 className="mt-3 text-3xl font-semibold">User administration</h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">
-            Review registered accounts, verification status, official memberships, leadership designations, and individual permission overrides.
+            Review registered accounts, verification status, official memberships, leadership designations, and historical permission overrides (which no longer change access).
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
-          <Link className="rounded-md border border-[var(--border)] px-3 py-2 text-sm font-semibold hover:border-[#56d364]" href="/admin/roles">
-            Leadership & roles
-          </Link>
-          <Link className="rounded-md border border-[var(--border)] px-3 py-2 text-sm font-semibold hover:border-[#56d364]" href="/admin/permissions">
-            Permission overrides
-          </Link>
+          {decisions["leadership.assign"] && <Link className="rounded-md border border-[var(--border)] px-3 py-2 text-sm font-semibold hover:border-[#56d364]" href="/admin/roles">
+            Role Management
+          </Link>}
+          {decisions["permissions.grant"] && <Link className="rounded-md border border-[var(--border)] px-3 py-2 text-sm font-semibold hover:border-[#56d364]" href="/admin/permissions">
+            Permission history
+          </Link>}
         </div>
       </div>
 
@@ -84,10 +86,10 @@ export default async function AdminUsersPage() {
               <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-[var(--border)] pt-3 text-xs text-[var(--muted)]">
                 <span>Joined {formatDate(user.created_at)}</span>
                 <span>
-                  Roles: {user.active_roles.length > 0 ? user.active_roles.map((r) => r.role_name).join(", ") : "None"}
+                  Designations: {user.active_roles.length > 0 ? user.active_roles.map((r) => r.role_name).join(", ") : "Member"}
                 </span>
                 <span>
-                  Overrides: {user.permission_overrides.length > 0
+                  Historical overrides: {user.permission_overrides.length > 0
                     ? user.permission_overrides.map((p) => `${p.permission_key} (${p.effect})`).join(", ")
                     : "None"}
                 </span>

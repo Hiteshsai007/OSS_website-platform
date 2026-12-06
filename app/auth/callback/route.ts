@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { getSafeReturnPath } from "@/lib/auth/redirect";
+import { GITHUB_SIGNIN_COOKIE, verifyGitHubSigninVerifier } from "@/lib/auth/github-signin-state";
+import { registerGitHubRoleSession } from "@/lib/auth/github-role-session";
 import { getPublicSupabaseConfig } from "@/lib/env";
 import { scheduleWelcomeEmailIfNeeded } from "@/lib/auth/route-helpers";
 import { recordSecurityAudit } from "@/lib/security/audit";
@@ -49,7 +51,11 @@ export async function GET(request: NextRequest) {
     destination.searchParams.set("google_link", "connected");
   }
 
+  const isVerifiedGitHubSignin = verifyGitHubSigninVerifier(
+    request.cookies.get(GITHUB_SIGNIN_COOKIE)?.value, request.cookies.getAll(), process.env.SUPABASE_SECRET_KEY,
+  );
   const response = NextResponse.redirect(destination);
+  response.cookies.set(GITHUB_SIGNIN_COOKIE, "", { httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:", path: "/auth/callback", maxAge: 0 });
   const supabase = createServerClient(config.url, config.publishableKey, {
     cookies: {
       getAll: () => request.cookies.getAll(),
@@ -61,7 +67,7 @@ export async function GET(request: NextRequest) {
     },
   });
 
-  const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+  const { data: exchangeData, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
   if (exchangeError) {
     response.headers.set("Location", new URL(resolveFailurePath("error"), request.url).toString());
     return response;
@@ -136,6 +142,18 @@ export async function GET(request: NextRequest) {
       console.error("Could not synchronize the linked GitHub account:", syncError.message);
       response.headers.set("Location", new URL("/dashboard/profile?github_link=error", request.url).toString());
       return response;
+    }
+  }
+
+  // Only an actual GitHub OAuth sign-in can confer leadership in this session.
+  // The verifier checks the provider token with GitHub and binds the verified
+  // ID to the server-validated Supabase session; URL parameters are not proof.
+  if (!isGitHubLink && !isGoogleLink && isVerifiedGitHubSignin && request.nextUrl.searchParams.get("provider") === "github" && exchangeData?.session) {
+    try {
+      await registerGitHubRoleSession(supabase, exchangeData.session, user.id);
+    } catch (error) {
+      console.error("Could not verify GitHub role session:", error instanceof Error ? error.message : "unknown error");
+      // Fail closed: normal member sign-in remains available.
     }
   }
 

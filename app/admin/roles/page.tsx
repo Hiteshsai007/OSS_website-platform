@@ -23,10 +23,11 @@ function formatDateTime(value: string): string {
 
 export default async function AdminRolesPage() {
   const supabase = await requireLeadershipManager();
-  const [usersResult, rolesResult, assignmentsResult] = await Promise.all([
+  const [usersResult, rolesResult, assignmentsResult, userResult] = await Promise.all([
     supabase.rpc("list_admin_users"),
     supabase.rpc("list_governance_roles"),
     supabase.rpc("list_leadership_assignments"),
+    supabase.auth.getUser(),
   ]);
 
   for (const [label, result] of [
@@ -39,6 +40,8 @@ export default async function AdminRolesPage() {
     }
   }
 
+  if (userResult.error || !userResult.data.user) throw new Error("Unable to verify the current user.");
+  const currentUserId = userResult.data.user.id;
   const users = z.array(adminUserRowSchema).parse(usersResult.data ?? []);
   const roles = z.array(governanceRoleSchema).parse(rolesResult.data ?? []);
   const assignments = z.array(leadershipAssignmentRowSchema).parse(assignmentsResult.data ?? []);
@@ -52,9 +55,9 @@ export default async function AdminRolesPage() {
           <Link className="text-sm font-semibold text-[#56d364] hover:underline" href="/admin">
             Back to administration
           </Link>
-          <h1 className="mt-3 text-3xl font-semibold">Leadership & role governance</h1>
+          <h1 className="mt-3 text-3xl font-semibold">Role Management</h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">
-            Assign or revoke official leadership designations. Leadership handovers are manual, self-assignment is blocked, and historical records are preserved in audit logs.
+            Only the President can assign or revoke leadership roles. Users need a verified GitHub account and must sign in with GitHub to use elevated access. Self-assignment is blocked.
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
@@ -70,9 +73,9 @@ export default async function AdminRolesPage() {
       <section className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
         <h2 className="text-xl font-semibold">Assign leadership designation</h2>
         <p className="mt-1 text-sm text-[var(--muted)]">
-          Faculty Coordinators receive no default permissions; grant specific oversight permissions under Permission overrides.
+          The highest supported leadership role determines access. Existing Faculty Coordinator designations are retained but do not grant elevated permissions.
         </p>
-        <AssignLeadershipForm roles={roles} users={users} />
+        <AssignLeadershipForm roles={roles} users={users} currentUserId={currentUserId} />
       </section>
 
       <section className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
@@ -93,7 +96,7 @@ export default async function AdminRolesPage() {
                     {assignment.assigned_by_name ? ` by ${assignment.assigned_by_name}` : ""}
                   </p>
                 </div>
-                <RevokeLeadershipButton assignmentId={assignment.assignment_id} />
+                {assignment.user_id !== currentUserId && <RevokeLeadershipButton assignmentId={assignment.assignment_id} />}
               </li>
             ))}
           </ul>
@@ -107,7 +110,7 @@ export default async function AdminRolesPage() {
             <div className="rounded-lg border border-[var(--border)] bg-[var(--background)] p-4" key={role.role_key}>
               <p className="font-semibold">{role.role_name} <span className="font-mono text-xs text-[var(--muted)]">({role.role_key})</span></p>
               <p className="mt-2 text-xs leading-6 text-[var(--muted)]">
-                {role.permissions.length > 0 ? role.permissions.join(" · ") : "No default permissions (explicit overrides only)"}
+                {role.permissions.length > 0 ? role.permissions.join(" · ") : "No elevated platform permissions"}
               </p>
             </div>
           ))}

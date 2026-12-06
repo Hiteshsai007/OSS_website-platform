@@ -1,6 +1,7 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
-select plan(37);
+select plan(38);
 
 -- 1. Verify privileges on retention tables and RPCs.
 select ok(
@@ -40,6 +41,12 @@ values
   ('89800000-0000-0000-0000-000000000004', 'ret-applicant-2@example.com', now())
 on conflict (id) do nothing;
 
+insert into public.leadership_assignments (user_id, role_id)
+select '89800000-0000-0000-0000-000000000001', id from public.roles where key = 'vice_president';
+
+insert into public.leadership_assignments (user_id, role_id)
+select '89800000-0000-0000-0000-000000000002', id from public.roles where key = 'vice_president';
+
 insert into public.user_permissions (user_id, permission_id, effect)
 select u.id, p.id, 'grant'
 from (values
@@ -50,14 +57,15 @@ cross join public.permissions p
 where p.key = 'users.manage'
 on conflict (user_id, permission_id) do update set revoked_at = null, effect = 'grant';
 
+select pg_temp.prepare_rbac_fixture();
 update public.profiles
 set account_status = 'suspended'
 where id = '89800000-0000-0000-0000-000000000002';
 
 -- 3. Authorization checks: regular member, AAL1 admin, and suspended AAL2 admin are blocked.
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89800000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -82,8 +90,7 @@ select throws_ok(
   'regular members cannot execute retention jobs'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89800000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -95,11 +102,12 @@ select throws_ok(
   'AAL1 admin cannot read retention overview'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89800000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
+select is(public.current_platform_role(), 'vice_president', 'suspended retention manager retains a bound role for the status-gate test');
+
 
 select throws_ok(
   $$select public.execute_data_retention_job(false, 'manual_admin')$$,
@@ -109,8 +117,7 @@ select throws_ok(
 );
 
 -- 4. Active AAL2 admin validates bounds and updates retention policy with audit trail.
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89800000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -305,7 +312,7 @@ values (
 
 -- 6. Dry-run as service_role counts all eligible rows without mutating any data.
 set local role service_role;
-select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
 
 select is(
   (select (public.execute_data_retention_job(true, 'scheduled_cron') ->> 'total_affected')::integer),
@@ -328,7 +335,7 @@ select is(
 
 -- 7. Live run as service_role processes all 6 enabled categories and preserves exceptions.
 set local role service_role;
-select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
 
 select is(
   (select (public.execute_data_retention_job(false, 'scheduled_cron') ->> 'total_affected')::integer),
@@ -447,8 +454,7 @@ select ok(
 
 -- 8. Second run by active AAL2 admin is idempotent (0 affected) and records manual_admin.
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89800000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -506,7 +512,7 @@ values (
 );
 
 set local role service_role;
-select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
 
 select is(
   (select (public.execute_data_retention_job(false, 'scheduled_cron') -> 'categories' -> 'read_notifications' ->> 'affected')::integer),

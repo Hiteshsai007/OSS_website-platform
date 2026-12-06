@@ -1,6 +1,7 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
-select plan(20);
+select plan(23);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -40,6 +41,11 @@ select '31000000-0000-0000-0000-000000000001', id
 from public.roles
 where key = 'president';
 
+insert into public.user_permissions (user_id, permission_id, effect)
+select '31000000-0000-0000-0000-000000000002', id, 'grant' from public.permissions where key = 'audit.read';
+insert into public.user_permissions (user_id, permission_id, effect, revoked_at)
+select '31000000-0000-0000-0000-000000000003', id, 'deny', now() from public.permissions where key = 'users.read';
+
 select ok(
   not has_function_privilege('anon', 'public.list_admin_users()', 'EXECUTE'),
   'anonymous visitors cannot call admin user listing'
@@ -50,9 +56,9 @@ select ok(
   'anonymous visitors cannot call leadership assignment'
 );
 
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"31000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -64,8 +70,7 @@ select throws_ok(
   'president cannot list users at assurance level one'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"31000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -77,8 +82,7 @@ select throws_ok(
   'unprivileged member cannot assign leadership roles'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"31000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -127,35 +131,43 @@ select throws_ok(
   'duplicate active leadership assignments are rejected'
 );
 
-select lives_ok(
+select throws_ok(
   $$select public.set_user_permission('31000000-0000-0000-0000-000000000002', 'audit.read', true)$$,
-  'president can grant explicit oversight permission to faculty coordinator'
+  '42501', 'Individual permission overrides are disabled; assign a supported role instead',
+  'overrides cannot grant faculty coordinator elevated permissions'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"31000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
 
-select ok(
-  (select count(*) >= 1 from public.list_audit_logs(50, 'leadership_assignments')),
-  'faculty coordinator with explicit audit.read permission can view leadership audit logs'
+select throws_ok(
+  $$select * from public.list_audit_logs(50, 'leadership_assignments')$$,
+  '42501', 'Audit-log read permission is required',
+  'faculty coordinator cannot view leadership audit logs'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"31000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
 
-select lives_ok(
+select throws_ok(
   $$select public.clear_user_permission_override('31000000-0000-0000-0000-000000000002', 'audit.read')$$,
-  'president can clear an explicit permission override'
+  '42501', 'Individual permission overrides are retained for audit and cannot be changed',
+  'historical overrides remain unchanged'
 );
 
-select set_config(
-  'request.jwt.claims',
+select is((select count(*) from public.list_permission_override_history()), 2::bigint,
+  'historical view includes active and revoked overrides');
+select is((select count(*) from public.list_permission_override_history() where permission_key = 'users.read' and revoked_at is not null), 1::bigint,
+  'historical view identifies revoked overrides');
+select is((select count(*) from public.list_permission_override_history() where permission_key = 'audit.read' and effect = 'grant' and revoked_at is null), 1::bigint,
+  'rejected clear preserves the existing override');
+
+
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"31000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -167,8 +179,7 @@ select throws_ok(
   'cleared oversight permission revokes audit log access'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"31000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -196,8 +207,7 @@ select lives_ok(
   'president can appoint another president for handover'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"31000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal2"}',
   true
 );

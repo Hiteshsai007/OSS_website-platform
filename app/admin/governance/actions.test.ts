@@ -67,32 +67,14 @@ describe("revokeLeadershipRoleAction", () => {
 });
 
 describe("setUserPermissionOverrideAction", () => {
-  it("supports grant, deny, and clear modes", async () => {
-    rpc.mockResolvedValue({ data: true, error: null });
-
-    const grantForm = new FormData();
-    grantForm.set("user_id", userId);
-    grantForm.set("permission_key", "audit.read");
-    grantForm.set("mode", "grant");
-    await expect(setUserPermissionOverrideAction({}, grantForm)).resolves.toEqual({
-      success: "Granted audit.read.",
+  it("does not allow overrides to bypass the role matrix", async () => {
+    const form = new FormData();
+    form.set("user_id", userId);
+    form.set("permission_key", "audit.read");
+    form.set("mode", "grant");
+    await expect(setUserPermissionOverrideAction({}, form)).resolves.toEqual({
+      error: "Individual permission overrides are disabled; assign a supported role instead.",
     });
-    expect(rpc).toHaveBeenCalledWith("set_user_permission", {
-      target_user_id: userId,
-      permission_key: "audit.read",
-      granted: true,
-    });
-
-    const clearForm = new FormData();
-    clearForm.set("user_id", userId);
-    clearForm.set("permission_key", "audit.read");
-    clearForm.set("mode", "clear");
-    await expect(setUserPermissionOverrideAction({}, clearForm)).resolves.toEqual({
-      success: "Cleared audit.read override.",
-    });
-    expect(rpc).toHaveBeenCalledWith("clear_user_permission_override", {
-      target_user_id: userId,
-      permission_key: "audit.read",
-    });
+    expect(rpc).not.toHaveBeenCalled();
   });
 });

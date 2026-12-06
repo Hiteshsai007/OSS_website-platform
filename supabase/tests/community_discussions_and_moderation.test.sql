@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
 select plan(51);
 
@@ -74,7 +75,7 @@ select set_config(
 -- 1. Channel visibility & column privilege security
 -- =========================================================================
 set local role anon;
-select set_config('request.jwt.claims', '{}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{}', true);
 
 select is(
   (select count(*)::integer from public.community_channels where visibility in ('registered', 'members')),
@@ -119,9 +120,9 @@ select is(
 
 -- Registered non-member user sees public + registered, NOT members
 reset role;
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -150,8 +151,7 @@ select throws_ok(
 );
 
 -- Active club member CAN read and post in members-only channel
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -191,8 +191,7 @@ select ok(
 
 -- Verify >15 mentions is rejected server-side
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -211,8 +210,7 @@ select throws_ok(
 );
 
 -- Verify non-member still cannot read the members-only post
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -262,8 +260,7 @@ select ok(
 
 -- Post author edits within edit window -> edit history snapshot recorded
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -285,8 +282,7 @@ select is(
 );
 
 -- Active member posts top-level answer & nested reply; 3rd-level reply rejected
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -342,8 +338,7 @@ select throws_ok(
   '22. Non-author non-moderator cannot mark an accepted Q&A answer'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -363,8 +358,7 @@ set created_at = now() - interval '3 hours'
 where id = current_setting('test.qa_post_id')::uuid;
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -398,8 +392,7 @@ select throws_ok(
 );
 
 -- Another verified user reports the post for misinformation
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000005","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -437,8 +430,7 @@ select is(
   '28. Reporter can view the status of their own submitted report'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -460,8 +452,7 @@ select throws_ok(
 -- 4. Moderation permissions, AAL2 MFA gate, mute enforcement & user notices
 -- =========================================================================
 -- Moderator A WITHOUT MFA (aal1) is blocked from enforcement actions
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -482,8 +473,7 @@ select throws_ok(
 );
 
 -- Moderator A WITH AAL2 MFA hides the post and resolves linked report
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -531,7 +521,7 @@ select lives_ok(
 -- Hidden post disappears from public readers AND muted user cannot post
 reset role;
 set local role anon;
-select set_config('request.jwt.claims', '{}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{}', true);
 
 select is(
   (select count(*)::integer from public.community_posts where id = current_setting('test.qa_post_id')::uuid),
@@ -541,8 +531,7 @@ select is(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -597,8 +586,7 @@ select lives_ok(
 -- 5. Appeal escalation & strict reviewer separation (DIFFERENT moderator)
 -- =========================================================================
 -- Original Moderator A (even with AAL2!) is REJECTED from reviewing their own decision
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -615,8 +603,7 @@ select throws_ok(
 );
 
 -- Different Moderator B WITH AAL2 overturns BOTH appeals -> post restored + mute lifted!
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -654,8 +641,7 @@ set account_status = 'suspended'
 where id = '56000000-0000-0000-0000-000000000004';
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -677,8 +663,7 @@ where id = '56000000-0000-0000-0000-000000000004';
 
 -- Verify report captures FULL >4000-char body AND overturning an older hide appeal does NOT undo a newer removal!
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -704,8 +689,7 @@ select ok(
 );
 
 -- Hide member_post -> author appeals hide -> Mod A removes member_post -> Mod B overturns OLDER hide -> post MUST stay removed!
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -723,8 +707,7 @@ select set_config(
   true
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -737,8 +720,7 @@ select set_config(
   true
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -752,8 +734,7 @@ select public.apply_community_moderation_action(
   null
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -771,13 +752,13 @@ select is(
 );
 
 -- 42d. Suspended moderator with active AAL2 session is blocked from private report queue
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
 update public.profiles
 set account_status = 'suspended'
 where id = '56000000-0000-0000-0000-000000000001';
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -801,8 +782,7 @@ where id = '56000000-0000-0000-0000-000000000005';
 delete from public.notifications where user_id = '56000000-0000-0000-0000-000000000005';
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -829,8 +809,7 @@ select is(
 
 -- 42f. Reserved route slug ("appeals") is rejected when creating a channel
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"56000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -842,6 +821,7 @@ select throws_ok(
 );
 
 reset role;
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
 select lives_ok(
   $$delete from auth.users where id = '56000000-0000-0000-0000-000000000001'$$,
   '43. Hard-deleting a moderator from auth.users preserves history via ON DELETE SET NULL without constraint errors'

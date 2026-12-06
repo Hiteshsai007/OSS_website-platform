@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { z } from "zod";
-import { PermissionOverrideForm } from "@/app/admin/governance/governance-forms";
 import { requirePermissionsManager } from "@/lib/auth/require-governance";
 import {
-  adminUserRowSchema,
+  permissionOverrideHistorySchema,
   governancePermissionSchema,
 } from "@/lib/governance-schema";
 
@@ -11,21 +10,20 @@ export const instant = false;
 
 export default async function AdminPermissionsPage() {
   const supabase = await requirePermissionsManager();
-  const [usersResult, permissionsResult] = await Promise.all([
-    supabase.rpc("list_admin_users"),
+  const [historyResult, permissionsResult] = await Promise.all([
+    supabase.rpc("list_permission_override_history"),
     supabase.rpc("list_governance_permissions"),
   ]);
 
-  if (usersResult.error) {
-    throw new Error(`Unable to load users: ${usersResult.error.message}`);
+  if (historyResult.error) {
+    throw new Error(`Unable to load permission history: ${historyResult.error.message}`);
   }
   if (permissionsResult.error) {
     throw new Error(`Unable to load permissions: ${permissionsResult.error.message}`);
   }
 
-  const users = z.array(adminUserRowSchema).parse(usersResult.data ?? []);
+  const history = z.array(permissionOverrideHistorySchema).parse(historyResult.data ?? []);
   const permissions = z.array(governancePermissionSchema).parse(permissionsResult.data ?? []);
-  const usersWithOverrides = users.filter((user) => user.permission_overrides.length > 0);
 
   return (
     <main className="mx-auto max-w-6xl px-5 py-12 sm:px-8">
@@ -36,7 +34,7 @@ export default async function AdminPermissionsPage() {
           </Link>
           <h1 className="mt-3 text-3xl font-semibold">Permission overrides</h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">
-            Grant or deny individual permissions without changing an account&apos;s leadership designation. Self-modification is blocked and every change is audited.
+            Historical individual permission overrides are retained for audit only. Access is determined by the highest supported role; overrides no longer affect permissions.
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
@@ -50,33 +48,17 @@ export default async function AdminPermissionsPage() {
       </div>
 
       <section className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
-        <h2 className="text-xl font-semibold">Set individual permission override</h2>
-        <PermissionOverrideForm permissions={permissions} users={users} />
-      </section>
-
-      <section className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
-        <h2 className="text-xl font-semibold">Active overrides ({usersWithOverrides.length})</h2>
-        {usersWithOverrides.length === 0 ? (
-          <p className="mt-4 text-sm text-[var(--muted)]">No individual permission overrides are active.</p>
+        <h2 className="text-xl font-semibold">Historical overrides ({history.length})</h2>
+        {history.length === 0 ? (
+          <p className="mt-4 text-sm text-[var(--muted)]">No individual permission override records were found.</p>
         ) : (
           <ul className="mt-4 space-y-3">
-            {usersWithOverrides.map((user) => (
-              <li className="rounded-lg border border-[var(--border)] bg-[var(--background)] p-4" key={user.user_id}>
-                <p className="font-semibold">{user.display_name || user.email || user.user_id}</p>
-                <div className="mt-2 flex flex-wrap gap-2 text-xs">
-                  {user.permission_overrides.map((override) => (
-                    <span
-                      className={`rounded-full border px-2.5 py-1 font-mono ${
-                        override.effect === "grant"
-                          ? "border-[#56d364]/40 text-[#56d364]"
-                          : "border-red-500/40 text-red-400"
-                      }`}
-                      key={override.permission_key}
-                    >
-                      {override.effect}: {override.permission_key}
-                    </span>
-                  ))}
-                </div>
+            {history.map((override) => (
+              <li className="rounded-lg border border-[var(--border)] bg-[var(--background)] p-4" key={`${override.user_id}-${override.permission_key}-${override.granted_at}`}>
+                <p className="font-semibold">{override.user_display_name || override.user_email || override.user_id}</p>
+                <p className="mt-2 font-mono text-xs text-[var(--muted)]">
+                  {override.effect}: {override.permission_key} · {override.revoked_at ? "Revoked" : "Not revoked"}
+                </p>
               </li>
             ))}
           </ul>

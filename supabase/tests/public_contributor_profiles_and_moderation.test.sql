@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
 select plan(47);
 
@@ -217,9 +218,9 @@ select is(
 );
 
 reset role;
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000006","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -230,8 +231,7 @@ select is(
   '10. Registered non-member cannot view members-only contributor profile'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -265,8 +265,7 @@ select throws_ok(
   '14. Reporting a private/invisible profile is blocked to prevent existence probing'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000006","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -315,8 +314,7 @@ select throws_ok(
   '19. Non-moderator cannot access private profile moderation report queue'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -330,8 +328,7 @@ select is(
 -- =====================================================================
 -- 21-33. MFA-gated moderation, suspended moderator block & visibility limits
 -- =====================================================================
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -351,11 +348,11 @@ select throws_ok(
 );
 
 reset role;
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
 update public.profiles set account_status = 'suspended' where id = '67000000-0000-0000-0000-000000000001';
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -371,8 +368,7 @@ reset role;
 update public.profiles set account_status = 'active' where id = '67000000-0000-0000-0000-000000000001';
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -433,8 +429,7 @@ select is(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -446,8 +441,7 @@ select is(
 );
 
 -- Moderator A applies redact_fields on bio + links
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -467,8 +461,7 @@ select set_config(
 );
 
 -- Ada cannot bypass active field redaction on bio, but CAN update non-redacted display_name
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -519,8 +512,7 @@ select ok(
 );
 
 -- Original moderator (Mod A) cannot review their own decision
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -548,8 +540,7 @@ select set_config(
 );
 
 -- Independent moderator (Mod B) inspects appeal queue with original decision context and overturns BOTH appeals
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -579,8 +570,7 @@ select is(
 
 -- Separate hide_profile action MUST still be active (was not undone by overturning limit_to_members appeal)
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -628,8 +618,7 @@ select throws_ok(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000006","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -641,8 +630,7 @@ select throws_ok(
 );
 
 -- Overlapping redactions A & B on bio: overturning A then B must restore original bio
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -673,8 +661,7 @@ select set_config(
   true
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -695,8 +682,7 @@ select set_config(
   true
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -720,8 +706,7 @@ select is(
 
 -- Expired redaction appeal overturn must NOT overwrite a newer bio edit made after expiry
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -739,8 +724,7 @@ select set_config(
   true
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -759,8 +743,7 @@ set expires_at = now() - interval '1 minute'
 where moderation_action_id = current_setting('test.exp_redact_id')::uuid;
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -768,8 +751,7 @@ update public.profiles
 set bio = 'Brand new updated bio written after redaction expired.'
 where id = '67000000-0000-0000-0000-000000000003';
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -788,8 +770,7 @@ select is(
 
 -- Overturning a pending redaction appeal after account deletion must NOT restore erased profile fields
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -807,8 +788,7 @@ select set_config(
   true
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -832,8 +812,7 @@ set account_status = 'deleted',
 where id = '67000000-0000-0000-0000-000000000003';
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"67000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );

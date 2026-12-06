@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
 select plan(36);
 
@@ -77,9 +78,9 @@ select ok(
   'project search vector includes technology metadata'
 );
 
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"10000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -121,8 +122,7 @@ select throws_ok(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"10000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -151,8 +151,7 @@ select is(
   'membership helper cannot reveal another user membership'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -163,8 +162,7 @@ select is(
   'active member can read a members-only profile'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"10000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -187,8 +185,7 @@ select is(
   'expired member without a grace period cannot read members-only profiles'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -205,8 +202,7 @@ select is(
   'privileged account is required to enroll in MFA'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -256,7 +252,7 @@ select ok(
 
 reset role;
 set local role service_role;
-select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
 
 select lives_ok(
   $$update public.projects
@@ -268,8 +264,7 @@ select lives_ok(
 reset role;
 set local role authenticated;
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"10000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -280,50 +275,46 @@ select is(
   'unprivileged account is not required to enroll in MFA'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
 
-select lives_ok(
+select throws_ok(
   $$select public.set_user_permission(
     '10000000-0000-0000-0000-000000000002',
     'users.read',
     true
-  )$$,
-  'president can grant an individual permission'
+  )$$, '42501', 'Individual permission overrides are disabled; assign a supported role instead',
+  'individual grants cannot bypass role permissions'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"10000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
 
 select is(
   public.has_permission('users.read'),
-  true,
-  'individual permission grant takes effect'
+  false,
+  'individual permission grant does not elevate a member'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
 
-select lives_ok(
+select throws_ok(
   $$select public.set_user_permission(
     '10000000-0000-0000-0000-000000000002',
     'users.read',
     false
-  )$$,
-  'president can revoke an individual permission'
+  )$$, '42501', 'Individual permission overrides are disabled; assign a supported role instead',
+  'individual denies cannot override role permissions'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"10000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -334,8 +325,7 @@ select is(
   'individual permission revocation takes effect'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"10000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -347,7 +337,7 @@ select throws_ok(
     true
   )$$,
   '42501',
-  'Permission change is not authorized',
+  'Individual permission overrides are disabled; assign a supported role instead',
   'administrator cannot grant a permission to themselves'
 );
 

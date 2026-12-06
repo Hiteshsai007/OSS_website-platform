@@ -6,11 +6,13 @@ const {
   scheduleWelcomeEmailIfNeededMock,
   recordSecurityAuditMock,
   createSupabaseSecretClientMock,
+  registerGitHubRoleSessionMock,
 } = vi.hoisted(() => ({
   createServerClientMock: vi.fn(),
   scheduleWelcomeEmailIfNeededMock: vi.fn(),
   recordSecurityAuditMock: vi.fn(),
   createSupabaseSecretClientMock: vi.fn(),
+  registerGitHubRoleSessionMock: vi.fn(),
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -25,17 +27,21 @@ vi.mock("@/lib/security/audit", () => ({
   recordSecurityAudit: recordSecurityAuditMock,
 }));
 
+vi.mock("@/lib/auth/github-role-session", () => ({ registerGitHubRoleSession: registerGitHubRoleSessionMock }));
+
 vi.mock("@/lib/supabase/secret", () => ({
   createSupabaseSecretClient: createSupabaseSecretClientMock,
 }));
 
 import { GET } from "./route";
+import { signGitHubSigninVerifier, GITHUB_SIGNIN_COOKIE } from "@/lib/auth/github-signin-state";
 
 describe("GET /auth/callback", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     recordSecurityAuditMock.mockResolvedValue(undefined);
     createSupabaseSecretClientMock.mockReturnValue(null);
+    registerGitHubRoleSessionMock.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -138,4 +144,33 @@ describe("GET /auth/callback", () => {
     expect(recordSecurityAuditMock).toHaveBeenCalledTimes(1);
     expect(scheduleWelcomeEmailIfNeededMock).toHaveBeenCalledTimes(1);
   });
+  it("registers only GitHub sign-in, not Google or identity-link callbacks", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "test-key");
+    const session = { access_token: "access", provider_token: "gho_test" };
+    const client = {
+      auth: {
+        exchangeCodeForSession: vi.fn().mockResolvedValue({ data: { session }, error: null }),
+        getUserIdentities: vi.fn().mockResolvedValue({ data: { identities: [{ provider: "github" }, { provider: "google" }] }, error: null }),
+        getUser: vi.fn().mockResolvedValue({ data: { user: { id: "user-1" } }, error: null }),
+      },
+      rpc: vi.fn().mockResolvedValue({ error: null }),
+      from: vi.fn().mockReturnValue({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { account_status: "active" }, error: null }) }) }) }),
+    };
+    createServerClientMock.mockReturnValue(client);
+    vi.stubEnv("SUPABASE_SECRET_KEY", "local-signing-key");
+    const name = "sb-localhost-auth-token-code-verifier";
+    const proof = signGitHubSigninVerifier(name, "signin-verifier", "local-signing-key")!;
+    const headers = { cookie: `${name}=signin-verifier; ${GITHUB_SIGNIN_COOKIE}=${proof}` };
+    await GET(new NextRequest("http://localhost:3000/auth/callback?code=code&provider=github", { headers }));
+    expect(registerGitHubRoleSessionMock).toHaveBeenCalledOnce();
+    expect(registerGitHubRoleSessionMock).toHaveBeenCalledWith(client, session, "user-1");
+    registerGitHubRoleSessionMock.mockClear();
+    await GET(new NextRequest("http://localhost:3000/auth/callback?code=code&provider=google", { headers }));
+    await GET(new NextRequest("http://localhost:3000/auth/callback?code=code&intent=github-link&provider=github", { headers }));
+    await GET(new NextRequest("http://localhost:3000/auth/callback?code=code&provider=github"));
+    await GET(new NextRequest("http://localhost:3000/auth/callback?code=code&provider=github", { headers: { cookie: `${name}=link-verifier; ${GITHUB_SIGNIN_COOKIE}=${proof}` } }));
+    expect(registerGitHubRoleSessionMock).not.toHaveBeenCalled();
+  });
+
 });

@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 select plan(39);
 
 -- Seed test users (leader, alice, bob, opted_out_carol, member_only_dave)
@@ -28,6 +29,9 @@ set display_name = 'Dave Member', username = 'dave_mem', profile_visibility = 'm
 where id = '71000000-0000-0000-0000-000000000005';
 
 -- Grant leader permissions
+insert into public.leadership_assignments (user_id, role_id)
+select '71000000-0000-0000-0000-000000000001', id from public.roles where key = 'vice_president';
+
 insert into public.user_permissions (user_id, permission_id, granted_by)
 select '71000000-0000-0000-0000-000000000001', id, '71000000-0000-0000-0000-000000000001'
 from public.permissions
@@ -99,7 +103,7 @@ insert into public.event_registrations (id, event_id, user_id, status, updated_a
 
 -- Run scheduled recalculation as service_role for reference date 2026-12-04
 set local role service_role;
-select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
 select public.recalculate_contribution_scores_and_snapshots('2026-12-04T12:00:00Z', 'scheduled_cron');
 reset role;
 
@@ -205,7 +209,7 @@ set status = 'cancelled'
 where id = '72000000-0000-0000-0000-000000000002';
 
 set local role service_role;
-select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
 select public.recalculate_contribution_scores_and_snapshots('2026-12-04T13:00:00Z', 'scheduled_cron');
 reset role;
 
@@ -236,7 +240,7 @@ insert into public.github_work_items (
 );
 
 set local role service_role;
-select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
 select public.recalculate_contribution_scores_and_snapshots('2027-01-01T02:15:00Z', 'scheduled_cron');
 reset role;
 
@@ -271,8 +275,9 @@ select is(
 reset role;
 
 -- 18. Active member (Bob) sees Alice, Bob, AND members-only Dave (explicitly NOT opted-out Carol)
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}', true);
 select is(
   (select array_agg(e.user_id order by e.user_id)
    from public.leaderboard_snapshot_entries e
@@ -289,7 +294,7 @@ reset role;
 
 -- 19. Opted-out user (Carol) still reads her own private snapshot entry and lifetime RPC summary
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}', true);
 select is(
   (select e.total_points
    from public.leaderboard_snapshot_entries e
@@ -324,7 +329,7 @@ reset role;
 
 -- 21. Admin manual achievement security: AAL1 leader is rejected
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}', true);
 select throws_ok(
   $$select public.award_manual_achievement(
       (select id from public.achievement_definitions where slug = 'community-mentor'),
@@ -341,7 +346,7 @@ reset role;
 
 -- 22. Malformed HTTPS evidence URL is rejected at RPC boundary
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
 select throws_ok(
   $$select public.award_manual_achievement(
       (select id from public.achievement_definitions where slug = 'community-mentor'),
@@ -358,7 +363,7 @@ reset role;
 
 -- 23 & 24. AAL2 leader awards manual achievement to members-only Dave -> visibility capped to 'members'
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
 select lives_ok(
   $$select public.award_manual_achievement(
       (select id from public.achievement_definitions where slug = 'community-mentor'),
@@ -382,7 +387,7 @@ select is(
 
 -- 25 & 26. Dave sets his manual award to private, then manager reissues -> private visibility is PRESERVED
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000005","role":"authenticated","aal":"aal1"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000005","role":"authenticated","aal":"aal1"}', true);
 select lives_ok(
   $$select public.set_user_achievement_visibility(
       (select ua.id from public.user_achievements ua
@@ -395,7 +400,7 @@ select lives_ok(
 reset role;
 
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
 select public.award_manual_achievement(
   (select id from public.achievement_definitions where slug = 'community-mentor'),
   '71000000-0000-0000-0000-000000000005'::uuid,
@@ -416,7 +421,7 @@ select is(
 
 -- 27 & 28. Recipient (Alice) can set her automated achievement to private -> hidden from anon
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}', true);
 select lives_ok(
   $$select public.set_user_achievement_visibility(
       (select ua.id from public.user_achievements ua
@@ -441,7 +446,7 @@ reset role;
 
 -- 29 & 30. AAL2 manager revokes manual achievement with reason -> status='revoked', audited
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
 select lives_ok(
   $$select public.revoke_user_achievement(
       (select ua.id from public.user_achievements ua
@@ -498,7 +503,7 @@ where github_item_id = 881005;
 
 -- Deliver an out-of-order earlier review by Carol on PR #3 via process_github_activity_delivery
 set local role service_role;
-select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
 select public.process_github_activity_delivery(
   'deliv-out-of-order-review-1',
   'pull_request_review',
@@ -517,7 +522,7 @@ set assignee_id = null
 where id = '75000000-0000-0000-0000-000000000001';
 
 set local role service_role;
-select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
 select public.recalculate_contribution_scores_and_snapshots('2027-01-01T04:00:00Z', 'scheduled_cron');
 reset role;
 
@@ -557,7 +562,7 @@ set is_active = false
 where slug = 'first-merged-pr';
 
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"71000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}', true);
 select is(
   (select count(*)::integer from public.achievement_definitions where slug = 'first-merged-pr'),
   1,

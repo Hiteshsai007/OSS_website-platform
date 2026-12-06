@@ -157,9 +157,10 @@ export function AuthForm({
     }
   }
 
-  function getOAuthCallbackUrl() {
+  function getOAuthCallbackUrl(provider: "github" | "google") {
     const callbackUrl = new URL("/auth/callback", window.location.origin);
     callbackUrl.searchParams.set("next", redirectTo);
+    callbackUrl.searchParams.set("provider", provider);
     return callbackUrl.toString();
   }
 
@@ -450,6 +451,12 @@ export function AuthForm({
       setErrorMessage("Accept the Terms and Privacy Notice before creating an account.");
       return;
     }
+    if (provider === "github") {
+      const start = new URL("/auth/github-start", window.location.origin);
+      start.searchParams.set("next", redirectTo);
+      window.location.assign(start.toString());
+      return;
+    }
     try {
       const supabase = createSupabaseBrowserClient();
       if (!supabase) {
@@ -458,7 +465,7 @@ export function AuthForm({
       }
       const { error } = await supabase.auth.signInWithOAuth({
         provider,
-        options: { redirectTo: getOAuthCallbackUrl() },
+        options: { redirectTo: getOAuthCallbackUrl(provider) },
       });
       if (error) {
         setErrorMessage(error.message);

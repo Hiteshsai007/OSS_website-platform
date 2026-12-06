@@ -10,6 +10,7 @@ import {
   MembershipLifecycleSettingsForm,
   MembershipRenewalReview,
 } from "@/app/admin/memberships/membership-lifecycle-forms";
+import { getPermissionDecisions } from "@/lib/auth/permissions";
 import { requireMembershipManager } from "@/lib/auth/require-membership-manager";
 
 export const instant = false;
@@ -84,6 +85,7 @@ export default async function MembershipManagementPage({ searchParams }: Members
     requireMembershipManager(),
     searchParams,
   ]);
+  const permissions = await getPermissionDecisions(supabase, ["settings.manage"]);
   const [
     requestsResult,
     invitationsResult,
@@ -146,10 +148,14 @@ export default async function MembershipManagementPage({ searchParams }: Members
           Set the club-approved grace period and reminder days. No automatic expiry actions run until this policy is saved.
           Memberships keep their individually approved last-active dates.
         </p>
-        <MembershipLifecycleSettingsForm
-          expiryReminderDays={lifecycleSettings?.expiry_reminder_days ?? []}
-          gracePeriodDays={lifecycleSettings?.grace_period_days ?? null}
-        />
+        {permissions["settings.manage"] ? (
+          <MembershipLifecycleSettingsForm
+            expiryReminderDays={lifecycleSettings?.expiry_reminder_days ?? []}
+            gracePeriodDays={lifecycleSettings?.grace_period_days ?? null}
+          />
+        ) : (
+          <p className="mt-3 text-sm text-[var(--muted)]">Only the President can change this policy.</p>
+        )}
       </section>
 
       <section className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">

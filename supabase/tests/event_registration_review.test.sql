@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
 select plan(25);
 
@@ -168,9 +169,9 @@ select ok(
   'clients cannot bypass review and attendance functions with direct updates'
 );
 
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89400000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -186,8 +187,7 @@ select throws_ok(
   'attendees cannot approve registrations'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"89400000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );

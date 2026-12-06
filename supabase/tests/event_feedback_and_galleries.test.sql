@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
 select plan(41);
 
@@ -74,9 +75,9 @@ select is(
 );
 
 -- 2. MFA enforcement on organizer RPCs (AAL1 manager must fail)
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"54000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -92,8 +93,7 @@ select throws_ok(
 );
 
 -- 3. Upgrade manager to AAL2 and configure feedback form with rating, multiple choice, and text questions
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"54000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -233,8 +233,7 @@ select ok(
 -- 6. Audience restriction: non-attendee guest is blocked from attendees_only feedback
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"54000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -256,8 +255,7 @@ select is(
 );
 
 -- 7. Active member attendee sees both public and members-only verified photos
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"54000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -296,8 +294,7 @@ select is(
 );
 
 -- 9. Second attendee submits identified feedback
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"54000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -318,8 +315,7 @@ select is(
 );
 
 -- 10. Event manager verifies anonymous privacy (respondent_id IS NULL and receipts table unreadable)
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"54000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -347,8 +343,7 @@ select is(
 );
 
 -- 11. Two participants file requests on the same photo; one escalates to consent_withdrawn which immediately hides photo
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"54000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -362,8 +357,7 @@ select lives_ok(
   'second participant can submit a concurrent archive request on the same visible photo'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"54000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -399,8 +393,7 @@ select is(
 -- 12. Organizer resolves removal request with approved_removed, verifies removal is terminal, marks storage deleted, and checks audit trail
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"54000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );

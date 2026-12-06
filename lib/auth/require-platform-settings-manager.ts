@@ -8,8 +8,9 @@ export async function requirePlatformSettingsManager() {
     throw error;
   }
   if (!data) {
-    const mfa = await supabase.rpc("requires_mfa");
-    if (!mfa.error && mfa.data) {
+    const role = await supabase.rpc("current_platform_role");
+    if (role.error) throw role.error;
+    if (role.data === "president") {
       redirect("/dashboard/security/mfa?next=%2Fadmin%2Fsettings");
     }
     redirect("/admin");

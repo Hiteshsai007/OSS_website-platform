@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
 select plan(17);
 
@@ -241,7 +242,7 @@ insert into public.user_achievements (
 -- 1. Anonymous caller verification
 -- =====================================================================
 set local role anon;
-select set_config('request.jwt.claims', '{}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{}', true);
 
 select is(
   (
@@ -292,9 +293,9 @@ select is(
 -- =====================================================================
 -- 2. Authenticated President / active member STILL sees strictly public homepage data
 -- =====================================================================
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"86000000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -638,7 +639,7 @@ set leaderboard_visible = false
 where id = '86000000-0000-4000-8000-000000000002';
 
 set local role anon;
-select set_config('request.jwt.claims', '{}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{}', true);
 
 select is(
   (
@@ -684,7 +685,7 @@ insert into public.profile_visibility_restrictions (
 );
 
 set local role anon;
-select set_config('request.jwt.claims', '{}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{}', true);
 
 select is(
   (
@@ -742,7 +743,7 @@ insert into public.sponsors (
   );
 
 set local role anon;
-select set_config('request.jwt.claims', '{}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{}', true);
 
 select is(
   (

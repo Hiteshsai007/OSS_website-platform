@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
 select plan(50);
 
@@ -93,7 +94,7 @@ select ok(
 );
 
 set local role service_role;
-select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
 select throws_ok(
   $$select public.process_membership_lifecycle()$$,
   '22023',
@@ -102,22 +103,21 @@ select throws_ok(
 );
 
 reset role;
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"85000000-0000-0000-0000-000000000005","role":"authenticated","aal":"aal2"}',
   true
 );
 select throws_ok(
   $$select public.update_membership_lifecycle_settings(3, array[7, 14])$$,
   '42501',
-  'Membership management permission is required',
-  'only membership managers can configure expiry rules'
+  'Platform settings permission is required',
+  'only the President can configure expiry rules'
 );
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"85000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -162,8 +162,7 @@ select is(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"85000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -203,8 +202,7 @@ select is(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"85000000-0000-0000-0000-000000000005","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -217,8 +215,7 @@ select is(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"85000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -231,8 +228,7 @@ select throws_ok(
 );
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"85000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -246,7 +242,7 @@ select is(
 
 reset role;
 set local role service_role;
-select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
 
 select lives_ok(
   $$select public.process_membership_lifecycle()$$,
@@ -290,8 +286,7 @@ select is(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"85000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -302,30 +297,28 @@ select ok(
 );
 
 reset role;
+select is(
+  (select count(*) from public.leadership_assignments a join public.roles r on r.id = a.role_id
+   where a.user_id = '85000000-0000-0000-0000-000000000003' and a.revoked_at is null and r.key = 'tech_lead'),
+  1::bigint,
+  'expiry suspension retains the active tech lead assignment'
+);
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"85000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal2"}',
   true
 );
 
-select is(
-  (select count(*) from public.leadership_assignments
-   where user_id = auth.uid() and revoked_at is null),
-  0::bigint,
-  'expiry suspension revokes active leadership assignments'
-);
-
 select ok(
-  not public.has_permission('projects.manage'),
-  'expiry suspension removes inherited management permissions'
+  public.has_permission('projects.manage'),
+  'expiry does not silently revoke a leadership role'
 );
 
 select is(
   (select count(*) from public.user_permissions
    where user_id = auth.uid() and revoked_at is null),
-  0::bigint,
-  'expiry suspension revokes custom permissions'
+  1::bigint,
+  'expiry retains legacy override records for audit'
 );
 
 select is(
@@ -337,8 +330,7 @@ select is(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"85000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -375,8 +367,7 @@ select is(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"85000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -388,8 +379,7 @@ select lives_ok(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"85000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -417,7 +407,7 @@ set grace_until = now() - interval '1 minute'
 where user_id = '85000000-0000-0000-0000-000000000004';
 
 set local role service_role;
-select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
 select lives_ok(
   $$select public.process_membership_lifecycle()$$,
   'scheduled processing suspends members when their grace period ends'
@@ -437,8 +427,7 @@ select is(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"85000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -449,8 +438,7 @@ select ok(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"85000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -462,8 +450,7 @@ select lives_ok(
 
 reset role;
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"85000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -516,8 +503,7 @@ from public.roles
 where key = 'tech_lead';
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"85000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );

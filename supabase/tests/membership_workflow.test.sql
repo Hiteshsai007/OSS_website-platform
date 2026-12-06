@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 
 select plan(22);
 
@@ -45,9 +46,9 @@ select ok(
   'authenticated users cannot read invitation token hashes directly'
 );
 
+select pg_temp.prepare_rbac_fixture();
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"11000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -63,8 +64,7 @@ select throws_ok(
   'a non-manager cannot create invitations'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"11000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -91,8 +91,7 @@ select throws_ok(
   'a different authenticated email cannot accept the invitation'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"11000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -121,8 +120,7 @@ select is(
 );
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"11000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -160,8 +158,7 @@ insert into public.memberships (user_id, status)
 values ('11000000-0000-0000-0000-000000000001', 'pending');
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"11000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -177,8 +174,7 @@ select throws_ok(
   'an administrator cannot approve their own membership request'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"11000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -201,8 +197,7 @@ select throws_ok(
   'membership review requires manager permission'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"11000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -216,8 +211,7 @@ select lives_ok(
   'manager can invite a second applicant'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"11000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
@@ -227,8 +221,7 @@ select lives_ok(
   'second invited user can accept their invitation'
 );
 
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"11000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -260,8 +253,7 @@ insert into public.membership_invitations (
 );
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"11000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
   true
 );
@@ -274,8 +266,7 @@ select is(
 );
 
 set local role authenticated;
-select set_config(
-  'request.jwt.claims',
+select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"11000000-0000-0000-0000-000000000003","role":"authenticated","aal":"aal1"}',
   true
 );
