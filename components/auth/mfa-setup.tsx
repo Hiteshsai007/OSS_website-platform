@@ -13,6 +13,21 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type FactorState = "loading" | "enroll" | "challenge" | "error";
 
+// Supabase's SDK prefixes its raw SVG with a data URL, but leaves the SVG
+// unescaped. Encode the raw markup so whitespace and URL delimiters cannot
+// break Next Image or truncate the QR code. Preserve already encoded data URLs.
+function qrImageSource(qrCode: string): string {
+  if (!qrCode.startsWith("data:")) {
+    return `data:image/svg+xml;utf-8,${encodeURIComponent(qrCode)}`;
+  }
+  const comma = qrCode.indexOf(",");
+  if (comma >= 0 && /^data:image\/svg\+xml(?:;[^,]*)?$/i.test(qrCode.slice(0, comma))) {
+    const svg = qrCode.slice(comma + 1);
+    if (/^\s*</.test(svg)) return `${qrCode.slice(0, comma + 1)}${encodeURIComponent(svg)}`;
+  }
+  return qrCode;
+}
+
 export function MfaSetup() {
   const router = useRouter();
   const [factorState, setFactorState] = useState<FactorState>("loading");
@@ -175,11 +190,7 @@ export function MfaSetup() {
                 alt="Authenticator enrollment QR code"
                 className="rounded-md bg-white p-2"
                 height={220}
-                src={
-                  qrCode.startsWith("data:")
-                    ? qrCode
-                    : `data:image/svg+xml;utf-8,${encodeURIComponent(qrCode)}`
-                }
+                src={qrImageSource(qrCode)}
                 unoptimized
                 width={220}
               />
