@@ -24,6 +24,7 @@ $$;
 
 set local role anon;
 select throws_ok($$select * from public.get_membership_recruitment_intake()$$, '42501', null, 'anonymous users cannot view applicant eligibility');
+select throws_ok($$select * from public.get_my_recruitment_application_history()$$, '42501', null, 'anonymous users cannot view application history');
 select throws_ok($$select * from public.get_my_membership_recruitment_progress()$$, '42501', null, 'anonymous users cannot view applicant progress');
 reset role;
 set local role authenticated;
@@ -153,7 +154,8 @@ update public.profiles set account_status = 'suspended' where id = 'ab000000-000
 set local role authenticated;
 select ok(not (select can_apply from public.get_membership_recruitment_intake()), 'suspended account receives a restricted intake state');
 select ok(position('not currently eligible' in (select reason from public.get_membership_recruitment_intake())) > 0, 'restricted intake explains that applications are disabled');
-select is((select count(*) from public.get_my_recruitment_applications()), 2::bigint, 'restricted user can still see own application history');
+select is((select count(*) from public.get_my_recruitment_application_history()), 2::bigint, 'restricted user can still see own application history');
+select is((select count(distinct application_id) from public.get_my_recruitment_application_history()), 2::bigint, 'repeat applications have distinct stable identifiers');
 reset role;
 
 -- Newer legacy cycles must not displace the permanent intake from staff lists.
@@ -166,7 +168,7 @@ select is((select count(*) from public.list_recruitment_cycles()), 51::bigint, '
 select ok(exists(select 1 from public.list_recruitment_cycles() where cycle_id = (select cycle_id from public.get_membership_recruitment_intake())), 'permanent intake remains visible beyond 50 newer cycles');
 select ok(exists(select 1 from public.list_recruitment_cycles() where name = 'Historical cycle 2'), 'explicit recent historical cycle remains selectable');
 reset role;
-select ok(position('FOR SHARE OF p' in pg_get_functiondef('public.activate_membership_on_recruitment_approval()'::regprocedure)) > 0, 'approval locks applicant profile against concurrent status changes');
+select ok(position('for share of p' in lower(pg_get_functiondef('public.activate_membership_on_recruitment_approval()'::regprocedure))) > 0, 'approval locks applicant profile against concurrent status changes');
 
 select * from finish();
 rollback;

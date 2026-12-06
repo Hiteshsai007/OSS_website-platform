@@ -52,6 +52,24 @@ describe("membership page application status", () => {
     expect(screen.queryByText(/You have not submitted a recruitment application yet/)).not.toBeInTheDocument();
   });
 
+  it("keeps renewal controls available when progress fails", async () => {
+    const chain = (data: unknown) => ({
+      select() { return this; }, eq() { return this; }, order() { return this; }, limit() { return this; },
+      maybeSingle: vi.fn().mockResolvedValue({ data, error: null }),
+      then(resolve: (result: { data: unknown; error: null }) => unknown) { return Promise.resolve(resolve({ data, error: null })); },
+    });
+    mocks.client.mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "user-1" } }, error: null }) },
+      rpc: vi.fn().mockImplementation(async (name: string) => name === "is_active_member" ? { data: true, error: null } : { data: null, error: { message: "Unavailable" } }),
+      from: vi.fn().mockImplementation((table: string) => table === "memberships"
+        ? chain({ id: "membership", status: "active", started_at: null, expires_at: "2027-01-01T00:00:00Z", grace_until: null, suspension_reason: null })
+        : chain(table === "membership_history" ? [] : null)),
+    });
+    render(await DashboardMembershipPage());
+    expect(screen.getByText(/Application progress is temporarily unavailable/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Renew your membership" })).toBeInTheDocument();
+  });
+
   it("uses the actual entitlement, including expired memberships and grace periods", async () => {
     const rpc = mockClient([{ ...application, status: "selected" }], false);
     const { unmount } = render(await DashboardMembershipPage());

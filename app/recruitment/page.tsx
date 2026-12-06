@@ -24,6 +24,7 @@ const intakeSchema = z.object({
 });
 
 const applicationSchema = z.object({
+  application_id: z.string().uuid(),
   cycle_id: z.string().uuid(),
   cycle_name: z.string(),
   cycle_status: z.enum(["draft", "open", "closed"]),
@@ -139,7 +140,7 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
     applicationsResult,
   ] = await Promise.all([
     supabase.rpc("get_membership_recruitment_intake"),
-    supabase.rpc("get_my_recruitment_applications"),
+    supabase.rpc("get_my_recruitment_application_history"),
   ]);
 
   if (!user.email) {
@@ -188,8 +189,8 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
           </p>
         ) : (
           <ul className="mt-4 space-y-4">
-            {applicationsWithResumeLinks.map((application, index) => (
-              <li className="rounded-xl border border-border bg-background p-4" key={`${application.cycle_id}-${application.submitted_at}-${index}`}>
+            {applicationsWithResumeLinks.map((application) => (
+              <li className="rounded-xl border border-border bg-background p-4" key={application.application_id}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h3 className="font-semibold">{application.cycle_name}</h3>

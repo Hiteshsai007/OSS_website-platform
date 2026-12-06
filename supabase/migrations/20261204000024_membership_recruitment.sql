@@ -526,6 +526,28 @@ $$;
 revoke all on function public.get_membership_recruitment_intake() from public, anon;
 grant execute on function public.get_membership_recruitment_intake() to authenticated;
 
+-- A separate RPC preserves the old history contract during database-first
+-- rollout while giving the new UI stable identifiers for repeat applications.
+create function public.get_my_recruitment_application_history()
+returns table (application_id uuid, cycle_id uuid, cycle_name text, cycle_status text,
+  status text, submitted_at timestamptz, updated_at timestamptz, interview_at timestamptz,
+  interview_details text, resume_path text)
+language plpgsql security definer set search_path = '' as $$
+declare actor uuid := (select auth.uid());
+begin
+  if auth.role() is distinct from 'authenticated' or actor is null
+     or not exists (select 1 from auth.users u where u.id = actor and u.email_confirmed_at is not null) then
+    raise exception 'Sign in with a verified email address to view your applications' using errcode = '42501';
+  end if;
+  return query select a.id, a.cycle_id, c.name, c.status, a.status, a.created_at, a.updated_at,
+    a.interview_at, a.interview_details, a.resume_path
+  from public.recruitment_applications a join public.recruitment_cycles c on c.id = a.cycle_id
+  where a.applicant_id = actor order by a.created_at desc, a.id desc limit 20;
+end;
+$$;
+revoke all on function public.get_my_recruitment_application_history() from public, anon;
+grant execute on function public.get_my_recruitment_application_history() to authenticated;
+
 create function public.get_my_membership_recruitment_progress()
 returns table (cycle_id uuid, cycle_name text, status text, submitted_at timestamptz,
   updated_at timestamptz, interview_at timestamptz, interview_details text, visited_statuses text[])
