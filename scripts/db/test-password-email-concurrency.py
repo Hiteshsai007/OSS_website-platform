@@ -54,7 +54,42 @@ def main():
         finish(producer)
         finish(disable)
         assert run("select count(*) from public.password_security_email_outbox;") == "0"
-        print("Password email claim, lease expiry and disable races passed.")
+        # Both orderings of password event vs profile anonymization. The
+        # in-app and email triggers share a lock with deletion cleanup.
+        users = ["f8100000-0000-0000-0000-000000000002", "f8100000-0000-0000-0000-000000000003"]
+        event_ids = ["f9100000-0000-0000-0000-000000000003", "f9100000-0000-0000-0000-000000000004"]
+        run(f"""
+          update public.password_security_email_settings set collection_enabled = true where singleton;
+          insert into auth.users(id, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+          values ('{users[0]}', 'password-delete-first@example.test', now(), '{{}}', '{{}}', now(), now()),
+                 ('{users[1]}', 'password-event-first@example.test', now(), '{{}}', '{{}}', now(), now());
+        """)
+        def audit(user, event):
+            return f"insert into auth.audit_log_entries(id, payload, created_at, ip_address) values ('{event}', '{{\"action\":\"user_updated_password\",\"actor_id\":\"{user}\"}}', now(), '');"
+        def deletion(user):
+            return f"update public.profiles set account_status = 'deleted' where id = '{user}'; delete from public.notifications where user_id = '{user}';"
+        deleting = spawn("begin; " + deletion(users[0]) + " select pg_sleep(15); commit;", "password_delete_first")
+        processes.append(deleting)
+        await_state("password_delete_first", "Timeout", "PgSleep")
+        producer = spawn("begin; " + audit(users[0], event_ids[0]) + " commit;", "password_event_after_delete")
+        processes.append(producer)
+        await_state("password_event_after_delete", "Lock")
+        finish(deleting)
+        finish(producer)
+        producer = spawn("begin; " + audit(users[1], event_ids[1]) + " select pg_sleep(15); commit;", "password_event_first")
+        processes.append(producer)
+        await_state("password_event_first", "Timeout", "PgSleep")
+        deleting = spawn("begin; " + deletion(users[1]) + " commit;", "password_delete_after_event")
+        processes.append(deleting)
+        await_state("password_delete_after_event", "Lock")
+        finish(producer)
+        finish(deleting)
+        result = run(f"""
+          select count(*) from public.password_security_email_outbox where user_id in ('{users[0]}','{users[1]}');
+          select count(*) from public.notifications where user_id in ('{users[0]}','{users[1]}');
+        """)
+        assert result.splitlines() == ["0", "0"], result
+        print("Password email claims, lease expiry, disable and soft deletion races passed.")
     finally:
         for process in processes:
             if process.poll() is None:

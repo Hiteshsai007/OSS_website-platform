@@ -41,6 +41,11 @@ select is((select count(*) from public.password_security_email_outbox where stat
 select is((select count(*) from public.password_security_email_outbox where state = 'leased'), 0::bigint, 'leases cleared after completion');
 update public.profiles set account_status = 'deleted' where id = 'f8000000-0000-0000-0000-000000000001';
 select is((select count(*) from public.password_security_email_outbox), 1::bigint, 'soft deletion removes email metadata');
+delete from public.notifications where user_id = 'f8000000-0000-0000-0000-000000000001';
+insert into auth.audit_log_entries (id, payload, created_at, ip_address) values
+  ('f9000000-0000-0000-0000-000000000006', '{"action":"user_updated_password","actor_id":"f8000000-0000-0000-0000-000000000001"}', now(), '');
+select is((select count(*) from public.password_security_email_outbox where user_id = 'f8000000-0000-0000-0000-000000000001'), 0::bigint, 'deleted account cannot receive a late email job');
+select is((select count(*) from public.notifications where user_id = 'f8000000-0000-0000-0000-000000000001'), 0::bigint, 'deleted account cannot receive a late in-app notice');
 set local role service_role;
 update public.password_security_email_settings set collection_enabled = false where singleton;
 select throws_ok($$select * from public.claim_password_security_emails()$$, '55000', null, 'disabled worker cannot claim jobs');

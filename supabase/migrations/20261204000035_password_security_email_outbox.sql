@@ -28,6 +28,27 @@ create index password_security_email_user_idx on public.password_security_email_
 alter table public.password_security_email_outbox enable row level security;
 revoke all on public.password_security_email_outbox from public, anon, authenticated, service_role;
 
+-- The pre-existing in-app Auth trigger also needs to synchronize with
+-- anonymization. Otherwise an in-flight Auth action could recreate a private
+-- notice after the deletion workflow has erased the user's notifications.
+create or replace function public.notify_auth_password_update()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare recipient uuid;
+begin
+  if new.payload ->> 'action' is distinct from 'user_updated_password'
+    or coalesce(new.payload ->> 'actor_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then return new; end if;
+  recipient := (new.payload ->> 'actor_id')::uuid;
+  perform 1 from public.profiles p where p.id = recipient and p.account_status <> 'deleted' for share;
+  if not found then return new; end if;
+  insert into public.notifications (user_id, category, title, body, href, priority)
+  values (recipient, 'security', 'Account password changed',
+    'Your account password was changed. If you did not authorize this, reset your password and contact the club team.',
+    '/dashboard/settings', 'critical');
+  return new;
+end;
+$$;
+revoke all on function public.notify_auth_password_update() from public, anon, authenticated;
+
 create function public.queue_password_security_email() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare recipient uuid;
