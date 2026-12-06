@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
@@ -6,6 +7,7 @@ import { isCronAuthorized } from "@/lib/cron-auth";
 export const maxDuration = 30;
 const jobsSchema = z.array(z.object({ job_id: z.string().uuid(), token: z.string().uuid() })).max(10);
 const healthSchema = z.array(z.object({ failed_count: z.number().int().nonnegative(), overdue_count: z.number().int().nonnegative() })).length(1);
+const attemptSchema = z.array(z.object({ result: z.enum(["ready", "needs_review", "stale"]), generation: z.number().int().nonnegative().nullable() })).length(1);
 const recipientSchema = z.array(z.object({ recipient_email: z.string().email() })).max(1);
 
 // Disabled by default. This is only the explicit Auth password-update event,
@@ -46,15 +48,22 @@ export async function GET(request: NextRequest) {
       let failure = "unavailable_recipient";
       if (recipients.data.length === 1) {
         failure = "provider_failure";
+        const body = JSON.stringify({
+          from, to: [recipients.data[0].recipient_email],
+          subject: "Your OSS Club password was changed",
+          text: `Your account password was changed. If you did not authorize this, reset your password and contact the club team.\n\n${siteOrigin}/forgot-password`,
+        });
+        // A keyed digest avoids persisting the recipient or reversible payload.
+        // Rotating CRON_SECRET intentionally causes retries to require review.
+        const fingerprint = createHmac("sha256", secret).update(body).digest("hex");
+        const started = await db.rpc("begin_password_security_email_attempt", { target_job: job_id, target_token: token, fingerprint });
+        const attempt = attemptSchema.safeParse(started.data);
+        if (started.error || !attempt.success || attempt.data[0].result !== "ready" || attempt.data[0].generation === null) return false;
         try {
           const response = await fetch("https://api.resend.com/emails", {
             method: "POST",
-            headers: { Authorization: `Bearer ${providerKey}`, "Content-Type": "application/json", "Idempotency-Key": `password-change/${job_id}` },
-            body: JSON.stringify({
-              from, to: [recipients.data[0].recipient_email],
-              subject: "Your OSS Club password was changed",
-              text: `Your account password was changed. If you did not authorize this, reset your password and contact the club team.\n\n${siteOrigin}/forgot-password`,
-            }),
+            headers: { Authorization: `Bearer ${providerKey}`, "Content-Type": "application/json", "Idempotency-Key": `password-change/${job_id}/${attempt.data[0].generation}` },
+            body,
             signal: AbortSignal.timeout(8_000),
           });
           accepted = response.ok;

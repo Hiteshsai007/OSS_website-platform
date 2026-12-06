@@ -37,10 +37,12 @@ def main():
         assert old_token != new_token
         stale = run(service_sql(f"select public.finish_password_security_email('{job}', '{old_token}', true, null);"))
         assert stale.splitlines()[-1] == "f", stale
+        ready = run(service_sql(f"select result from public.begin_password_security_email_attempt('{job}', '{new_token}', repeat('a', 64));"))
+        assert ready.splitlines()[-1] == "ready", ready
         good = run(service_sql(f"select public.finish_password_security_email('{job}', '{new_token}', true, null);"))
         assert good.splitlines()[-1] == "t", good
         # A disable cannot commit until an enqueue that already saw enabled has
-        # committed; it then purges that queued row.
+        # committed; it then preserves the queued row for later recovery.
         producer = spawn(f"""
           begin; insert into auth.audit_log_entries(id, payload, created_at, ip_address)
           values ('{EVENT2}', '{{"action":"user_updated_password","actor_id":"{USER}"}}', now(), '');
@@ -53,7 +55,7 @@ def main():
         await_state("password_email_disable", "Lock")
         finish(producer)
         finish(disable)
-        assert run("select count(*) from public.password_security_email_outbox;") == "0"
+        assert run("select count(*) from public.password_security_email_outbox;") == "2"
         # Both orderings of password event vs profile anonymization. The
         # in-app and email triggers share a lock with deletion cleanup.
         users = ["f8100000-0000-0000-0000-000000000002", "f8100000-0000-0000-0000-000000000003"]

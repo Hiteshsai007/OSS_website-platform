@@ -21,7 +21,10 @@ create table public.password_security_email_outbox (
   lease_token uuid,
   lease_until timestamptz,
   accepted_at timestamptz,
-  failure_code text check (failure_code is null or failure_code in ('unavailable_recipient', 'provider_failure'))
+  first_attempt_at timestamptz,
+  payload_fingerprint text check (payload_fingerprint is null or payload_fingerprint ~ '^[0-9a-f]{64}$'),
+  send_generation integer not null default 0 check (send_generation >= 0),
+  failure_code text check (failure_code is null or failure_code in ('unavailable_recipient', 'provider_failure', 'retry_window_expired', 'payload_changed'))
 );
 create index password_security_email_due_idx on public.password_security_email_outbox (next_attempt_at, created_at) where state in ('pending', 'leased');
 create index password_security_email_user_idx on public.password_security_email_outbox (user_id);
@@ -72,17 +75,26 @@ for each row execute function public.queue_password_security_email();
 create function public.purge_password_security_emails() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
-  if tg_table_name = 'password_security_email_settings' then
-    if not new.collection_enabled then delete from public.password_security_email_outbox; end if;
-  else
-    delete from public.password_security_email_outbox where user_id = new.id;
-  end if;
+  delete from public.password_security_email_outbox where user_id = new.id;
   return new;
 end;
 $$;
 revoke all on function public.purge_password_security_emails() from public, anon, authenticated;
-create trigger purge_password_security_emails_when_disabled after update of collection_enabled on public.password_security_email_settings
-for each row execute function public.purge_password_security_emails();
+-- Pausing collection retains all jobs and revokes leases. An HTTP request
+-- already in flight cannot be recalled; retries use the same idempotency key.
+create function public.pause_password_security_email_leases() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not new.collection_enabled then
+    update public.password_security_email_outbox set state = 'pending', lease_token = null, lease_until = null,
+      next_attempt_at = clock_timestamp() where state = 'leased';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.pause_password_security_email_leases() from public, anon, authenticated;
+create trigger pause_password_security_email_leases after update of collection_enabled on public.password_security_email_settings
+for each row execute function public.pause_password_security_email_leases();
 create trigger purge_password_security_emails_on_deletion after update of account_status on public.profiles
 for each row when (new.account_status = 'deleted' and old.account_status is distinct from new.account_status)
 execute function public.purge_password_security_emails();
@@ -136,6 +148,57 @@ begin
 end;
 $$;
 
+-- Mark the beginning of a provider attempt before making the HTTP request.
+-- A keyed fingerprint binds retries to the identical payload without storing
+-- the address. Stop before Resend's documented 24-hour idempotency expiry.
+create function public.begin_password_security_email_attempt(target_job uuid, target_token uuid, fingerprint text)
+returns table (result text, generation integer)
+language plpgsql security definer set search_path = '' as $$
+declare item public.password_security_email_outbox%rowtype;
+begin
+  if auth.role() is distinct from 'service_role' then raise exception 'Service role required' using errcode = '42501'; end if;
+  if fingerprint is null or fingerprint !~ '^[0-9a-f]{64}$' then raise exception 'Invalid fingerprint' using errcode = '22023'; end if;
+  perform 1 from public.password_security_email_settings s where s.singleton and s.collection_enabled for share;
+  if not found then return query select 'stale'::text, null::integer; return; end if;
+  select * into item from public.password_security_email_outbox o
+  where o.id = target_job and o.state = 'leased' and o.lease_token = target_token and o.lease_until > clock_timestamp() for update;
+  if not found then return query select 'stale'::text, null::integer; return; end if;
+  if item.first_attempt_at is not null and item.first_attempt_at <= clock_timestamp() - interval '23 hours' then
+    update public.password_security_email_outbox set state = 'failed', failure_code = 'retry_window_expired', lease_token = null, lease_until = null where id = item.id;
+    return query select 'needs_review'::text, item.send_generation; return;
+  end if;
+  if item.payload_fingerprint is not null and item.payload_fingerprint <> fingerprint then
+    update public.password_security_email_outbox set state = 'failed', failure_code = 'payload_changed', lease_token = null, lease_until = null where id = item.id;
+    return query select 'needs_review'::text, item.send_generation; return;
+  end if;
+  update public.password_security_email_outbox set first_attempt_at = coalesce(first_attempt_at, clock_timestamp()), payload_fingerprint = coalesce(payload_fingerprint, fingerprint) where id = item.id;
+  return query select 'ready'::text, item.send_generation;
+end;
+$$;
+revoke all on function public.begin_password_security_email_attempt(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public.begin_password_security_email_attempt(uuid, uuid, text) to service_role;
+
+-- Requeuing a terminal failure can duplicate a previously accepted email.
+-- This service-only operation requires an explicit acknowledgement and leaves
+-- an audit trail. It cannot retry leased, pending, or accepted jobs.
+create function public.retry_failed_password_security_email(target_job uuid, acknowledge_possible_duplicate boolean)
+returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.role() is distinct from 'service_role' then raise exception 'Service role required' using errcode = '42501'; end if;
+  if acknowledge_possible_duplicate is distinct from true then raise exception 'Duplicate delivery risk must be acknowledged' using errcode = '22023'; end if;
+  update public.password_security_email_outbox set state = 'pending', attempts = 0, next_attempt_at = clock_timestamp(),
+    lease_token = null, lease_until = null, failure_code = null, first_attempt_at = null, payload_fingerprint = null,
+    send_generation = send_generation + 1
+  where id = target_job and state = 'failed';
+  if not found then return false; end if;
+  insert into public.audit_logs(action, target_type, target_id, metadata)
+  values ('password_security_email.retry_requested', 'password_security_email_job', target_job::text, '{"duplicate_risk_acknowledged":true}'::jsonb);
+  return true;
+end;
+$$;
+revoke all on function public.retry_failed_password_security_email(uuid, boolean) from public, anon, authenticated;
+grant execute on function public.retry_failed_password_security_email(uuid, boolean) to service_role;
+
 -- Provider acceptance is not delivery. Failures have exponential bounded retry,
 -- then remain visible as failed for operator action rather than disappearing.
 create function public.finish_password_security_email(target_job uuid, target_token uuid, accepted boolean, failure text default null)
@@ -151,7 +214,8 @@ begin
     failure_code = case when accepted then null else failure end,
     next_attempt_at = case when accepted then o.next_attempt_at else clock_timestamp() + make_interval(secs => least(21600, 60 * power(2, least(o.attempts - 1, 9))::integer)) end,
     lease_token = null, lease_until = null
-  where o.id = target_job and o.state = 'leased' and o.lease_token = target_token and o.lease_until > clock_timestamp();
+  where o.id = target_job and o.state = 'leased' and o.lease_token = target_token and o.lease_until > clock_timestamp()
+    and (not accepted or o.first_attempt_at is not null);
   return found;
 end;
 $$;

@@ -90,7 +90,7 @@ def main():
         assert local_sql(f"select count(*) from public.password_security_email_outbox where user_id = '{user_id}';") == "1"
         assert notice_count(user_id) == "2"
     finally:
-        local_sql("update public.password_security_email_settings set collection_enabled = false where singleton;")
+        local_sql(f"update public.password_security_email_settings set collection_enabled = false where singleton; delete from public.password_security_email_outbox where user_id = '{user_id}';")
     print("Local Auth password email outbox check passed.")
 
 
