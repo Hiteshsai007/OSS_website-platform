@@ -19,7 +19,7 @@ describe("password security email worker", () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://club.example.test");
     mocks.rpc.mockReset().mockImplementation(async (name: string) => {
       if (name === "claim_password_security_emails") return { data: [{ job_id: job, token: lease }], error: null };
-      if (name === "prepare_password_security_email") return { data: [{ recipient_email: "person@example.test" }], error: null };
+      if (name === "prepare_security_email_recipient") return { data: [{ recipient_email: "person@example.test" }], error: null };
       if (name === "begin_password_security_email_attempt") return { data: [{ result: "ready", generation: 0 }], error: null };
       if (name === "finish_password_security_email") return { data: true, error: null };
       if (name === "password_security_email_health") return { data: [{ failed_count: 0, overdue_count: 0 }], error: null };
@@ -65,7 +65,7 @@ describe("password security email worker", () => {
   it("does not send if a verified recipient cannot be prepared", async () => {
     mocks.rpc.mockImplementation(async (name: string) => name === "claim_password_security_emails"
       ? { data: [{ job_id: job, token: lease }], error: null }
-      : name === "prepare_password_security_email" ? { data: [], error: null }
+      : name === "prepare_security_email_recipient" ? { data: [], error: null }
         : name === "password_security_email_health" ? { data: [{ failed_count: 0, overdue_count: 0 }], error: null }
           : { data: true, error: null });
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -77,7 +77,7 @@ describe("password security email worker", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     mocks.rpc.mockImplementation(async (name: string) => name === "claim_password_security_emails"
       ? { data: [{ job_id: job, token: lease }], error: null }
-      : name === "prepare_password_security_email" ? { data: [{ recipient_email: "person@example.test" }], error: null }
+      : name === "prepare_security_email_recipient" ? { data: [{ recipient_email: "person@example.test" }], error: null }
         : name === "begin_password_security_email_attempt" ? { data: [{ result: "needs_review", generation: 0 }], error: null }
           : name === "password_security_email_health" ? { data: [{ failed_count: 1, overdue_count: 0 }], error: null }
             : { data: null, error: null });
@@ -92,7 +92,7 @@ describe("password security email worker", () => {
     expect(fetch).not.toHaveBeenCalled();
     mocks.rpc.mockImplementation(async (name: string) => name === "claim_password_security_emails"
       ? { data: [{ job_id: job, token: lease }], error: null }
-      : name === "prepare_password_security_email" ? { data: [{ recipient_email: "person@example.test" }], error: null }
+      : name === "prepare_security_email_recipient" ? { data: [{ recipient_email: "person@example.test" }], error: null }
         : name === "begin_password_security_email_attempt" ? { data: [{ result: "ready", generation: 0 }], error: null }
           : name === "password_security_email_health" ? { data: [{ failed_count: 0, overdue_count: 0 }], error: null }
             : { data: false, error: null });

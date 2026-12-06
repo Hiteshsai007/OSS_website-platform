@@ -28,13 +28,13 @@ insert into leases select * from public.claim_password_security_emails();
 select is((select count(*) from leases), 2::bigint, 'both jobs claimed');
 select is((select count(*) from public.claim_password_security_emails()), 0::bigint, 'leased jobs are not claimed twice');
 reset role;
-select is((select count(*) from leases l cross join lateral public.prepare_password_security_email(l.job_id, l.token) p), 1::bigint, 'only verified address is available to worker');
-select is((select count(*) from leases l cross join lateral public.prepare_password_security_email(l.job_id, gen_random_uuid()) p), 0::bigint, 'wrong lease token cannot access address');
-create temp table accepted_jobs as select l.job_id from leases l cross join lateral public.prepare_password_security_email(l.job_id, l.token);
+select is((select count(*) from leases l cross join lateral public.prepare_security_email_recipient(l.job_id, l.token) p), 1::bigint, 'only verified address is available to worker');
+select is((select count(*) from leases l cross join lateral public.prepare_security_email_recipient(l.job_id, gen_random_uuid()) p), 0::bigint, 'wrong lease token cannot access address');
+create temp table accepted_jobs as select l.job_id from leases l cross join lateral public.prepare_security_email_recipient(l.job_id, l.token);
 grant select on accepted_jobs to service_role;
 set local role service_role;
 select is((select result from accepted_jobs j join leases l using (job_id) cross join lateral public.begin_password_security_email_attempt(l.job_id, l.token, repeat('a', 64))), 'ready', 'provider attempt records stable fingerprint before sending');
-select ok((select public.finish_password_security_email(l.job_id, l.token, true, null) from leases l join public.prepare_password_security_email(l.job_id, l.token) p on true), 'provider acceptance recorded');
+select ok((select public.finish_password_security_email(l.job_id, l.token, true, null) from leases l join public.prepare_security_email_recipient(l.job_id, l.token) p on true), 'provider acceptance recorded');
 select ok((select public.finish_password_security_email(l.job_id, l.token, false, 'unavailable_recipient') from leases l where l.job_id <> (select job_id from accepted_jobs)), 'missing recipient scheduled for retry');
 reset role;
 select is((select count(*) from public.password_security_email_outbox where state = 'accepted'), 1::bigint, 'one job accepted');
@@ -60,7 +60,7 @@ update public.password_security_email_settings set collection_enabled = true whe
 delete from leases;
 insert into leases select * from public.claim_password_security_emails();
 update public.password_security_email_settings set collection_enabled = false where singleton;
-select is((select count(*) from leases l cross join lateral public.prepare_password_security_email(l.job_id, l.token)), 0::bigint, 'pausing revokes existing leases');
+select is((select count(*) from leases l cross join lateral public.prepare_security_email_recipient(l.job_id, l.token)), 0::bigint, 'pausing revokes existing leases');
 reset role;
 select is((select count(*) from public.password_security_email_outbox where state = 'pending'), 1::bigint, 'paused lease returns to pending');
 -- Retry fingerprint changes and expired windows need human review, not an

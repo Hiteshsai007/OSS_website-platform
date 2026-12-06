@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
   }
   const results = await Promise.all(jobs.data.map(async ({ job_id, token }) => {
     try {
-      const prepared = await db.rpc("prepare_password_security_email", { target_job: job_id, target_token: token });
+      const prepared = await db.rpc("prepare_security_email_recipient", { target_job: job_id, target_token: token });
       const recipients = recipientSchema.safeParse(prepared.data);
       if (prepared.error || !recipients.success) return false; // Let lease expire on DB errors.
       let accepted = false;

@@ -132,7 +132,7 @@ begin
 end;
 $$;
 
-create function public.prepare_password_security_email(target_job uuid, target_token uuid)
+create function public.prepare_security_email_recipient(target_job uuid, target_token uuid)
 returns table (recipient_email text)
 language plpgsql security definer set search_path = '' as $$
 begin
@@ -220,10 +220,10 @@ begin
 end;
 $$;
 revoke all on function public.claim_password_security_emails() from public, anon, authenticated;
-revoke all on function public.prepare_password_security_email(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.prepare_security_email_recipient(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.finish_password_security_email(uuid, uuid, boolean, text) from public, anon, authenticated;
 grant execute on function public.claim_password_security_emails() to service_role;
-grant execute on function public.prepare_password_security_email(uuid, uuid) to service_role;
+grant execute on function public.prepare_security_email_recipient(uuid, uuid) to service_role;
 grant execute on function public.finish_password_security_email(uuid, uuid, boolean, text) to service_role;
 
 -- Aggregate-only health for the worker; no addresses, user IDs or event data.
