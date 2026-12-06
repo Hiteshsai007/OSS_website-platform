@@ -91,7 +91,37 @@ def main():
           select count(*) from public.notifications where user_id in ('{users[0]}','{users[1]}');
         """)
         assert result.splitlines() == ["0", "0"], result
-        print("Password email claims, lease expiry, disable and soft deletion races passed.")
+        # Exercise actual hard Auth deletion in both orders as well. Its
+        # cascades and before-delete cleanup differ from profile anonymization.
+        hard_users = ["f8100000-0000-0000-0000-000000000004", "f8100000-0000-0000-0000-000000000005"]
+        hard_events = ["f9100000-0000-0000-0000-000000000005", "f9100000-0000-0000-0000-000000000006"]
+        run(f"""
+          insert into auth.users(id, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+          values ('{hard_users[0]}', 'password-hard-delete-first@example.test', now(), '{{}}', '{{}}', now(), now()),
+                 ('{hard_users[1]}', 'password-hard-event-first@example.test', now(), '{{}}', '{{}}', now(), now());
+        """)
+        deleting = spawn(f"begin; delete from auth.users where id = '{hard_users[0]}'; select pg_sleep(15); commit;", "password_hard_delete_first")
+        processes.append(deleting)
+        await_state("password_hard_delete_first", "Timeout", "PgSleep")
+        producer = spawn("begin; " + audit(hard_users[0], hard_events[0]) + " commit;", "password_event_after_hard_delete")
+        processes.append(producer)
+        await_state("password_event_after_hard_delete", "Lock")
+        finish(deleting)
+        finish(producer)
+        producer = spawn("begin; " + audit(hard_users[1], hard_events[1]) + " select pg_sleep(15); commit;", "password_event_before_hard_delete")
+        processes.append(producer)
+        await_state("password_event_before_hard_delete", "Timeout", "PgSleep")
+        deleting = spawn(f"begin; delete from auth.users where id = '{hard_users[1]}'; commit;", "password_hard_delete_after_event")
+        processes.append(deleting)
+        await_state("password_hard_delete_after_event", "Lock")
+        finish(producer)
+        finish(deleting)
+        result = run(f"""
+          select count(*) from public.password_security_email_outbox where user_id in ('{hard_users[0]}','{hard_users[1]}');
+          select count(*) from public.notifications where user_id in ('{hard_users[0]}','{hard_users[1]}');
+        """)
+        assert result.splitlines() == ["0", "0"], result
+        print("Password email claims, lease expiry, disable and soft/hard deletion races passed.")
     finally:
         for process in processes:
             if process.poll() is None:
