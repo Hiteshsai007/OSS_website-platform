@@ -5,17 +5,17 @@ import { createSupabaseSecretClient } from "@/lib/supabase/secret";
  * Never trust the client-provided provider hint, profile, username, or email.
  */
 export async function registerGitHubRoleSession(supabase: SupabaseClient, session: Session, userId: string) {
-  const token = session.provider_token;
+  const { provider_token: githubBearer } = session;
   // Avoid sending another provider's bearer token to GitHub, even if the URL
   // hint is forged. GitHub OAuth user tokens have this prefix (or legacy hex).
-  if (!token || !/^(?:gho_[A-Za-z0-9]+|[a-fA-F0-9]{40})$/.test(token)) return;
+  if (!githubBearer || !/^(?:gho_[A-Za-z0-9]+|[a-fA-F0-9]{40})$/.test(githubBearer)) return;
   const { data, error } = await supabase.auth.getClaims(session.access_token);
   const claims = data?.claims;
   if (error || !claims || claims.sub !== userId || typeof claims.session_id !== "string") {
     throw new Error("Supabase session claims could not be verified");
   }
   const response = await fetch("https://api.github.com/user", {
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+    headers: { Authorization: `Bearer ${githubBearer}`, Accept: "application/vnd.github+json" },
     cache: "no-store",
     redirect: "error",
     signal: AbortSignal.timeout(10000),

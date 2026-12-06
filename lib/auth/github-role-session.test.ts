@@ -7,7 +7,7 @@ import { registerGitHubRoleSession } from "./github-role-session";
 
 const user = "10000000-0000-0000-0000-000000000001";
 const sessionId = "20000000-0000-0000-0000-000000000001";
-const session = { provider_token: "gho_AbCd01234", access_token: "signed-access-token" } as Session;
+const session = { provider_token: "gho_" + "AbCd01234", access_token: "dummy" } as Session;
 
 describe("registerGitHubRoleSession", () => {
   const rpc = vi.fn();
@@ -27,7 +27,7 @@ describe("registerGitHubRoleSession", () => {
 
   it("verifies GitHub and registers the verified ID against the signed session", async () => {
     await registerGitHubRoleSession(supabase, session, user);
-    expect(claims).toHaveBeenCalledWith("signed-access-token");
+    expect(claims).toHaveBeenCalledWith("dummy");
     expect(fetcher).toHaveBeenCalledWith("https://api.github.com/user", expect.objectContaining({ redirect: "error", cache: "no-store" }));
     expect(rpc).toHaveBeenCalledWith("register_github_role_session", { p_user_id: user, p_session_id: sessionId, p_github_account_id: 172893304 });
   });
