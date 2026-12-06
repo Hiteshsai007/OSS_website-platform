@@ -74,6 +74,7 @@ declare
   item record;
   due_through date;
   pending_count bigint;
+  total_count bigint;
   notice_id uuid;
   sent_count integer := 0;
 begin
@@ -107,10 +108,10 @@ begin
       update public.president_event_digest_runs r
       set registration_count = r.registration_count + pending_count
       where r.recipient_id = item.recipient_id and r.digest_day = item.digest_day
-      returning r.notification_id, r.registration_count into notice_id, pending_count;
+      returning r.notification_id, r.registration_count into notice_id, total_count;
       if found then
         update public.notifications n
-        set body = format('%s event registration activity item(s) were recorded for the period ending %s at 18:00 IST.', pending_count, item.digest_day),
+        set body = format('%s event registration activity item(s) were recorded for the period ending %s at 18:00 IST.', total_count, item.digest_day),
             read_at = null
         where n.id = notice_id;
       else
