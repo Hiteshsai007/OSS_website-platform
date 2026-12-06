@@ -1,7 +1,7 @@
 begin;
 \ir helpers/rbac-fixtures.inc
 
-select plan(39);
+select plan(55);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -258,6 +258,84 @@ select throws_ok(
   'reviewers must hold a recruitment permission'
 );
 
+-- Candidate eligibility follows GitHub-bound roles, without requiring that a
+-- candidate be signed in while another manager assigns them.
+reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+delete from public.rbac_github_sessions where user_id='21000000-0000-0000-0000-000000000002';
+set local role authenticated;
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"21000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select is((select count(*) from public.list_recruitment_reviewers() where user_id='21000000-0000-0000-0000-000000000002'), 1::bigint,
+  'verified GitHub-bound reviewer is listed without an active role session');
+select is((select can_make_final_decision from public.list_recruitment_reviewers() where user_id='21000000-0000-0000-0000-000000000002'), false,
+  'secretary is correctly shown without final-decision permission');
+reset role;
+select pg_temp.prepare_rbac_fixture();
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+delete from public.rbac_assignment_github where assignment_id in
+  (select id from public.leadership_assignments where user_id='21000000-0000-0000-0000-000000000002');
+set local role authenticated;
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"21000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select is((select count(*) from public.list_recruitment_reviewers() where user_id='21000000-0000-0000-0000-000000000002'), 0::bigint,
+  'unbound historical leadership is excluded from reviewer list');
+select throws_ok($$select public.assign_recruitment_reviewer(
+  (select application_id from public.list_recruitment_applications('22000000-0000-0000-0000-000000000001') where applicant_email='recruitment-applicant@example.test'),
+  '21000000-0000-0000-0000-000000000002', '')$$,
+  '22023', 'The selected reviewer is not authorized to review applications', 'unbound reviewer cannot be assigned');
+reset role;
+select pg_temp.prepare_rbac_fixture();
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+update public.github_accounts set disconnected_at=now() where user_id='21000000-0000-0000-0000-000000000002';
+set local role authenticated;
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"21000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select is((select count(*) from public.list_recruitment_reviewers() where user_id='21000000-0000-0000-0000-000000000002'), 0::bigint,
+  'disconnected GitHub reviewer is excluded from list');
+select throws_ok($$select public.assign_recruitment_reviewer(
+  (select application_id from public.list_recruitment_applications('22000000-0000-0000-0000-000000000001') where applicant_email='recruitment-applicant@example.test'),
+  '21000000-0000-0000-0000-000000000002', '')$$,
+  '22023', 'The selected reviewer is not authorized to review applications', 'disconnected GitHub reviewer cannot be assigned');
+reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+update public.github_accounts set disconnected_at=null where user_id='21000000-0000-0000-0000-000000000002';
+update auth.identities set provider_id='999999999' where user_id='21000000-0000-0000-0000-000000000002' and provider='github';
+set local role authenticated;
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"21000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select is((select count(*) from public.list_recruitment_reviewers() where user_id='21000000-0000-0000-0000-000000000002'), 0::bigint,
+  'mismatched authentication identity is excluded');
+select throws_ok($$select public.assign_recruitment_reviewer(
+  (select application_id from public.list_recruitment_applications('22000000-0000-0000-0000-000000000001') where applicant_email='recruitment-applicant@example.test'),
+  '21000000-0000-0000-0000-000000000002', '')$$,
+  '22023', 'The selected reviewer is not authorized to review applications', 'mismatched authentication identity cannot be assigned');
+reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+update auth.identities set provider_id=(select github_account_id::text from public.github_accounts where user_id='21000000-0000-0000-0000-000000000002') where user_id='21000000-0000-0000-0000-000000000002' and provider='github';
+insert into public.leadership_assignments (user_id, role_id)
+select '21000000-0000-0000-0000-000000000002', id from public.roles where key='vice_president';
+delete from public.rbac_assignment_github where assignment_id in
+  (select a.id from public.leadership_assignments a join public.roles r on r.id=a.role_id where a.user_id='21000000-0000-0000-0000-000000000002' and r.key='vice_president');
+set local role authenticated;
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"21000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select is((select count(*) from public.list_recruitment_reviewers() where user_id='21000000-0000-0000-0000-000000000002'), 1::bigint,
+  'bound secretary remains eligible despite an unbound higher designation');
+select is((select can_make_final_decision from public.list_recruitment_reviewers() where user_id='21000000-0000-0000-0000-000000000002'), false,
+  'unbound higher role cannot add final-decision permission');
+reset role;
+select pg_temp.prepare_rbac_fixture();
+set local role authenticated;
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"21000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select is((select can_make_final_decision from public.list_recruitment_reviewers() where user_id='21000000-0000-0000-0000-000000000002'), true,
+  'highest bound vice president grants final-decision permission');
+reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+update public.leadership_assignments set revoked_at=now() where user_id='21000000-0000-0000-0000-000000000002'
+  and role_id=(select id from public.roles where key='vice_president');
+set local role authenticated;
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"21000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select is((select can_make_final_decision from public.list_recruitment_reviewers() where user_id='21000000-0000-0000-0000-000000000002'), false,
+  'revoked higher role does not confer final-decision permission');
+select is((select count(*) from public.list_recruitment_reviewers() where user_id='21000000-0000-0000-0000-000000000002'), 1::bigint,
+  'remaining bound secretary stays eligible after higher role revocation');
+
 -- Suspended role holders are neither suggested nor assignable.
 reset role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
@@ -480,6 +558,21 @@ select throws_ok(
   'Close the current recruitment cycle before opening another',
   'only one recruitment cycle can accept applications at a time'
 );
+
+reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+delete from public.rbac_github_sessions where user_id='21000000-0000-0000-0000-000000000002';
+set local role authenticated;
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"21000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}', true);
+select lives_ok($$select public.assign_recruitment_reviewer(
+  (select application_id from public.list_recruitment_applications('22000000-0000-0000-0000-000000000001') where applicant_email='recruitment-external@example.test'),
+  '21000000-0000-0000-0000-000000000002', '')$$,
+  'a GitHub-bound reviewer can be assigned while signed out');
+select ok(not has_function_privilege('authenticated', 'public.rbac_github_eligible_role(uuid)', 'EXECUTE'),
+  'the prospective role helper is not exposed to clients');
+select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"21000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}', true);
+select throws_ok($$select public.submit_recruitment_evaluation(null, 5::smallint, 5::smallint, 5::smallint, 5::smallint, 5::smallint, 5::smallint, '')$$,
+  '42501', 'Recruitment-management permission is required', 'assignment does not grant review access without a verified GitHub session');
 
 select * from finish();
 rollback;
