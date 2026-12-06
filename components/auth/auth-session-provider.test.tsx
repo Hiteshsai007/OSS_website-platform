@@ -6,6 +6,7 @@ import {
   AuthSessionProvider,
   isAuthHref,
   notifyAuthSessionChanged,
+  useAuthSession,
   type AuthSessionAccount,
 } from "./auth-session-provider";
 import { GuestOnly, HideIfAuthHref } from "./guest-only";
@@ -75,6 +76,11 @@ function createJsonResponse(ok: boolean, body: unknown, status = ok ? 200 : 401)
   } as Response;
 }
 
+function SessionProbe() {
+  const { status, account } = useAuthSession();
+  return <div data-testid="session-state">{status}:{account?.user.id ?? "none"}:{account?.canAccessAdmin === true ? "admin" : "no-admin"}</div>;
+}
+
 function renderSharedAppShell() {
   return render(
     <AuthSessionProvider>
@@ -99,6 +105,94 @@ describe("AuthSessionProvider and conditional authentication UI", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(["server error", "network error", "malformed response"])("keeps the account but hides Admin after a %s during tab refresh", async (failure) => {
+    let phase = "success";
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      if (phase === "server error") return createJsonResponse(false, {}, 503);
+      if (phase === "network error") throw new Error("offline");
+      if (phase === "malformed response") return createJsonResponse(true, { success: true, data: null });
+      return createJsonResponse(true, { success: true, data: { ...signedInAccount, canAccessAdmin: true } });
+    }));
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    render(<AuthSessionProvider><SessionProbe /></AuthSessionProvider>);
+    expect(await screen.findByText("authenticated:user-session-1:admin")).toBeInTheDocument();
+
+    phase = failure;
+    fireEvent(document, new Event("visibilitychange"));
+    expect(await screen.findByText("authenticated:user-session-1:no-admin")).toBeInTheDocument();
+
+    phase = "success";
+    fireEvent(document, new Event("visibilitychange"));
+    expect(await screen.findByText("authenticated:user-session-1:admin")).toBeInTheDocument();
+  });
+
+  it.each([401, 403])("clears the account and Admin link after an explicit %s denial", async (status) => {
+    let denied = false;
+    vi.stubGlobal("fetch", vi.fn(async () => denied
+      ? createJsonResponse(false, {}, status)
+      : createJsonResponse(true, { success: true, data: { ...signedInAccount, canAccessAdmin: true } })));
+    render(<AuthSessionProvider><SessionProbe /></AuthSessionProvider>);
+    expect(await screen.findByText("authenticated:user-session-1:admin")).toBeInTheDocument();
+    denied = true;
+    act(() => notifyAuthSessionChanged("refresh"));
+    expect(await screen.findByText("unauthenticated:none:no-admin")).toBeInTheDocument();
+  });
+
+  it("does not keep the old account if a new user signs in and the lookup fails", async () => {
+    let online = true;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      if (!online) throw new Error("offline");
+      return createJsonResponse(true, { success: true, data: { ...signedInAccount, canAccessAdmin: true } });
+    }));
+    render(<AuthSessionProvider><SessionProbe /></AuthSessionProvider>);
+    expect(await screen.findByText("authenticated:user-session-1:admin")).toBeInTheDocument();
+    online = false;
+    act(() => { capturedAuthCallback?.("SIGNED_IN", { user: { id: "different-user" } }); });
+    expect(await screen.findByText("unauthenticated:none:no-admin")).toBeInTheDocument();
+  });
+
+  it("retains a known account when Supabase re-emits sign-in for the same user during an outage", async () => {
+    let online = true;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      if (!online) throw new Error("offline");
+      return createJsonResponse(true, { success: true, data: { ...signedInAccount, canAccessAdmin: true } });
+    }));
+    render(<AuthSessionProvider><SessionProbe /></AuthSessionProvider>);
+    expect(await screen.findByText("authenticated:user-session-1:admin")).toBeInTheDocument();
+    online = false;
+    act(() => { capturedAuthCallback?.("SIGNED_IN", { user: { id: "user-session-1" } }); });
+    expect(await screen.findByText("authenticated:user-session-1:no-admin")).toBeInTheDocument();
+  });
+
+  it("also fails closed while preserving an account in the standalone fallback", async () => {
+    let available = true;
+    vi.stubGlobal("fetch", vi.fn(async () => available
+      ? createJsonResponse(true, { success: true, data: { ...signedInAccount, canAccessAdmin: true } })
+      : createJsonResponse(false, {}, 503)));
+    render(<SessionProbe />);
+    expect(await screen.findByText("authenticated:user-session-1:admin")).toBeInTheDocument();
+    available = false;
+    act(() => notifyAuthSessionChanged("refresh"));
+    expect(await screen.findByText("authenticated:user-session-1:no-admin")).toBeInTheDocument();
+  });
+
+  it("does not restore an account from an in-flight refresh after sign-out", async () => {
+    let resolveRefresh!: (response: Response) => void;
+    let pending = false;
+    vi.stubGlobal("fetch", vi.fn(() => pending
+      ? new Promise<Response>((resolve) => { resolveRefresh = resolve; })
+      : Promise.resolve(createJsonResponse(true, { success: true, data: { ...signedInAccount, canAccessAdmin: true } }))));
+    render(<AuthSessionProvider><SessionProbe /></AuthSessionProvider>);
+    expect(await screen.findByText("authenticated:user-session-1:admin")).toBeInTheDocument();
+    pending = true;
+    act(() => notifyAuthSessionChanged("refresh"));
+    await waitFor(() => expect(resolveRefresh).toBeDefined());
+    act(() => notifyAuthSessionChanged("signed_out"));
+    await act(async () => resolveRefresh(createJsonResponse(true, { success: true, data: { ...signedInAccount, canAccessAdmin: true } })));
+    expect(screen.getByText("unauthenticated:none:no-admin")).toBeInTheDocument();
   });
 
   it("identifies authentication routes accurately", () => {
