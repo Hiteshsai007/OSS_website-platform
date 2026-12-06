@@ -1,5 +1,5 @@
 begin;
-select plan(15);
+select plan(17);
 
 -- 1 president, 2 opted out, 3 suspended, 4 unverified, 5 unbound,
 -- 6 applicant, 7 eligible president who also submits a proposal.
@@ -42,6 +42,7 @@ reset role;
 select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and title = 'New project proposal' and category = 'projects' and href = (select '/admin/projects/proposals/' || id::text from public.project_proposals where title = 'Private proposal')), 1::bigint, 'eligible president receives a linked notification without an active session');
 select is((select count(*) from public.notifications where user_id in ('ea000000-0000-0000-0000-000000000002', 'ea000000-0000-0000-0000-000000000003', 'ea000000-0000-0000-0000-000000000004', 'ea000000-0000-0000-0000-000000000005') and title = 'New project proposal'), 0::bigint, 'opted-out, suspended, unverified and unbound accounts are excluded');
 select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000006' and title = 'New project proposal'), 0::bigint, 'applicant does not receive a reviewer notice');
+select is((select required_permission from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and title = 'New project proposal'), 'projects.manage', 'review notice is permission-scoped');
 select is((select body from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and title = 'New project proposal'), 'A project proposal has been submitted for review.', 'notification body does not expose proposal details');
 
 set local role authenticated;
@@ -73,5 +74,6 @@ reset role;
 select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000007' and href = (select '/admin/projects/proposals/' || id::text from public.project_proposals where title = 'Manager proposal')), 0::bigint, 'manager is not notified as reviewer of own proposal');
 select is((select count(*) from public.notifications where user_id = 'ea000000-0000-0000-0000-000000000001' and href = (select '/admin/projects/proposals/' || id::text from public.project_proposals where title = 'Manager proposal')), 1::bigint, 'other eligible managers still receive notification');
 
+select ok(not exists (select 1 from public.notifications where title = 'New project proposal' and priority is distinct from 'important'), 'proposal reviewer notices have important priority');
 select * from finish();
 rollback;

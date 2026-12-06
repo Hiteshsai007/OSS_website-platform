@@ -40,6 +40,7 @@ function buildMockSupabase({
   initialRows = [NOTIF_1],
   unreadTotal = 1,
   updateError = null as { message: string } | null,
+  priorityUnavailable = false,
 } = {}) {
   const handlers: Record<string, ChangeHandler> = {};
   const filters: Array<{ event: string; filter: string }> = [];
@@ -84,6 +85,9 @@ function buildMockSupabase({
           order: vi.fn(() => ({
             limit: vi.fn(async () => {
               fetchCalls += 1;
+              if (priorityUnavailable && _cols.includes("priority")) {
+                return { data: null, error: { code: "42703", message: "column notifications.priority does not exist" } };
+              }
               if (fetchError) {
                 return { data: null, error: fetchError };
               }
@@ -145,6 +149,16 @@ describe("useRealtimeNotifications", () => {
     expect(result.current.notifications).toEqual([]);
     expect(result.current.unreadCount).toBe(0);
     expect(result.current.loading).toBe(false);
+  });
+
+  it("falls back to the legacy list if the priority migration is not installed", async () => {
+    const mock = buildMockSupabase({ priorityUnavailable: true });
+    createClientMock.mockReturnValue(mock.client);
+    const { result } = renderHook(() => useRealtimeNotifications({ userId: USER_ID, limit: 8 }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.notifications).toEqual([NOTIF_1]);
+    expect(result.current.error).toBeNull();
+    expect(mock.getFetchCalls()).toBe(2);
   });
 
   it("loads notifications, subscribes filtered to userId, handles live INSERT/UPDATE/DELETE, and cleans up", async () => {
@@ -336,5 +350,49 @@ describe("useRealtimeNotifications", () => {
     expect(result.current.unreadCount).toBe(1);
     expect(result.current.notifications[0].read_at).toBeNull();
     expect(result.current.error).toMatch(/unable to mark notification/i);
+  });
+});
+
+describe("independent notification subscriptions", () => {
+  it("lets the bell and full list subscribe and unmount independently for the same user", () => {
+    const channels = new Map<string, { topic: string; subscribed: boolean; on: ReturnType<typeof vi.fn>; subscribe: ReturnType<typeof vi.fn> }>();
+    const client = {
+      channel: vi.fn((topic: string) => {
+        let channel = channels.get(topic);
+        if (!channel) {
+          channel = {
+            topic,
+            subscribed: false,
+            on: vi.fn(function (this: { subscribed: boolean }) {
+              if (this.subscribed) throw new Error("cannot add callbacks after subscribe");
+              return this;
+            }),
+            subscribe: vi.fn(function (this: { subscribed: boolean }) {
+              this.subscribed = true;
+              return this;
+            }),
+          };
+          channels.set(topic, channel);
+        }
+        return channel;
+      }),
+      removeChannel: vi.fn(async (channel: { topic: string }) => {
+        channels.delete(channel.topic);
+        return "ok";
+      }),
+    };
+    createClientMock.mockReturnValue(client);
+    const bell = renderHook(() => useRealtimeNotifications({ userId: USER_ID, initialNotifications: [], limit: 8 }));
+    const list = renderHook(() => useRealtimeNotifications({ userId: USER_ID, initialNotifications: [], limit: null }));
+    expect(client.channel).toHaveBeenCalledTimes(2);
+    const bellTopic = client.channel.mock.calls[0][0];
+    const listTopic = client.channel.mock.calls[1][0];
+    expect(bellTopic).not.toBe(listTopic);
+    expect(channels.size).toBe(2);
+    bell.unmount();
+    expect(channels.has(bellTopic)).toBe(false);
+    expect(channels.has(listTopic)).toBe(true);
+    list.unmount();
+    expect(channels.size).toBe(0);
   });
 });

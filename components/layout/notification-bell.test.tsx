@@ -28,6 +28,7 @@ const SAMPLE_ITEMS = [
     id: "79100000-0000-4000-8000-000000000001",
     category: "projects",
     title: "Participation approved",
+    priority: "important",
     body: "You have been added to OSS Portal.",
     href: "/dashboard/projects",
     created_at: "2026-12-04T10:00:00Z",
@@ -129,6 +130,7 @@ describe("NotificationBell", () => {
       screen.queryByRole("link", { name: "External link check" }),
     ).not.toBeInTheDocument();
     expect(screen.getByText("External link check")).toBeInTheDocument();
+    expect(screen.getByText("Important priority")).toBeInTheDocument();
 
     // Direct link to full notifications center
     expect(
@@ -155,6 +157,7 @@ describe("NotificationBell", () => {
           id: "79100000-0000-4000-8000-000000000003",
           category: "community",
           title: "New reply on your thread",
+          priority: "critical",
           body: "Someone replied to your post.",
           href: "/community/general",
           created_at: "2026-12-04T12:00:00Z",
@@ -173,6 +176,7 @@ describe("NotificationBell", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Notifications (3 unread)" }),
     );
+    expect(screen.getByText("Critical priority")).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("button", {
         name: 'Mark "New reply on your thread" as read',

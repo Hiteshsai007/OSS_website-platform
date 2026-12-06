@@ -1,5 +1,7 @@
 "use client";
 
+import { isMissingPriorityColumn, notificationColumns, notificationColumnsWithPriority } from "./columns";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { notificationRowSchema } from "@/lib/notification-schema";
@@ -9,6 +11,12 @@ import type { NotificationItem } from "./safe-href";
 const SYNC_EVENT_NAME = "oss:notifications-sync";
 const RECONCILE_RETRY_DELAY_MS = 1500;
 const MAX_RECONCILE_BACKOFF_RETRIES = 3;
+
+// Supabase reuses channels with the same topic and does not allow registering
+// callbacks after subscribe(). Each hook instance (and each effect restart)
+// needs its own topic so the header bell and full page can coexist safely.
+const CHANNEL_NAMESPACE = Math.random().toString(36).slice(2);
+let channelSequence = 0;
 
 type SyncEventDetail =
   | { type: "mark_read"; userId: string; id: string; readAt: string }
@@ -112,14 +120,13 @@ export function useRealtimeNotifications({
       for (let attempt = 0; attempt < 3; attempt += 1) {
         const startEpoch = mutationEpochRef.current;
 
-        let listQuery = supabase
-          .from("notifications")
-          .select("id, category, title, body, href, created_at, read_at")
-          .eq("user_id", userId)
-          .order("created_at", { ascending: false });
-
-        if (typeof limit === "number" && limit > 0) {
-          listQuery = listQuery.limit(limit);
+        function listQuery(columns: string) {
+          const query = supabase!
+            .from("notifications")
+            .select(columns)
+            .eq("user_id", userId!)
+            .order("created_at", { ascending: false });
+          return typeof limit === "number" && limit > 0 ? query.limit(limit) : query;
         }
 
         const countQuery = supabase
@@ -128,7 +135,10 @@ export function useRealtimeNotifications({
           .eq("user_id", userId)
           .is("read_at", null);
 
-        const [listRes, countRes] = await Promise.all([listQuery, countQuery]);
+        const [primaryListRes, countRes] = await Promise.all([listQuery(notificationColumnsWithPriority), countQuery]);
+        const listRes = isMissingPriorityColumn(primaryListRes.error)
+          ? await listQuery(notificationColumns)
+          : primaryListRes;
         if (!mountedRef.current || generation !== fetchGenerationRef.current) {
           return { applied: false, needsRetry: false };
         }
@@ -286,7 +296,7 @@ export function useRealtimeNotifications({
     }
 
     const channel = supabase
-      .channel(`notifications:user:${userId}`)
+      .channel(`notifications:user:${userId}:${CHANNEL_NAMESPACE}:${++channelSequence}`)
       .on(
         "postgres_changes",
         {
