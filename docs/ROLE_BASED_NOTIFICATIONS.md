@@ -52,7 +52,13 @@ Each row describes the staff audience in addition to affected users. No role ass
 
 The inbox supports explicit `critical`, `important`, and `informational` labels. The audited proposal and membership reviewer notices are important; personal event registration confirmations and the event-registration digest are informational. Legacy rows and unaudited producers remain unclassified, including security-category notices: their severity is not inferred from category alone. A database constraint limits valid values and recipients cannot forge or edit them. The UI tolerates deployment before the additive priority migration by falling back only when that exact column is missing.
 
-These labels are metadata and display only. They do **not** yet implement priority-aware routing, guaranteed prompt delivery, mandatory critical security notices, or email defaults. Do not treat an unclassified notice as low priority. Each existing producer must be audited before classifying it or applying mandatory-delivery rules.
+These labels alone do **not** implement priority-aware routing, guaranteed prompt delivery, comprehensive mandatory critical security notices, or email defaults. The password-change in-app trigger described below is a narrow exception. Do not treat an unclassified notice as low priority. Each existing producer must be audited before classifying it or applying mandatory-delivery rules.
+
+## Auth password update (critical in-app slice)
+
+Migration `20261204000031` consumes the explicit `user_updated_password` event when Supabase Auth writes that event to `auth.audit_log_entries`. It creates a generic personal critical in-app notice in the same transaction, without copying credentials, hashes, email, actor details, IP or device information to the notice. Security preferences cannot disable in-app notices. Normal account access checks still apply before the recipient can view it.
+
+The raw password hash is **not** used as the signal: Supabase Auth can re-encrypt or rehash credentials during sign-in, which is not a password change. This slice is dependent on the deployed Auth version emitting this audit event and Postgres audit logging being enabled; administrative password updates and other Auth paths are not claimed to be covered. CI exercises a local Auth API password update, but isolated staging must verify the actual deployed provider and configuration. An insertion failure also aborts the Auth operation, so test and monitor Auth availability before rollout. Existing password email is best-effort and separate: this slice does not implement an email sender or delivery queue or guarantee mandatory email. Do not deploy based solely on this partial slice.
 
 ## Event registration digest slice (not the complete summary)
 

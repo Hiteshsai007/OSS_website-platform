@@ -23,12 +23,14 @@ on:
       - 'supabase/**'
       - '.github/workflows/db-check.yml'
       - 'scripts/db/test-president-event-digest-concurrency.py'
+      - 'scripts/db/test-password-security-auth.py'
   push:
     branches: ['**']
     paths:
       - 'supabase/**'
       - '.github/workflows/db-check.yml'
       - 'scripts/db/test-president-event-digest-concurrency.py'
+      - 'scripts/db/test-password-security-auth.py'
   workflow_dispatch:
 
 concurrency:
@@ -130,6 +132,10 @@ jobs:
             echo "::error title=Database test failure::$summary"
           fi
           exit "$status"
+
+      - name: Test password notices through local Auth
+        if: steps.detect.outputs.db == 'true'
+        run: python3 scripts/db/test-password-security-auth.py
 
       - name: Test concurrent digest processing
         if: steps.detect.outputs.db == 'true'
