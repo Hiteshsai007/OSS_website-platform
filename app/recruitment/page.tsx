@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { z } from "zod";
 import { PageShell } from "@/components/layout/page-shell";
+import { RecruitmentRefresh } from "@/app/dashboard/membership/recruitment-refresh";
 import { RecruitmentApplicationForm } from "@/app/recruitment/application-form";
 import { Alert } from "@/components/ui/alert";
 import { StatusBadge } from "@/components/ui/badge";
@@ -16,14 +17,14 @@ export const metadata: Metadata = {
 
 export const instant = false;
 
-const openCycleSchema = z.object({
+const intakeSchema = z.object({
   cycle_id: z.string().uuid(),
-  name: z.string(),
-  opens_on: z.string(),
-  closes_on: z.string(),
+  can_apply: z.boolean(),
+  reason: z.string().nullable(),
 });
 
 const applicationSchema = z.object({
+  application_id: z.string().uuid(),
   cycle_id: z.string().uuid(),
   cycle_name: z.string(),
   cycle_status: z.enum(["draft", "open", "closed"]),
@@ -92,7 +93,7 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
     const returnTo = encodeURIComponent("/recruitment");
     return (
       <PageShell
-        description="Submit your application during an open recruitment cycle and follow updates from the recruitment team."
+        description="Apply for club membership and follow updates from the recruitment team."
         eyebrow="Membership"
         title="OSS Club recruitment"
       >
@@ -117,7 +118,7 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
   if (!user.email_confirmed_at) {
     return (
       <PageShell
-        description="Submit your application during an open recruitment cycle and follow updates from the recruitment team."
+        description="Apply for club membership and follow updates from the recruitment team."
         eyebrow="Membership"
         title="OSS Club recruitment"
       >
@@ -138,8 +139,8 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
     cycleResult,
     applicationsResult,
   ] = await Promise.all([
-    supabase.rpc("get_open_recruitment_cycle"),
-    supabase.rpc("get_my_recruitment_applications"),
+    supabase.rpc("get_membership_recruitment_intake"),
+    supabase.rpc("get_my_recruitment_application_history"),
   ]);
 
   if (!user.email) {
@@ -152,11 +153,8 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
     throw new Error(`Unable to load your recruitment applications: ${applicationsResult.error.message}`);
   }
 
-  const cycle = z.array(openCycleSchema).parse(cycleResult.data ?? [])[0] ?? null;
+  const intake = z.array(intakeSchema).parse(cycleResult.data ?? [])[0] ?? null;
   const applications = z.array(applicationSchema).parse(applicationsResult.data ?? []);
-  const existingApplication = cycle
-    ? applications.find((application) => application.cycle_id === cycle.cycle_id)
-    : undefined;
   const applicationsWithResumeLinks = await Promise.all(applications.map(async (application) => {
     if (!application.resume_path) {
       return { ...application, resumeUrl: null };
@@ -172,10 +170,11 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
 
   return (
     <PageShell
-      description="Submit your application during an open recruitment cycle and follow updates from the recruitment team."
+      description="Apply for club membership and follow updates from the recruitment team."
       eyebrow="Membership"
       title="OSS Club recruitment"
     >
+      <RecruitmentRefresh userId={user.id} />
       {params.submitted === "1" && (
         <Alert className="mt-6" variant="success">
           Your application was submitted.
@@ -191,7 +190,7 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
         ) : (
           <ul className="mt-4 space-y-4">
             {applicationsWithResumeLinks.map((application) => (
-              <li className="rounded-xl border border-border bg-background p-4" key={application.cycle_id}>
+              <li className="rounded-xl border border-border bg-background p-4" key={application.application_id}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h3 className="font-semibold">{application.cycle_name}</h3>
@@ -231,23 +230,14 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
 
       <Card className="mt-8 sm:p-7">
         <h2 className="text-xl font-semibold">Apply to join</h2>
-        {!cycle ? (
-          <p className="mt-3 text-sm leading-6 text-muted">
-            There is no open recruitment cycle right now. Check back later for the next application window.
-          </p>
-        ) : existingApplication ? (
-          <p className="mt-3 text-sm leading-6 text-muted">
-            Your application for <span className="font-medium text-foreground">{cycle.name}</span> has already been received.
-          </p>
+        {!intake ? (
+          <p className="mt-3 text-sm leading-6 text-muted">Applications are temporarily unavailable. Please try again later.</p>
+        ) : !intake.can_apply ? (
+          <p className="mt-3 text-sm leading-6 text-muted">{intake.reason}</p>
         ) : (
           <>
-            <p className="mt-2 font-mono text-xs text-muted">
-              {cycle.name} · Open through {formatDate(cycle.closes_on)}
-            </p>
-            <RecruitmentApplicationForm
-              applicantEmail={user.email}
-              cycleId={cycle.cycle_id}
-            />
+            <p className="mt-2 text-sm text-muted">Membership applications are open year-round.</p>
+            <RecruitmentApplicationForm applicantEmail={user.email} cycleId={intake.cycle_id} />
           </>
         )}
         <Link className="mt-6 inline-flex text-sm font-semibold text-accent-fg hover:underline" href="/join">
