@@ -64,10 +64,10 @@ export async function performPasswordUpdate(
 
   // Limit requests before changing the password, never suppress notices for
   // successful changes. The shared limiter has a local fallback if unavailable.
-  const secret = createSupabaseSecretClient();
+  const adminClient = createSupabaseSecretClient();
   const limit = await consumeSharedRateLimit({
-    supabase: secret,
-    scope: "password-update-account",
+    supabase: adminClient,
+    scope: "account-change-request",
     identifier: user.id,
     maxAttempts: 5,
     windowSeconds: 3600,
@@ -94,7 +94,7 @@ export async function performPasswordUpdate(
   }
 
   await recordSecurityAudit({
-    supabase: secret,
+    supabase: adminClient,
     actorId: user.id,
     action: "auth.password_updated",
     targetType: "profile",
