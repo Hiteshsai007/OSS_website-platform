@@ -32,7 +32,7 @@ export function DevSetupBanner({
   return (
     <aside aria-label="Local development setup notice" className={className}>
       <Alert title={title} variant="warning">
-        <p className="mt-0.5 text-xs leading-5 opacity-90 [overflow-wrap:anywhere]">{detail}</p>
+        <p className="mt-0.5 text-xs leading-5 opacity-90">{detail}</p>
       </Alert>
     </aside>
   );
