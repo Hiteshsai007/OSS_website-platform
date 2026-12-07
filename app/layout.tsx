@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Bricolage_Grotesque, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import { Suspense, type ReactNode } from "react";
 import { PrivacyAnalytics } from "@/components/analytics/privacy-analytics";
 import { AuthSessionProvider } from "@/components/auth/auth-session-provider";
@@ -7,22 +7,26 @@ import { MaintenanceBanner } from "@/components/layout/maintenance-banner";
 import { getPrivacyAnalyticsConfig } from "@/lib/privacy-analytics";
 import "./globals.css";
 
-const plusJakartaSans = Plus_Jakarta_Sans({
+const plusJakartaSans = localFont({
+  src: "../public/assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2",
+  display: "optional",
   variable: "--font-sans-family",
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+  weight: "400 600",
 });
 
-const bricolageGrotesque = Bricolage_Grotesque({
+const bricolageGrotesque = localFont({
+  src: "../public/assets/fonts/bricolage-grotesque-latin-wght-normal.woff2",
+  display: "optional",
   variable: "--font-display-family",
-  subsets: ["latin"],
-  weight: ["600", "700"],
+  weight: "600 700",
+  preload: false,
 });
 
-const jetbrainsMono = JetBrains_Mono({
+const jetbrainsMono = localFont({
+  src: "../public/assets/fonts/jetbrains-mono-latin-wght-normal.woff2",
+  display: "optional",
   variable: "--font-mono-family",
-  subsets: ["latin"],
-  weight: ["400", "500"],
+  weight: "400 500",
   preload: false,
 });
 

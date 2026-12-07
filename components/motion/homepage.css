@@ -1,0 +1,147 @@
+/* Homepage presentation only: shared product tokens remain the source of truth. */
+.oss-home {
+  --oss-section-space: clamp(3.75rem, 7vw, 6rem);
+  --oss-card-radius: 22px;
+  --oss-grid-line: #adcfe8;
+  --oss-grid-scan: #7dd3fc;
+}
+
+.light .oss-home { --oss-grid-line: #365d79; --oss-grid-scan: #0369a1; }
+.oss-hero {
+  background: radial-gradient(ellipse at 76% 40%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 60%), var(--background);
+}
+
+.oss-visual-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.oss-hero-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--background) 12%, transparent), transparent 25%, transparent 75%, color-mix(in srgb, var(--background) 30%, transparent));
+}
+
+/* Protect the text locally; do not black out half of the 3D room. */
+.oss-hero-copy { position: relative; isolation: isolate; }
+.oss-hero-copy::before {
+  content: "";
+  position: absolute;
+  inset: -2rem;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 42% 50%, color-mix(in srgb, var(--background) 76%, transparent) 15%, color-mix(in srgb, var(--background) 45%, transparent) 48%, transparent 74%);
+}
+.oss-hero-copy h1, .oss-hero-copy p, .oss-hero-copy dl {
+  text-shadow: 0 2px 14px var(--background), 0 1px 4px var(--background);
+}
+.oss-hero-copy [data-hero-description] { color: color-mix(in srgb, var(--foreground) 82%, var(--background)); }
+.oss-hero-content { z-index: 2; min-height: min(750px, 85svh); }
+.oss-hero aside {
+  border-radius: var(--oss-card-radius);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  box-shadow: var(--shadow-elevated);
+}
+.oss-hero h1 { line-height: 1.08; }
+.oss-hero [data-hero-actions] a { border-radius: 10px; }
+.oss-scroll-cue {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: fit-content;
+  margin: 0 auto 1.75rem;
+  min-height: 44px;
+  color: var(--muted);
+  font-family: var(--font-mono-family), monospace;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.oss-scroll-cue:hover { color: var(--accent-fg); }
+.oss-scroll-cue span { color: var(--accent-fg); font-size: 20px; }
+
+.oss-terminal-backdrop {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 400px;
+  z-index: -1;
+  opacity: 0.14;
+  pointer-events: none;
+  mask-image: linear-gradient(transparent, #000 35%, transparent);
+}
+.oss-home [data-home-reveal] > section { padding-block: var(--oss-section-space); }
+.oss-home [data-home-reveal] section h2 { letter-spacing: -0.035em; }
+.oss-home [data-home-reveal] .rounded-md { border-radius: 12px; }
+.oss-home [data-home-reveal] > section > .rounded-md { border-radius: var(--oss-card-radius); }
+
+/* Override demo palette through existing theme tokens, including light mode. */
+.oss-home .oss-bento {
+  --mb-surface: linear-gradient(160deg, var(--surface-elevated), var(--surface)) !important;
+  --mb-ink: var(--foreground) !important;
+  --mb-muted: var(--muted) !important;
+  --mb-edge: var(--border) !important;
+  --mb-focus: var(--accent-fg) !important;
+  --mb-spot-alpha: 0.22 !important;
+  --mb-glow-alpha: 1 !important;
+}
+.oss-bento .magic-bento__content { padding: 0; }
+.oss-bento .magic-bento__card { user-select: text; }
+.oss-bento .magic-bento__cell { min-width: 0; }
+.oss-bento article, .oss-bento p, .oss-bento h3 { overflow-wrap: anywhere; }
+.oss-bento .magic-bento__card:focus-within { outline: 2px solid var(--accent-fg); outline-offset: 3px; }
+/* Never conceal focusable content: even a fast keyboard user can enter a card. */
+.oss-bento .magic-bento__cell:focus-within { opacity: 1 !important; transform: none !important; }
+
+.oss-identity {
+  display: grid;
+  align-items: center;
+  min-height: 160px;
+  height: 180px;
+  overflow: hidden;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.oss-identity .curved-loop-jacket { min-height: 0; height: 180px; }
+.oss-identity .curved-loop-svg { min-width: 960px; }
+.oss-identity-static { padding-inline: 1.5rem; text-align: center; font-size: clamp(12px, 2vw, 20px); font-weight: 600; line-height: 1.8; letter-spacing: 0.08em; }
+
+@media (max-width: 767px) {
+  .oss-hero-content { z-index: 2; min-height: 0; }
+  .oss-hero-copy::before { inset: -1.5rem; }
+  .oss-identity, .oss-identity .curved-loop-jacket { height: 120px; min-height: 0; }
+  /* CSS handles the first server-rendered frame before ResizeObserver runs. */
+  .oss-bento { grid-template-columns: minmax(0, 1fr) !important; }
+  .oss-bento .magic-bento__cell { grid-column: span 1 !important; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .oss-home a[class*="inline-flex"]:hover { transform: translateY(-2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .oss-home .magic-bento__cell { opacity: 1 !important; transform: none !important; transition: none !important; }
+  .oss-home .magic-bento__card { transform: none !important; }
+}
+
+.oss-bento .oss-bento-empty { height: 100%; border: 0; background: transparent; }
+.oss-bento .magic-bento__card:focus-within .magic-bento__light {
+  background: radial-gradient(circle at center, color-mix(in srgb, var(--accent-fg) 16%, transparent), transparent 75%);
+}
+
+/* Keep below-the-fold cards (including masked glow layers) out of the initial
+   paint. Content stays server rendered, searchable and keyboard accessible. */
+.oss-home [data-home-reveal], .oss-home .oss-identity {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 600px;
+}
+/* Tilt/magnetism are disabled by the adapter: don't allocate an idle 3D surface. */
+.oss-bento .magic-bento__card { transform: none; }
+@media (pointer: coarse), (max-width: 767px) {
+  .oss-bento .magic-bento__light, .oss-bento .magic-bento__border { display: none; }
+}

@@ -1,0 +1,14 @@
+"use client";
+
+import { useCallback, useSyncExternalStore } from "react";
+
+/** Server-safe media query which also responds to preference changes. */
+export function useMediaQuery(query: string) {
+  const subscribe = useCallback((notify: () => void) => {
+    const media = window.matchMedia(query);
+    media.addEventListener("change", notify);
+    return () => media.removeEventListener("change", notify);
+  }, [query]);
+  const snapshot = useCallback(() => window.matchMedia(query).matches, [query]);
+  return useSyncExternalStore(subscribe, snapshot, () => false);
+}

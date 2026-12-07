@@ -31,9 +31,11 @@ import { CoreTeamSection } from "@/components/team/core-team-section";
 import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
-import { HeroGridIsland } from "@/components/motion/hero-grid-island";
-import { Reveal } from "@/components/motion/reveal";
-import { SpotlightCard } from "@/components/motion/spotlight-card";
+import { HeroGridScan, TerminalBackdrop, ClubIdentityTicker } from "@/components/motion/homepage-visuals";
+import gridStyles from "@/components/motion/hero-grid-scan.module.css";
+import { HomepageMotion } from "@/components/motion/homepage-motion";
+import { MagicBento } from "@/components/motion/magic-bento";
+import { FlowingMenu } from "@/components/motion/flowing-menu";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -141,7 +143,7 @@ function PublicInfoSection({
   linkLabel: string;
 }) {
   return (
-    <Reveal>
+    <div data-home-reveal="">
       <section className="mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-10">
         <Card className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div className="max-w-3xl">
@@ -164,7 +166,7 @@ function PublicInfoSection({
           </Link>
         </Card>
       </section>
-    </Reveal>
+    </div>
   );
 }
 
@@ -190,7 +192,7 @@ export function HomepageView({
 
   const sections: Record<(typeof homepageSectionKeys)[number], ReactNode> = {
     featured_projects: (
-      <Reveal>
+      <div data-home-reveal="">
         <section aria-labelledby="featured-projects-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
           <SectionHeader
             actionHref={content.projects_link_href}
@@ -200,9 +202,9 @@ export function HomepageView({
             title={content.projects_heading}
           />
           {featuredProjects.length > 0 ? (
-            <div className="mt-8 grid gap-4 md:grid-cols-3">
-              {featuredProjects.map((project, index) => (
-                <SpotlightCard featured={index === 0} key={project.id}>
+            <MagicBento items={featuredProjects.map((project) => ({
+                id: project.id,
+                content: (
                   <article className="flex h-full flex-col p-5 sm:p-6">
                     <div className="flex items-center justify-between gap-3">
                       <Badge>{projectCategoryLabel(project.category)}</Badge>
@@ -249,24 +251,25 @@ export function HomepageView({
                       </Link>
                     </div>
                   </article>
-                </SpotlightCard>
-              ))}
-            </div>
+                ),
+              }))} />
           ) : (
+            <MagicBento columns={1} items={[{ id: "projects-empty", content: (
             <EmptyState
               actionHref="/projects"
               actionLabel="Browse project directory"
-              className="mt-8"
+              className="oss-bento-empty"
               description="Featured projects will appear here after they are approved and published."
               icon={Code2}
               title="No featured projects published yet"
             />
+            ) }]} />
           )}
         </section>
-      </Reveal>
+      </div>
     ),
     github_activity: (
-      <Reveal>
+      <div data-home-reveal="">
         <section className="border-y border-border bg-surface">
           <div className="mx-auto grid max-w-6xl gap-10 px-5 py-16 sm:px-8 md:grid-cols-[1fr_1.2fr] md:py-20">
             <div>
@@ -326,10 +329,10 @@ export function HomepageView({
             )}
           </div>
         </section>
-      </Reveal>
+      </div>
     ),
     upcoming_events: (
-      <Reveal>
+      <div data-home-reveal="">
         <section aria-labelledby="upcoming-events-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
           <SectionHeader
             actionHref={content.events_link_href}
@@ -339,9 +342,10 @@ export function HomepageView({
             title={content.events_heading}
           />
           {highlightedEvents.length > 0 ? (
-            <div className="mt-8 grid gap-4 md:grid-cols-3">
-              {highlightedEvents.map((event) => (
-                <Card className="flex h-full flex-col" interactive key={event.id}>
+            <MagicBento items={highlightedEvents.map((event) => ({
+                id: event.id,
+                content: (
+                <article className="flex h-full flex-col p-5 sm:p-6">
                   <div className="flex items-center justify-between gap-2">
                     <p className="font-mono text-xs font-medium text-accent-fg">
                       {formatEventDate(event.starts_at)}
@@ -372,24 +376,26 @@ export function HomepageView({
                       <ArrowRight aria-hidden="true" className="size-3.5 text-accent-fg" />
                     </Link>
                   </div>
-                </Card>
-              ))}
-            </div>
+                </article>
+                ),
+              }))} />
           ) : (
+            <MagicBento columns={1} items={[{ id: "events-empty", content: (
             <EmptyState
               actionHref="/events"
               actionLabel="View events page"
-              className="mt-8"
+              className="oss-bento-empty"
               description="Confirmed events will appear here when registration is published."
               icon={Activity}
               title="No upcoming events published"
             />
+            ) }]} />
           )}
         </section>
-      </Reveal>
+      </div>
     ),
     announcements: (
-      <Reveal>
+      <div data-home-reveal="">
         <section
           aria-labelledby="announcements-heading"
           className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
@@ -403,9 +409,10 @@ export function HomepageView({
             title={content.announcements_heading}
           />
           {announcements.length > 0 ? (
-            <div className="mt-8 grid gap-4 md:grid-cols-3">
-              {announcements.map((item) => (
-                <Card className="flex h-full flex-col" key={item.announcement_id}>
+            <MagicBento items={announcements.map((item) => ({
+                id: item.announcement_id,
+                content: (
+                <article className="flex h-full flex-col p-5 sm:p-6">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     {item.pinned ? (
                       <Badge tone="accent">
@@ -442,24 +449,26 @@ export function HomepageView({
                       <ArrowRight aria-hidden="true" className="size-3.5" />
                     </Link>
                   </div>
-                </Card>
-              ))}
-            </div>
+                </article>
+                ),
+              }))} />
           ) : (
+            <MagicBento columns={1} items={[{ id: "announcements-empty", content: (
             <EmptyState
               actionHref="/announcements"
               actionLabel="View announcements page"
-              className="mt-8"
+              className="oss-bento-empty"
               description="There are no public announcements right now. Confirmed news and updates will appear here."
               icon={Megaphone}
               title="No public announcements yet"
             />
+            ) }]} />
           )}
         </section>
-      </Reveal>
+      </div>
     ),
     pathways: (
-      <Reveal>
+      <div data-home-reveal="">
         <section aria-labelledby="pathways-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
           <SectionHeader
             description={content.pathways_description}
@@ -467,9 +476,9 @@ export function HomepageView({
             id="pathways-heading"
             title={content.pathways_heading}
           />
-          <div className="mt-8 grid gap-4 md:grid-cols-3">
-            {pathways.map(({ number, icon: Icon, title, text, href, link }) => (
-              <Card className="group flex h-full flex-col" interactive key={number}>
+          <MagicBento items={pathways.map(({ number, icon: Icon, title, text, href, link }) => ({
+              id: number,
+              content: <div className="group flex h-full flex-col p-5 sm:p-6">
                 <div className="flex items-center justify-between">
                   <span className="grid size-9 place-items-center rounded-md border border-border bg-background text-accent-fg">
                     <Icon aria-hidden="true" className="size-4.5" />
@@ -491,11 +500,10 @@ export function HomepageView({
                     <ArrowRight aria-hidden="true" className="size-4 text-accent-fg" />
                   </Link>
                 </div>
-              </Card>
-            ))}
-          </div>
+              </div>,
+            }))} />
         </section>
-      </Reveal>
+      </div>
     ),
     about: (
       <PublicInfoSection
@@ -508,7 +516,7 @@ export function HomepageView({
       />
     ),
     team: (
-      <Reveal>
+      <div data-home-reveal="">
         <section
           aria-labelledby="core-team-heading"
           className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
@@ -526,10 +534,10 @@ export function HomepageView({
             <CoreTeamSection />
           </div>
         </section>
-      </Reveal>
+      </div>
     ),
     leaderboard: (
-      <Reveal>
+      <div data-home-reveal="">
         <section
           aria-labelledby="leaderboard-heading"
           className="border-y border-border bg-surface"
@@ -600,10 +608,10 @@ export function HomepageView({
             )}
           </div>
         </section>
-      </Reveal>
+      </div>
     ),
     sponsors: (
-      <Reveal>
+      <div data-home-reveal="">
         <section
           aria-labelledby="sponsors-heading"
           className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
@@ -682,10 +690,10 @@ export function HomepageView({
             />
           )}
         </section>
-      </Reveal>
+      </div>
     ),
     achievements: (
-      <Reveal>
+      <div data-home-reveal="">
         <section
           aria-labelledby="achievements-heading"
           className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
@@ -755,50 +763,35 @@ export function HomepageView({
             />
           )}
         </section>
-      </Reveal>
+      </div>
     ),
     community: (
-      <Reveal>
+      <div data-home-reveal="">
         <section className="border-y border-border bg-surface">
-          <div className="mx-auto grid max-w-6xl gap-8 px-5 py-14 sm:px-8 md:grid-cols-[1fr_auto] md:items-center">
+          <div className="mx-auto grid max-w-6xl gap-8 px-5 py-14 sm:px-8 md:grid-cols-[0.8fr_1.2fr] md:items-center">
             <SectionHeader
               description={content.community_description}
               eyebrow="Beyond the code"
               title={content.community_heading}
             />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 md:w-64 md:grid-cols-1">
-              <Link className={buttonClasses({ variant: "outline", size: "md", className: "w-full justify-between" })} href="/about">
-                <span className="inline-flex items-center gap-2">
-                  <BookOpen aria-hidden="true" className="size-4 text-accent-fg" /> About the club
-                </span>
-                <ArrowRight aria-hidden="true" className="size-4 text-accent-fg" />
-              </Link>
-              <Link className={buttonClasses({ variant: "outline", size: "md", className: "w-full justify-between" })} href="/achievements">
-                <span className="inline-flex items-center gap-2">
-                  <Activity aria-hidden="true" className="size-4 text-accent-fg" /> Club achievements
-                </span>
-                <ArrowRight aria-hidden="true" className="size-4 text-accent-fg" />
-              </Link>
-              <Link className={buttonClasses({ variant: "outline", size: "md", className: "w-full justify-between" })} href="/team">
-                <span className="inline-flex items-center gap-2">
-                  <Users aria-hidden="true" className="size-4 text-accent-fg" /> Meet the team
-                </span>
-                <ArrowRight aria-hidden="true" className="size-4 text-accent-fg" />
-              </Link>
-            </div>
+            <FlowingMenu ariaLabel="Explore the OSS community" items={[
+              { text: "About the club", link: "/about" },
+              { text: "Club achievements", link: "/achievements" },
+              { text: "Meet the team", link: "/team" },
+            ]} />
           </div>
         </section>
-      </Reveal>
+      </div>
     ),
     cta: (
-      <Reveal>
+      <div data-home-reveal="">
         <HomepageCtaSection content={content} />
-      </Reveal>
+      </div>
     ),
   };
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <HomepageMotion>
       {preview ? (
         <div className="border-b border-warning/40 bg-warning-bg px-5 py-2.5 text-center text-sm font-medium text-warning-fg">
           Preview only — this revision is not necessarily published.{" "}
@@ -810,8 +803,9 @@ export function HomepageView({
       {showHeader ? <SiteHeader /> : null}
       <main className="flex-1" id="main" tabIndex={-1}>
         <DevSetupBanner issue={setupIssue} />
-        <section className="relative overflow-hidden border-b border-border bg-surface/40">
-          <HeroGridIsland />
+        <section aria-labelledby="home-hero-title" className={`${gridStyles.hero} oss-hero relative isolate overflow-hidden border-b border-border`} id="home-hero">
+          <HeroGridScan />
+          <div aria-hidden="true" className="oss-hero-shade" />
           {content.hero_image_url ? (
             <div className="pointer-events-none absolute inset-y-0 right-0 w-1/2 opacity-15 [mask-image:linear-gradient(to_right,transparent,black)]">
               <Image
@@ -825,16 +819,16 @@ export function HomepageView({
               />
             </div>
           ) : null}
-          <div className="relative mx-auto grid max-w-6xl gap-10 px-5 py-10 sm:px-8 sm:py-12 lg:grid-cols-[1.15fr_0.85fr] lg:items-center lg:gap-12 lg:py-14">
-            <div className="flex flex-col justify-center">
-              <h1 className="max-w-2xl font-display text-4xl font-bold leading-[1.05] tracking-[-0.03em] text-balance sm:text-5xl lg:text-[3.75rem] xl:text-[4.15rem]">
+          <div className="oss-hero-content relative mx-auto grid max-w-6xl gap-10 px-5 py-14 sm:px-8 sm:py-20 lg:grid-cols-[1.15fr_0.85fr] lg:items-center lg:gap-12 lg:py-24">
+            <div className="oss-hero-copy flex flex-col justify-center">
+              <h1 id="home-hero-title" data-hero-title="" className="max-w-2xl font-display text-4xl font-bold leading-[1.05] tracking-[-0.03em] text-balance sm:text-5xl lg:text-[3.75rem] xl:text-[4.15rem]">
                 {content.hero_title}
                 <span className="mt-1 block text-accent-fg">{content.hero_emphasis}</span>
               </h1>
-              <p className="mt-5 max-w-[50ch] text-base leading-7 text-muted sm:text-[1.125rem] sm:leading-8">
+              <p data-hero-description="" className="mt-5 max-w-[50ch] text-base leading-7 text-muted sm:text-[1.125rem] sm:leading-8">
                 {content.hero_description}
               </p>
-              <div className="mt-7 grid grid-cols-1 gap-3.5 sm:max-w-[27rem] sm:grid-cols-2">
+              <div data-hero-actions="" className="mt-7 grid grid-cols-1 gap-3.5 sm:max-w-[27rem] sm:grid-cols-2">
                 <HideIfAuthHref href={content.hero_primary_href}>
                   <Link
                     className={buttonClasses({
@@ -934,8 +928,11 @@ export function HomepageView({
               </aside>
             </div>
           </div>
+          <a className="oss-scroll-cue" href="#homepage-content">Explore the club <span aria-hidden="true">↓</span></a>
         </section>
 
+        <div id="homepage-content" className="relative isolate">
+          <div aria-hidden="true" className="oss-terminal-backdrop"><TerminalBackdrop /></div>
         {content.sections
           .filter((section) => section.enabled)
           .slice()
@@ -943,8 +940,10 @@ export function HomepageView({
           .map((section) => (
             <div key={section.key}>{sections[section.key]}</div>
           ))}
+        </div>
+        <ClubIdentityTicker />
       </main>
       <SiteFooter />
-    </div>
+    </HomepageMotion>
   );
 }

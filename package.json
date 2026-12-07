@@ -20,9 +20,13 @@
     "check:migrations-safety": "node scripts/db/check-migration-rollback-safety.mjs"
   },
   "dependencies": {
+    "@gsap/react": "^2.1.2",
+    "@hugeicons/core-free-icons": "^4.4.0",
+    "@hugeicons/react": "^1.1.10",
     "@supabase/server": "^1.9.2",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
+    "gsap": "^3.15.1",
     "lucide-react": "^1.84.0",
     "next": "16.4.6",
     "pdfkit": "^0.21.0",
