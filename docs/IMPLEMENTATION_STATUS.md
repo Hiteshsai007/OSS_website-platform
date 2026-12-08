@@ -37,6 +37,15 @@ Statuses reflect verified repository work only. A route shell does not mean its 
 | Phase 4 — Community and partnerships | In Progress | Project team discussions are implemented; public forums/moderation, sponsor management and advanced analytics remain. |
 | Phase 5 — Production hardening | Not Started | Security/RLS, accessibility, performance, monitoring, backups and recovery validation. |
 
+## Governance sign-offs and Phase 1 MVP release gate
+
+Approved DPDP privacy/data-processing terms (`/privacy`), category-based
+retention windows and legal-hold rules ([`DATA_RETENTION.md`](./DATA_RETENTION.md)),
+branded event certificate layout and Core Team signatory presets, the final
+Phase 1 MVP acceptance checklist (PRD §36), and baseline KPI definitions across
+all five PRD §37 dimensions are recorded in
+[`GOVERNANCE_SIGNOFFS_AND_MVP_ACCEPTANCE.md`](./GOVERNANCE_SIGNOFFS_AND_MVP_ACCEPTANCE.md).
+
 ## Ownership decision
 
 The user explicitly requested a new public repository under the personal account `Hiteshsai007`. This differs from the PRD principle that production infrastructure be club-owned. Treat the personal repository as a development destination only; before production, transfer ownership or establish club-controlled infrastructure and access.

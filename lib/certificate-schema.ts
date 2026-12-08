@@ -1,4 +1,37 @@
 import { z } from "zod";
+import { CORE_TEAM_ROSTER, type CoreTeamRole } from "@/lib/core-team-roster";
+
+export const OFFICIAL_CERTIFICATE_ISSUER = "Open Source Software Club, SVIT";
+export const OFFICIAL_CERTIFICATE_SUBTITLE =
+  "Sai Vidya Institute of Technology · Bengaluru";
+export const OFFICIAL_CERTIFICATE_ACCENT_COLOR = "#2da44e";
+
+export interface ApprovedCertificateSignatory {
+  id: string;
+  name: string;
+  role: CoreTeamRole;
+  title: string;
+}
+
+export const APPROVED_CERTIFICATE_SIGNATORIES: readonly ApprovedCertificateSignatory[] =
+  CORE_TEAM_ROSTER.filter(
+    (entry): entry is typeof entry & { name: string } =>
+      typeof entry.name === "string" && entry.name.trim().length > 0,
+  ).map((entry) => ({
+    id: entry.id,
+    name: entry.name,
+    role: entry.role,
+    title: `${entry.role}, Open Source Software Club`,
+  }));
+
+export const DEFAULT_CERTIFICATE_SIGNATORY: ApprovedCertificateSignatory =
+  APPROVED_CERTIFICATE_SIGNATORIES.find((entry) => entry.role === "President") ??
+  APPROVED_CERTIFICATE_SIGNATORIES[0] ?? {
+    id: "club-president",
+    name: "B V HITESH SAI",
+    role: "President",
+    title: "President, Open Source Software Club",
+  };
 
 export const certificateEligibilityConditions = [
   "attendance",
@@ -7,27 +40,59 @@ export const certificateEligibilityConditions = [
 
 const certificateColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
-export const certificateTemplateInputSchema = z.object({
+const certificateEligibilityArraySchema = z
+  .array(z.enum(certificateEligibilityConditions))
+  .min(1)
+  .max(2)
+  .refine((conditions) => new Set(conditions).size === conditions.length);
+
+const storedCertificateTemplateFields = {
   title: z.string().trim().min(1).max(120),
   issuer_name: z.string().trim().min(1).max(120),
   signatory_name: z.string().trim().max(120),
   signatory_title: z.string().trim().max(120),
   accent_color: certificateColor,
-  eligibility_conditions: z
-    .array(z.enum(certificateEligibilityConditions))
-    .min(1)
-    .max(2)
-    .refine((conditions) => new Set(conditions).size === conditions.length),
+  eligibility_conditions: certificateEligibilityArraySchema,
+};
+
+export const certificateTemplateInputSchema = z.object({
+  ...storedCertificateTemplateFields,
+  signatory_name: z
+    .string()
+    .trim()
+    .min(1, "Enter an authorized signatory name before saving the certificate template.")
+    .max(120),
+  signatory_title: z
+    .string()
+    .trim()
+    .min(1, "Enter the authorized signatory title before saving the certificate template.")
+    .max(120),
 });
 
-export const certificateTemplateSchema = certificateTemplateInputSchema.extend({
+export const certificateTemplateSchema = z.object({
+  ...storedCertificateTemplateFields,
   id: z.string().uuid(),
   event_id: z.string().uuid(),
   created_at: z.string().datetime({ offset: true }),
   updated_at: z.string().datetime({ offset: true }),
 });
 
-export const certificateTemplateSnapshotSchema = certificateTemplateInputSchema;
+export const certificateTemplateSnapshotSchema = z.object(
+  storedCertificateTemplateFields,
+);
+
+export function hasApprovedSignatoryDetails(
+  template:
+    | Pick<z.infer<typeof certificateTemplateSnapshotSchema>, "signatory_name" | "signatory_title">
+    | null
+    | undefined,
+): boolean {
+  if (!template) return false;
+  return (
+    template.signatory_name.trim().length > 0 &&
+    template.signatory_title.trim().length > 0
+  );
+}
 
 export const certificateSchema = z.object({
   id: z.string().uuid(),
