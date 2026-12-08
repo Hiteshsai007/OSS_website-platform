@@ -38,6 +38,11 @@ const workspace = {
 
 const BASE = "/projects/club/repositories/website";
 
+/** Mirrors the component's humanised fallback for unknown filter values. */
+function humanised(value: string): string {
+  return value.replaceAll("_", " ").replaceAll("  ", " ").trim() || value;
+}
+
 describe("issue list filter query contract", () => {
   it("keeps the plain list URL when nothing is filtered", () => {
     expect(buildIssueFilterHref(BASE, filters())).toBe(`${BASE}/issues`);
@@ -191,6 +196,16 @@ describe("describeActiveIssueFilters", () => {
       workspace,
     );
     expect(chips.map((chip) => chip.valueLabel)).toEqual(["gone-label", "gone-milestone"]);
+  });
+
+  it("never resolves query-string keys from Object.prototype", () => {
+    for (const status of ["__proto__", "constructor", "toString", "hasOwnProperty"]) {
+      const chips = describeActiveIssueFilters(filters({ status }), workspace);
+      expect(chips).toHaveLength(1);
+      expect(typeof chips[0]?.valueLabel).toBe("string");
+      // Falls back to humanised text rather than leaking an object.
+      expect(chips[0]?.valueLabel).toBe(humanised(status));
+    }
   });
 
   it("gives every chip a screen-reader removal label", () => {

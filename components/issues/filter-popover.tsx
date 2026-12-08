@@ -20,6 +20,12 @@ export function FilterPopover({
   activeCount = 0,
   panelLabel,
   panelClassName,
+  /**
+   * Which trigger edge the panel is anchored to. `left` suits the first
+   * trigger in a row; triggers further along open from their `right` edge so
+   * the 288px panel grows leftwards and stays on screen.
+   */
+  panelAlign = "left",
   initiallyOpen = false,
   onOpenChange,
   children,
@@ -31,6 +37,7 @@ export function FilterPopover({
   activeCount?: number;
   panelLabel?: string;
   panelClassName?: string;
+  panelAlign?: "left" | "right";
   initiallyOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   children: React.ReactNode;
@@ -76,6 +83,18 @@ export function FilterPopover({
     };
   }, [open]);
 
+  /**
+   * Focus leaving the disclosure closes it. This listens on the container, not
+   * the panel, so tabbing backwards out of the trigger (Shift+Tab past it) is
+   * detected too; `relatedTarget` keeps focus movement between the trigger and
+   * the panel from closing the menu the user is still using.
+   */
+  function handleFocusDeparture(event: React.FocusEvent<HTMLDivElement>) {
+    if (!containerRef.current?.contains(event.relatedTarget as Node | null)) {
+      setOpen(false);
+    }
+  }
+
   function handlePanelKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== "Escape") return;
     event.stopPropagation();
@@ -83,14 +102,8 @@ export function FilterPopover({
     triggerRef.current?.focus();
   }
 
-  function handlePanelBlur(event: React.FocusEvent<HTMLDivElement>) {
-    if (!containerRef.current?.contains(event.relatedTarget as Node | null)) {
-      setOpen(false);
-    }
-  }
-
   return (
-    <div className="relative" ref={containerRef}>
+    <div className="relative" onBlur={handleFocusDeparture} ref={containerRef}>
       <button
         aria-controls={open ? panelId : undefined}
         aria-expanded={open}
@@ -121,11 +134,15 @@ export function FilterPopover({
         <div
           aria-label={panelLabel ?? `${triggerLabel} filters`}
           className={cn(
-            "absolute left-0 z-30 mt-2 w-72 rounded-lg border border-border bg-surface-elevated p-3 shadow-[var(--shadow-elevated)]",
+            // Anchored to the trigger edge but always clamped to the viewport.
+            // `w-72` plus `left-0` overflows once the trigger is not first in
+            // its wrapped row, so later triggers anchor to their right edge and
+            // `max-w` keeps every panel inside a 320px screen.
+            "absolute top-full z-30 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-surface-elevated p-3 shadow-[var(--shadow-elevated)]",
+            panelAlign === "right" ? "right-0" : "left-0",
             panelClassName,
           )}
           id={panelId}
-          onBlur={handlePanelBlur}
           onKeyDown={handlePanelKeyDown}
           ref={panelRef}
           role="group"

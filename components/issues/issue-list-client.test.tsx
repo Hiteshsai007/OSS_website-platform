@@ -527,6 +527,80 @@ describe("IssueListClient filter section", () => {
     });
   });
 
+  it("closes a menu when focus leaves the trigger/panel pair backwards", () => {
+    renderList();
+
+    const trigger = screen.getByRole("button", { name: "Type filters" });
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("combobox", { name: "Issue type" })).toBeInTheDocument();
+
+    // Shift+Tab back to the trigger keeps the panel open...
+    const panelControl = screen.getByRole("combobox", { name: "Issue type" });
+    fireEvent.focus(trigger, { relatedTarget: panelControl });
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+    // ...but tabbing past the trigger leaves the whole disclosure behind.
+    fireEvent.focus(trigger, { relatedTarget: null });
+    fireEvent.blur(trigger, { relatedTarget: null });
+    expect(screen.queryByRole("combobox", { name: "Issue type" })).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("saves the visible search draft, including text that was not submitted yet", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: true }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      renderList({ filters: { ...FILTERS, issue_type: "bug" } });
+
+      fireEvent.change(screen.getByRole("searchbox", { name: "Search issues" }), {
+        target: { value: "timeout" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save current query" }));
+      fireEvent.change(screen.getByLabelText("Query name"), { target: { value: "Timeouts" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save query" }));
+
+      await screen.findByText("Saved query created.");
+
+      const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as { body: string }).body);
+      expect(body.filter_spec).toMatchObject({ q: "timeout", issue_type: "bug" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps panels inside the viewport and wraps the toolbar at narrow widths", () => {
+    renderList();
+
+    // The toolbar and its rows must wrap rather than overflow horizontally.
+    const section = screen.getByRole("region", { name: "Filter issues" });
+    expect(section.querySelector(".flex-wrap")).not.toBeNull();
+
+    const search = screen.getByRole("searchbox", { name: "Search issues" });
+    expect(search.parentElement?.className).toContain("min-w-48");
+
+    // Panels are clamped to the viewport, and only the first trigger anchors
+    // to its left edge; later triggers grow leftwards to stay on screen.
+    const firstTrigger = screen.getByRole("button", { name: "Type filters" });
+    const laterTrigger = screen.getByRole("button", { name: "Sort order" });
+
+    fireEvent.click(firstTrigger);
+    const firstPanel = screen.getByRole("group", { name: "Type filters" });
+    expect(firstPanel.className).toContain("max-w-[calc(100vw-2rem)]");
+    expect(firstPanel.className).toContain("left-0");
+    expect(firstPanel.className).not.toContain("right-0");
+
+    fireEvent.click(laterTrigger);
+    const laterPanel = screen.getByRole("group", { name: "Sort filters" });
+    expect(laterPanel.className).toContain("max-w-[calc(100vw-2rem)]");
+    expect(laterPanel.className).toContain("right-0");
+    expect(laterPanel.className).not.toContain("left-0");
+  });
+
   it("only shows pagination when there is more than one page", () => {
     renderList({ total: 50 });
     expect(screen.queryByRole("navigation", { name: "Issue list pagination" })).not.toBeInTheDocument();

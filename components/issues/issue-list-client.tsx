@@ -193,7 +193,9 @@ export function IssueListClient({
           name: filterName.trim(),
           visibility: filterVisibility,
           filter_spec: {
-            q: currentFilters.q,
+            // Save what the visitor can see: an unsent draft would otherwise be
+            // stored as the older URL value and silently lost on reapply.
+            q,
             status,
             issue_type: issueType,
             priority,
@@ -318,6 +320,7 @@ export function IssueListClient({
                   activeCount={(priority !== "all" ? 1 : 0) + (severity !== "all" ? 1 : 0)}
                   isActive={priorityFilterActive}
                   label="Priority and severity filters"
+                  panelAlign="right"
                   triggerIcon={<Filter aria-hidden="true" className="size-3.5" />}
                   triggerLabel="Priority"
                 >
@@ -362,6 +365,7 @@ export function IssueListClient({
                 }
                 isActive={peopleFilterActive || labelId !== "all"}
                 label="People, label, and milestone filters"
+                panelAlign="right"
                 triggerIcon={<Tag aria-hidden="true" className="size-3.5" />}
                 triggerLabel="More filters"
               >
@@ -437,6 +441,7 @@ export function IssueListClient({
                 activeCount={sort !== DEFAULT_ISSUE_SORT ? 1 : 0}
                 isActive={sort !== DEFAULT_ISSUE_SORT}
                 label="Sort order"
+                panelAlign="right"
                 triggerIcon={<ChevronDown aria-hidden="true" className="size-3.5" />}
                 triggerLabel="Sort"
               >

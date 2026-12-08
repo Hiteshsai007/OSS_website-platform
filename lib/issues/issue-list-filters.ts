@@ -101,7 +101,18 @@ export const issueStatusLabels: Record<string, string> = {
 };
 
 function optionLabel(options: IssueFilterMenuOption[], value: string): string {
-  return options.find((option) => option.value === value)?.label ?? value.replaceAll("_", " ");
+  return options.find((option) => option.value === value)?.label ?? humaniseFilterValue(value);
+}
+
+/** Turns a raw filter value into readable text without ever leaking an object. */
+function humaniseFilterValue(value: string): string {
+  return value.replaceAll("_", " ").replaceAll("  ", " ").trim() || value;
+}
+
+function statusLabel(value: string): string {
+  // `status` comes straight from the query string, so `?status=__proto__`
+  // would otherwise resolve to Object.prototype and render as an object.
+  return Object.hasOwn(issueStatusLabels, value) ? issueStatusLabels[value] : humaniseFilterValue(value);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -192,7 +203,7 @@ export function describeActiveIssueFilters(
   // Open and closed are the list's primary views and already visible as pressed
   // tabs, so only a widened "all issues" state is worth calling out as a filter.
   if (filters.status && filters.status !== "open_state" && filters.status !== "closed_state") {
-    push("status", "Status", issueStatusLabels[filters.status] ?? optionLabel([], filters.status));
+    push("status", "Status", statusLabel(filters.status));
   }
   if (filters.issue_type !== "all") {
     push("issue_type", "Type", optionLabel(issueTypeOptions, filters.issue_type));
