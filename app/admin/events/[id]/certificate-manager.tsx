@@ -1,17 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import {
   issueEventCertificateAction,
   revokeEventCertificateAction,
   saveCertificateTemplateAction,
   type EventActionState,
 } from "@/app/admin/events/actions";
-import { type Certificate, type CertificateHistoryEntry, type CertificateTemplate } from "@/lib/certificate-schema";
+import {
+  APPROVED_CERTIFICATE_SIGNATORIES,
+  DEFAULT_CERTIFICATE_SIGNATORY,
+  OFFICIAL_CERTIFICATE_ACCENT_COLOR,
+  OFFICIAL_CERTIFICATE_ISSUER,
+  type Certificate,
+  type CertificateHistoryEntry,
+  type CertificateTemplate,
+} from "@/lib/certificate-schema";
 import { registrationStatuses } from "@/lib/event-schema";
 
 const initialState: EventActionState = {};
+const CUSTOM_SIGNATORY_OPTION = "custom";
 
 type CertificateRegistration = {
   id: string;
@@ -46,11 +55,15 @@ export function CertificateManager({
     <section aria-labelledby="event-certificates-heading" className="mt-10">
       <h2 className="text-xl font-semibold" id="event-certificates-heading">Certificates</h2>
       <p className="mt-2 text-sm text-[var(--muted)]">
-        Configure the certificate appearance and eligibility rules, then issue certificates to qualifying participants.
+        Configure the official club certificate branding, authorized signatory details, and eligibility rules before issuing certificates.
         Current rules support attendance and organizer-approved registration; all selected rules must be met.
       </p>
 
-      <CertificateTemplateForm eventId={eventId} template={template} />
+      <CertificateTemplateForm
+        eventId={eventId}
+        key={template?.updated_at ?? "new-template"}
+        template={template}
+      />
 
       <h3 className="mt-8 text-lg font-semibold">Participant eligibility and issuance</h3>
       {registrations.length === 0 ? (
@@ -98,6 +111,14 @@ export function CertificateManager({
   );
 }
 
+function resolvePresetId(signatoryName: string, signatoryTitle: string): string {
+  const match = APPROVED_CERTIFICATE_SIGNATORIES.find(
+    (entry) =>
+      entry.name === signatoryName.trim() && entry.title === signatoryTitle.trim(),
+  );
+  return match ? match.id : CUSTOM_SIGNATORY_OPTION;
+}
+
 function CertificateTemplateForm({
   eventId,
   template,
@@ -109,18 +130,98 @@ function CertificateTemplateForm({
   const [state, formAction, pending] = useActionState(action, initialState);
   const conditions = template?.eligibility_conditions ?? ["attendance"];
 
+  const initialSignatoryName = template
+    ? template.signatory_name
+    : DEFAULT_CERTIFICATE_SIGNATORY.name;
+  const initialSignatoryTitle = template
+    ? template.signatory_title
+    : DEFAULT_CERTIFICATE_SIGNATORY.title;
+
+  const [signatoryName, setSignatoryName] = useState(initialSignatoryName);
+  const [signatoryTitle, setSignatoryTitle] = useState(initialSignatoryTitle);
+  const selectedPreset = resolvePresetId(signatoryName, signatoryTitle);
+
+  function handlePresetChange(presetId: string) {
+    if (presetId === CUSTOM_SIGNATORY_OPTION) return;
+    const preset = APPROVED_CERTIFICATE_SIGNATORIES.find(
+      (entry) => entry.id === presetId,
+    );
+    if (!preset) return;
+    setSignatoryName(preset.name);
+    setSignatoryTitle(preset.title);
+  }
+
   return (
     <form action={formAction} className="mt-5 grid gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:grid-cols-2">
-      <h3 className="text-lg font-semibold sm:col-span-2">Certificate template</h3>
-      <Field defaultValue={template?.title ?? "Certificate of Participation"} label="Certificate title" name="title" maxLength={120} required />
-      <Field defaultValue={template?.issuer_name ?? "Open Source Software Club"} label="Issuing organization" name="issuer_name" maxLength={120} required />
-      <Field defaultValue={template?.signatory_name ?? ""} label="Signatory name" name="signatory_name" maxLength={120} />
-      <Field defaultValue={template?.signatory_title ?? ""} label="Signatory title" name="signatory_title" maxLength={120} />
+      <div className="sm:col-span-2">
+        <h3 className="text-lg font-semibold">Certificate template &amp; signatory</h3>
+        <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
+          Generated PDFs embed the official OSS Club emblem, institutional SVIT header, unique{" "}
+          <span className="font-mono">OSS-YYYY</span> certificate identifier, and QR verification link.
+          Select an approved Core Team signatory below or enter an authorized event co-signatory.
+        </p>
+      </div>
+      <Field
+        defaultValue={template?.title ?? "Certificate of Participation"}
+        label="Certificate title"
+        maxLength={120}
+        name="title"
+        required
+      />
+      <Field
+        defaultValue={template?.issuer_name ?? OFFICIAL_CERTIFICATE_ISSUER}
+        label="Issuing organization"
+        maxLength={120}
+        name="issuer_name"
+        required
+      />
+      <label className="block sm:col-span-2">
+        <span className="text-sm font-medium">Official club signatory preset</span>
+        <select
+          className="mt-2 h-11 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 text-sm"
+          onChange={(event) => handlePresetChange(event.target.value)}
+          value={selectedPreset}
+        >
+          {APPROVED_CERTIFICATE_SIGNATORIES.map((entry) => (
+            <option key={entry.id} value={entry.id}>
+              {entry.name} — {entry.title}
+            </option>
+          ))}
+          <option value={CUSTOM_SIGNATORY_OPTION}>
+            Custom authorized signatory
+          </option>
+        </select>
+        <span className="mt-1 block text-xs text-[var(--muted)]">
+          Faculty Coordinator co-signatory presets remain withheld until official institutional appointment.
+        </span>
+      </label>
+      <label className="block">
+        <span className="text-sm font-medium">Signatory name</span>
+        <input
+          className="mt-2 h-11 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 text-sm"
+          maxLength={120}
+          name="signatory_name"
+          onChange={(event) => setSignatoryName(event.target.value)}
+          required
+          value={signatoryName}
+        />
+      </label>
+      <label className="block">
+        <span className="text-sm font-medium">Signatory title</span>
+        <input
+          className="mt-2 h-11 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 text-sm"
+          maxLength={120}
+          name="signatory_title"
+          onChange={(event) => setSignatoryTitle(event.target.value)}
+          required
+          value={signatoryTitle}
+        />
+      </label>
       <label className="block">
         <span className="text-sm font-medium">Accent color</span>
         <input
           className="mt-2 h-11 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-2"
-          defaultValue={template?.accent_color ?? "#2da44e"}
+          defaultValue={template?.accent_color ?? OFFICIAL_CERTIFICATE_ACCENT_COLOR}
           name="accent_color"
           type="color"
         />

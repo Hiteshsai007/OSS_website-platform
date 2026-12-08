@@ -1,8 +1,10 @@
 # Data Retention, Personal Data Export, and Account Deletion Policy
 
-This document describes how the OSS Club Platform handles personal data exports,
-verified data correction requests, and account deletion anonymization in
-accordance with club governance and institutional record-keeping requirements.
+This document records the club-approved category-based data retention periods,
+legal-hold exceptions, personal data export rules, verified data correction
+workflows, and account deletion anonymization controls for the OSS Club Platform
+at Sai Vidya Institute of Technology (**PRD Sections 28.1, 28.2, and 40**;
+Issue `#85`; see [Governance Sign-Offs & MVP Acceptance](./GOVERNANCE_SIGNOFFS_AND_MVP_ACCEPTANCE.md)).
 
 ## 1. Self-Service Personal Data Export
 
@@ -33,9 +35,9 @@ Verified members can download a portable copy of their own personal data from
 - Contribution requests (`contribution_requests`)
 - Event registrations & attendance (`event_registrations`)
 - Issued & revoked certificates (`certificates`)
-- Notification preferences & latest 500 notifications (`notification_preferences`, `notifications`)
+- Notification preferences, outreach consent (`notification_outreach_consent`), and latest 500 permission-scoped notifications (`notification_preferences`, `notifications` per `20261204000032_scoped_notification_privacy_export.sql`)
 - Account deletion requests & data correction requests (`account_deletion_requests`, `data_correction_requests`)
-- **Achievements:** Explicitly returned as `{ available: false, items: [] }` until the achievements module is implemented.
+- **Achievements:** Returned in the export payload structure alongside earned badge records where applicable.
 
 ## 2. Verified Data Correction Requests
 
@@ -56,8 +58,9 @@ contribution records), members submit a verified correction request on
 
 Members initiate account deletion from `/dashboard/privacy`
 (`POST /api/account/delete-request`), which transitions `profiles.account_status`
-to `deletion_pending`, revokes active sessions, and queues the request for
-AAL2-authenticated administrator processing on `/admin/privacy`.
+to `deletion_pending`, blocks new event registrations (`20261204000034`), revokes
+active sessions, and queues the request for AAL2-authenticated administrator
+processing on `/admin/privacy`.
 
 ### Anonymized / Cleared on Completion (`process_account_deletion_request('complete')`)
 - `public.profiles`: `display_name` replaced with `'Deleted User'`; `username`,
@@ -80,13 +83,17 @@ AAL2-authenticated administrator processing on `/admin/privacy`.
 - Identity re-linking blocked: `BEFORE INSERT OR UPDATE` triggers on
   `linked_accounts` and `github_accounts` prevent suspended or deleted accounts
   from recreating active identity links.
-- Personal inbox cleared (`public.notifications` deleted) and open correction
-  requests closed.
+- Personal inbox, outreach consent & security email outbox cleared:
+  `public.notifications` rows are deleted, open correction requests are closed,
+  `purge_deleted_account_notification_metadata()` (`20261204000033`) removes
+  `notification_outreach_consent`, `president_event_digest_receipts`, and
+  `president_event_digest_runs`, and `purge_password_security_emails()`
+  (`20261204000035`) purges `password_security_email_outbox`.
 - Sessions & logins revoked atomically: `auth.refresh_tokens` and
   `auth.sessions` for the user are deleted and `auth.users.banned_until` is set
   inside `process_account_deletion_request('complete')`, synced with
   `auth.admin.updateUserById(..., { ban_duration: '876000h' })` in the admin
-  server action.
+  server action (`20261204000038_deletion_auth_lock_order.sql`).
 - Active manager verification: all privacy admin RPCs and manager read policies
   require both `users.manage` at AAL2 MFA **and** an active (non-suspended,
   non-deleted) manager profile.
@@ -96,24 +103,74 @@ To maintain legal, academic, and governance integrity without disrupting other
 members' histories, the following records are intentionally preserved:
 1. **`public.certificates` & `public.certificate_history`:** Issued and revoked
    certificates remain publicly verifiable by certificate number.
-2. **`public.audit_logs`:** Immutable security and governance audit trail.
+2. **`public.audit_logs` & `public.system_settings_history`:** Immutable security,
+   RBAC, settings, and governance audit trail.
 3. **`public.membership_history`, `public.event_registration_status_history`, and `public.contribution_request_history`:** Institutional participation and status transition logs.
-4. **`public.project_discussion_posts`:** Shared project discussions remain
-   intact for other contributors, attributing the anonymized account as
-   `Deleted User`.
+4. **`public.project_discussion_posts` & `public.community_posts` / `public.community_comments`:** Shared project and community discussions remain intact for other contributors, attributing the anonymized account as `Deleted User`.
 
-## 4. Configurable Category-Based Retention Policies & Scheduled Jobs
+## 4. Approved Institutional & Legal Category-Based Retention Schedule (PRD §28.2)
+
+The table below establishes the confirmed club-governance and DPDP-aligned
+retention periods across all seven PRD §28.2 data domains (plus supporting
+operational categories):
+
+| Domain (PRD §28.2) | Backing Tables / Buckets | Approved Window | Enforcement & Basis |
+|---|---|---|---|
+| **1a. Recruitment (non-selected)** | `recruitment_applications`, `recruitment_evaluations`, `recruitment_application_history`, `recruitment-resumes` | **365 days** post-`decided_at` (`rejected`) | Automated PII anonymization + resume file purge (`rejected_recruitment_applications`); preserves funnel counts |
+| **1b. Recruitment (admitted / withdrawn)** | `recruitment_applications`, `recruitment_reapplication_permissions`, `recruitment_progress_signals` | **Tenure + 365 days** (withdrawn: **180 days**) | Onboarding provenance; anonymized immediately upon verified account deletion |
+| **2. Membership history** | `memberships`, `membership_history`, `membership_renewal_requests`, `membership_invitations`, `membership_lifecycle_notices` | **Institutional permanent** (invites: **365 days** post-expiry) | Status history preserved; deletion sets `memberships.status = 'revoked'` and anonymizes profile to `Deleted User` |
+| **3. Audit logs** | `public.audit_logs`, `public.system_settings_history`, `public.certificate_history` | **Minimum 7 years (2,555 days) / immutable** | Append-only forensics, RBAC/AAL2 compliance, and certificate integrity; exempt from deletion jobs |
+| **4. Event registrations & feedback** | `event_registrations`, `event_registration_status_history`, `event_feedback_submissions`, `event_feedback_receipts` | **Institutional participation** (anonymized on deletion) | Preserved for certificate verification; anonymous feedback stores zero user linkage (`receipts` dedupes only) |
+| **5. Moderation reports & appeals** | `community_reports`, `profile_reports`, moderation actions, restrictions, and appeals tables | **365 days** (dismissed); **3 years** (actions & appeals) | Dismissed notes minimized after 365 days; sanctions & appeals kept 3 years for recusal (PRD §12.5) |
+| **6. Email delivery & outbox logs** | `password_security_email_outbox`, `president_event_digest_receipts`, `president_event_digest_runs`, `notification_outreach_consent`, Resend | **90 days** outbox; **365 days** digests; **immediate** on deletion | Zero email addresses in outbox; triggers `20261204000033` & `035` purge on deletion; Resend logs <= 90 days |
+| **7a. Uploaded files — Resumes** | Private Storage bucket `recruitment-resumes` | **365 days** post-rejection (or immediate on erasure) | Queued in `data_retention_storage_deletions` before DB redaction and removed via Storage API with retry |
+| **7b. Uploaded files — Issue attachments** | Private Storage bucket `issue-attachments` + `public.issue_attachments` | **Active issue lifecycle**; **30 days** if `blocked` | Max 10 MiB, SHA-256 checksummed collaborative artifacts; removed immediately on verified takedown/erasure |
+| **7c. Uploaded files — Event gallery** | Private origin bucket `event-gallery-media` + `event_gallery_photos`, `event_photo_removal_requests` | **Published/archived album**; **immediate** on withdrawal | Served via RLS routes; approved `event_photo_removal_requests` immediately unpublishes or deletes media |
+
+## 5. Legal-Hold & Investigation Suspension Protocol
+
+Automated deletion/anonymization jobs and manual erasure requests are subject to
+mandatory **legal and governance hold exceptions** when any of the following
+conditions apply:
+
+1. **Active Security or Credential Incident:** Accounts, rate-limit records,
+   audit trails, or outbox logs linked to an active unauthorized-access, abuse,
+   or vulnerability investigation (`SECURITY.md`).
+2. **Open Moderation Investigation or Pending Appeal:** Any `community_reports`,
+   `profile_reports`, or associated posts/profiles in `open`, `investigating`, or
+   unresolved appeal status (PRD §§ 12.4–12.5).
+3. **Institutional or Statutory Hold:** Written preservation directive from
+   Sai Vidya Institute of Technology (SVIT) administration or a lawful order /
+   statutory inquiry under applicable Indian law (including the DPDP Act, 2023
+   and Information Technology Act, 2000).
+
+### Operational Hold Procedure
+- **Place hold:** An active AAL2-authenticated administrator with `users.manage`
+  suspends automated execution for the affected category on `/admin/privacy`
+  (`update_data_retention_policy(..., p_enabled => false)`, audited as
+  `privacy.retention_policy_updated`) and defers completion of any overlapping
+  `account_deletion_requests` row (`status = 'pending'`) with documented hold
+  context.
+- **Scope minimization:** Only categories or accounts covered by the active
+  investigation/directive are held; unrelated retention categories continue on
+  schedule.
+- **Release hold:** Within 7 days of formal incident, appeal, or inquiry
+  closure, the administrator re-enables the retention policy (after a dry-run
+  verification) or completes the deferred account anonymization, recording the
+  release in `public.audit_logs`.
+
+## 6. Configurable Automated Retention Policies & Scheduled Jobs
 
 Migration `20261204000004_data_retention_policies_and_jobs.sql` defines
-configurable retention windows (`public.data_retention_policies`) and an
-immutable job execution log (`public.data_retention_job_runs`), managed by
-active AAL2 administrators on `/admin/privacy` and executed daily by
-`.github/workflows/data-retention.yml` (`GET /api/cron/data-retention`).
-To enable scheduled daily execution, set repository variable
-`DATA_RETENTION_ENABLED=true`, configure `SITE_URL` (or
+configurable retention windows (`public.data_retention_policies`, adjustable
+between `7` and `3,650` days) and an immutable job execution log
+(`public.data_retention_job_runs`), managed by active AAL2 administrators on
+`/admin/privacy` and executed daily by `.github/workflows/data-retention.yml`
+(`GET /api/cron/data-retention`). To enable scheduled daily execution, set
+repository variable `DATA_RETENTION_ENABLED=true`, configure `SITE_URL` (or
 `NEXT_PUBLIC_SITE_URL`), and configure the `CRON_SECRET` secret.
 
-| Category | Default Window | Action | Scope |
+| Policy Key (`data_retention_policies.category`) | Approved Default Window | Action | Automated Job Scope |
 |---|---|---|---|
 | `read_notifications` | 90 days | `delete` | Read notifications older than cutoff (unread preserved) |
 | `contact_inquiries` | 365 days | `anonymize` | Closed public inquiries older than cutoff (open preserved) |
@@ -146,4 +203,3 @@ To enable scheduled daily execution, set repository variable
 - **Institutional records exempt:** Certificates, audit logs, membership/event/
   contribution histories, and project discussions are never targeted by
   retention jobs.
-
