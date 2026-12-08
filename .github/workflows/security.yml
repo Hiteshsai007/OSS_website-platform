@@ -96,21 +96,24 @@ jobs:
   # ---------------------------------------------------------------------------
   # Required check: "Dependency Review"
   #
-  # Only runs on pull requests — there is no diff to review on a push.
+  # Runs on every trigger so the required status check never appears as
+  # "skipped" on push/schedule/manual runs and the weekly cron actually audits
+  # the lockfile:
   #
-  # Two things gate this job, and both are reported as notices rather than
-  # skips, because a skipped check cannot be a required status check:
-  #
-  #   1. There must be a dependency manifest. Until Phase 0 scaffolding lands
-  #      there are literally no dependencies to review.
-  #   2. The GitHub dependency graph must be enabled. When it is not, the
-  #      action fails with an opaque "not supported on this repository" error,
-  #      so we check first and say exactly what to enable and where.
+  #   1. On pull_request, when GitHub's dependency graph is enabled, runs
+  #      actions/dependency-review-action (moderate+ advisories and AGPL-3.0
+  #      license gate) plus pnpm audit.
+  #   2. On canonical upstream pull_request runs (fork == false), a disabled
+  #      dependency graph is a hard error so branch protection cannot silently
+  #      degrade. On contributor forks (where GitHub disables the dependency
+  #      graph by default), falls back to blocking `pnpm audit --audit-level
+  #      moderate` + manifest AGPL-3.0 verification until enabled on the fork.
+  #   3. On push, schedule, and workflow_dispatch, audits pnpm-lock.yaml via
+  #      pnpm audit.
   # ---------------------------------------------------------------------------
   dependency-review:
     name: Dependency Review
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
     # `comment-summary-in-pr: always` posts the summary on the pull request,
     # which the default read-only token cannot do.
     permissions:
@@ -134,22 +137,30 @@ jobs:
           fi
 
       - name: Verify the dependency graph is enabled
-        if: steps.detect.outputs.deps == 'true'
+        id: graph
+        if: steps.detect.outputs.deps == 'true' && github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          IS_FORK: ${{ github.event.repository.fork }}
         run: |
           # The asynchronous SBOM endpoint returns 404 when the dependency
           # graph is off. The legacy export endpoint was retired in November
           # 2026, so use the report-generation endpoint as the availability
           # check before running Dependency Review.
-          if ! gh api "repos/${{ github.repository }}/dependency-graph/sbom/generate-report" >/dev/null 2>&1; then
+          if gh api "repos/${REPO}/dependency-graph/sbom/generate-report" >/dev/null 2>&1; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Dependency graph is enabled."
+          elif [ "${IS_FORK}" = "true" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::The GitHub dependency graph is disabled by default on fork '${REPO}'. Falling back to blocking 'pnpm audit --audit-level moderate' and manifest license checks; enable Settings → Code security → Dependency graph on the fork to run GitHub's SBOM Dependency Review API."
+          else
             echo "::error::The GitHub dependency graph is disabled for this repository, so 'Dependency Review' cannot run. Enable it at Settings → Code security → Dependency graph."
             exit 1
           fi
-          echo "Dependency graph is enabled."
 
       - name: Review dependency changes
-        if: steps.detect.outputs.deps == 'true'
+        if: steps.detect.outputs.deps == 'true' && github.event_name == 'pull_request' && steps.graph.outputs.enabled == 'true'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: moderate
@@ -167,11 +178,24 @@ jobs:
 
       - name: Audit the dependency tree
         if: steps.detect.outputs.deps == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GRAPH_ENABLED: ${{ steps.graph.outputs.enabled }}
         run: |
-          # High and critical only: this is a student club website, and blocking
-          # a contribution over a low-severity transitive advisory helps nobody.
-          # A failure here is a warning, not a merge blocker, because the
-          # Dependency Review action above is the authoritative gate.
-          pnpm audit --audit-level high || {
-            echo "::warning::'pnpm audit' reported high or critical advisories. Update the dependency or document the exception."
-          }
+          if [ "${EVENT_NAME}" = "pull_request" ] && [ "${GRAPH_ENABLED}" != "true" ]; then
+            # Fork PR fallback when GitHub's dependency graph is off: enforce
+            # the same moderate+ advisory threshold and AGPL-3.0 license block
+            # directly against package.json / pnpm-lock.yaml.
+            if grep -Eiq 'AGPL-3\.0' package.json pnpm-lock.yaml; then
+              echo "::error::Disallowed AGPL-3.0 license detected in dependency manifests."
+              exit 1
+            fi
+            pnpm audit --audit-level moderate
+          else
+            # High and critical only when Dependency Review already ran (or on
+            # push/scheduled sweeps): blocking over a low-severity transitive
+            # advisory helps nobody.
+            pnpm audit --audit-level high || {
+              echo "::warning::'pnpm audit' reported high or critical advisories. Update the dependency or document the exception."
+            }
+          fi
