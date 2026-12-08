@@ -1,7 +1,7 @@
 begin;
 \ir helpers/rbac-fixtures.inc
 
-select plan(25);
+select plan(27);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -83,6 +83,49 @@ insert into public.certificate_templates (
   '22410000-0000-0000-0000-000000000001',
   'Certificate of Participation', 'Open Source Software Club',
   'Club President', 'President', array['attendance', 'registration_approval']::text[]
+);
+
+insert into public.events (
+  id, slug, title, summary, starts_at, ends_at, status
+) values (
+  '22410000-0000-0000-0000-000000000002',
+  'unsigned-certificate-event', 'Unsigned Certificate Event', 'Legacy template missing signatory details.',
+  now() - interval '3 hours', now() - interval '1 hour', 'completed'
+);
+
+insert into public.event_registrations (
+  id, event_id, user_id, status, reviewed_by, reviewed_at
+) values (
+  '32410000-0000-0000-0000-000000000004',
+  '22410000-0000-0000-0000-000000000002',
+  '89410000-0000-0000-0000-000000000002',
+  'attended',
+  '89410000-0000-0000-0000-000000000001',
+  now() - interval '2 hours'
+);
+
+insert into public.certificate_templates (
+  event_id, title, issuer_name, signatory_name, signatory_title, eligibility_conditions
+) values (
+  '22410000-0000-0000-0000-000000000002',
+  'Certificate of Participation', 'Open Source Software Club',
+  '   ', '', array['attendance']::text[]
+);
+
+insert into public.certificates (
+  id, certificate_number, event_id, registration_id, user_id,
+  participant_name, event_title, event_starts_at, template_snapshot, issued_by
+) values (
+  '42410000-0000-0000-0000-000000000099',
+  'OSS-2025-00000000000000000000000000000099',
+  '22410000-0000-0000-0000-000000000002',
+  '32410000-0000-0000-0000-000000000003',
+  '89410000-0000-0000-0000-000000000004',
+  'Legacy Attendee',
+  'Unsigned Certificate Event',
+  now() - interval '3 hours',
+  '{"title":"Certificate of Participation","issuer_name":"Open Source Software Club","signatory_name":"","signatory_title":"","accent_color":"#2da44e","eligibility_conditions":["attendance"]}'::jsonb,
+  '89410000-0000-0000-0000-000000000001'
 );
 
 select ok(
@@ -177,6 +220,30 @@ select throws_ok(
   '23505',
   'An active certificate already exists for this participant',
   'duplicate active certificates are prevented'
+);
+
+select throws_ok(
+  $$select public.issue_event_certificate(
+      '22410000-0000-0000-0000-000000000002',
+      '32410000-0000-0000-0000-000000000004'
+    )$$,
+  '22023',
+  'Configure official signatory name and title on the certificate template before issuing certificates',
+  'direct RPC callers cannot issue certificates when template signatory fields are empty'
+);
+
+reset role;
+
+select is(
+  (select status from public.verify_event_certificate('42410000-0000-0000-0000-000000000099')),
+  'issued',
+  'legacy certificate snapshots without signatory details remain verifiable'
+);
+
+set local role authenticated;
+select pg_temp.test_set_claims('request.jwt.claims',
+  '{"sub":"89410000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
+  true
 );
 
 select throws_ok(

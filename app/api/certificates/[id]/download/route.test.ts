@@ -1,3 +1,5 @@
+// @vitest-environment node
+import { inflateSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { GET } from "./route";
@@ -127,5 +129,71 @@ describe("GET /api/certificates/[id]/download", () => {
     expect(rawPdf.startsWith("%PDF-")).toBe(true);
     expect(rawPdf).toContain("/Count 1");
     expect((rawPdf.match(/\/Subtype \/Image/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("renders long 98-character recipient names in full on one page without ellipsis truncation", async () => {
+    const longParticipantName =
+      "Sri Venkata Narasimha Subramanya Suryanarayana Chandrashekhara Krishnamurthy Ramaswamy Iyer Junior";
+    expect(longParticipantName.length).toBe(98);
+
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({
+      auth: {
+        getUser: async () => ({ data: { user: { id: validCertificateRow.user_id } }, error: null }),
+      },
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: {
+                ...validCertificateRow,
+                participant_name: longParticipantName,
+                template_snapshot: {
+                  ...validCertificateRow.template_snapshot,
+                  title:
+                    "Certificate of Outstanding Technical Leadership and Open-Source Platform Engineering Excellence",
+                },
+              },
+              error: null,
+            }),
+          }),
+        }),
+      }),
+    } as unknown as Awaited<ReturnType<typeof createSupabaseServerClient>>);
+
+    const response = await GET(new Request("http://localhost:3000"), {
+      params: Promise.resolve({ id: certificateId }),
+    });
+
+    expect(response.status).toBe(200);
+    const bytes = Buffer.from(Array.from(new Uint8Array(await response.arrayBuffer())));
+    const rawPdf = bytes.toString("latin1");
+    expect(rawPdf).toContain("/Count 1");
+
+    const extractedLines: string[] = [];
+    let cursor = 0;
+    while ((cursor = bytes.indexOf("stream\n", cursor)) !== -1) {
+      const streamStart = cursor + 7;
+      const streamEnd = bytes.indexOf("\nendstream", streamStart);
+      if (streamEnd === -1) break;
+      try {
+        const inflated = inflateSync(bytes.subarray(streamStart, streamEnd)).toString("latin1");
+        for (const tjMatch of inflated.matchAll(/\[([^\]]+)\]\s*TJ/g)) {
+          const line = Array.from(tjMatch[1].matchAll(/<([0-9a-fA-F]+)>/g))
+            .map((hexMatch) => Buffer.from(hexMatch[1], "hex").toString("latin1"))
+            .join("");
+          extractedLines.push(line);
+        }
+      } catch {
+        // Non-Flate streams are skipped; text content stream inflates cleanly.
+      }
+      cursor = streamEnd + 10;
+    }
+
+    const extractedText = extractedLines.join("\n");
+    expect(extractedText).toContain(
+      "Sri Venkata Narasimha Subramanya Suryanarayana Chandrashekhara",
+    );
+    expect(extractedText).toContain("Krishnamurthy Ramaswamy Iyer Junior");
+    expect(extractedText).not.toContain("...");
   });
 });

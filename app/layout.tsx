@@ -11,6 +11,7 @@ const plusJakartaSans = Plus_Jakarta_Sans({
   variable: "--font-sans-family",
   subsets: ["latin"],
   weight: ["400", "500", "600"],
+  preload: false,
 });
 
 const bricolageGrotesque = Bricolage_Grotesque({

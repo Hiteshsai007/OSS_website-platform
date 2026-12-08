@@ -42,6 +42,12 @@ export function CertificateManager({
   certificates: Certificate[];
   history: CertificateHistoryEntry[];
 }) {
+  const templateSaveAction = saveCertificateTemplateAction.bind(null, eventId);
+  const [templateState, templateFormAction, templatePending] = useActionState(
+    templateSaveAction,
+    initialState,
+  );
+
   const certificateByRegistration = new Map<string, Certificate[]>();
   const certificateById = new Map(certificates.map((certificate) => [certificate.id, certificate]));
 
@@ -60,8 +66,10 @@ export function CertificateManager({
       </p>
 
       <CertificateTemplateForm
-        eventId={eventId}
+        formAction={templateFormAction}
         key={template?.updated_at ?? "new-template"}
+        pending={templatePending}
+        state={templateState}
         template={template}
       />
 
@@ -120,14 +128,16 @@ function resolvePresetId(signatoryName: string, signatoryTitle: string): string 
 }
 
 function CertificateTemplateForm({
-  eventId,
   template,
+  state,
+  formAction,
+  pending,
 }: {
-  eventId: string;
   template: CertificateTemplate | null;
+  state: EventActionState;
+  formAction: (payload: FormData) => void;
+  pending: boolean;
 }) {
-  const action = saveCertificateTemplateAction.bind(null, eventId);
-  const [state, formAction, pending] = useActionState(action, initialState);
   const conditions = template?.eligibility_conditions ?? ["attendance"];
 
   const initialSignatoryName = template
