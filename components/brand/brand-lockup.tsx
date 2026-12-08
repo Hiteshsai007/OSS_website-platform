@@ -79,8 +79,7 @@ export function HeroEmblem({ className }: { className?: string }) {
         alt="Open Source Software Club emblem"
         className="relative size-full object-contain"
         height={256}
-        priority
-        sizes="(min-width: 1024px) 208px, 192px"
+        sizes="(min-width: 1024px) 208px, (min-width: 640px) 192px, 1px"
         src="/assets/brand/logo.png"
         width={256}
       />
