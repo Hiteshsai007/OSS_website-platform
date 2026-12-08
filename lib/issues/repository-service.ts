@@ -1,7 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getGitHubUserAuthorizationStatus, type GitHubUserAuthorizationStatus } from "@/lib/github/user-app-auth";
 import type { WorkflowStatusNode, WorkflowTransitionRule } from "@/lib/issues/workflow-engine";
-import { runPublicSupabaseQuery } from "@/lib/supabase/public-fallback";
+import {
+  classifyPublicSetupError,
+  runPublicSupabaseQuery,
+  type PublicSetupIssue,
+} from "@/lib/supabase/public-fallback";
 
 export type RepositoryRecord = {
   id: string;
@@ -163,6 +167,35 @@ export type RepositoryWorkspaceContext = {
   };
 };
 
+const REPOSITORY_SELECT_COLUMNS =
+  "id, project_id, github_repository_id, owner_login, name, full_name, slug, description, html_url, default_branch, is_primary, is_private, is_archived, is_active, sync_enabled, default_workflow_id, github_last_synced_at, last_sync_status, last_sync_error";
+
+export type ListRepositoriesResult =
+  | { ok: true; repositories: RepositoryRecord[] }
+  | { ok: false; setupIssue: PublicSetupIssue | null; message: string };
+
+export async function listRepositoriesForProjectWithStatus(
+  supabase: SupabaseClient,
+  projectId: string,
+): Promise<ListRepositoriesResult> {
+  const { data, error } = await supabase
+    .from("project_repositories")
+    .select(REPOSITORY_SELECT_COLUMNS)
+    .eq("project_id", projectId)
+    .eq("is_active", true)
+    .order("is_primary", { ascending: false })
+    .order("name", { ascending: true });
+
+  if (error) {
+    return {
+      ok: false,
+      setupIssue: classifyPublicSetupError(error),
+      message: error.message,
+    };
+  }
+  return { ok: true, repositories: (data ?? []) as RepositoryRecord[] };
+}
+
 export async function listRepositoriesForProject(
   supabase: SupabaseClient | null,
   projectId: string,
@@ -174,9 +207,7 @@ export async function listRepositoriesForProject(
       run: async (client) => {
         const { data } = await client
           .from("project_repositories")
-          .select(
-            "id, project_id, github_repository_id, owner_login, name, full_name, slug, description, html_url, default_branch, is_primary, is_private, is_archived, is_active, sync_enabled, default_workflow_id, github_last_synced_at, last_sync_status, last_sync_error",
-          )
+          .select(REPOSITORY_SELECT_COLUMNS)
           .eq("project_id", projectId)
           .eq("is_active", true)
           .order("is_primary", { ascending: false })
@@ -186,35 +217,86 @@ export async function listRepositoriesForProject(
     });
   }
 
-  const { data } = await supabase
-    .from("project_repositories")
-    .select(
-      "id, project_id, github_repository_id, owner_login, name, full_name, slug, description, html_url, default_branch, is_primary, is_private, is_archived, is_active, sync_enabled, default_workflow_id, github_last_synced_at, last_sync_status, last_sync_error",
-    )
-    .eq("project_id", projectId)
-    .eq("is_active", true)
-    .order("is_primary", { ascending: false })
-    .order("name", { ascending: true });
-  return (data ?? []) as RepositoryRecord[];
+  const result = await listRepositoriesForProjectWithStatus(supabase, projectId);
+  return result.ok ? result.repositories : [];
 }
 
-export async function getRepositoryWorkspaceContext(
+export type RepositoryWorkspaceContextResult =
+  | { ok: true; workspace: RepositoryWorkspaceContext }
+  | {
+      ok: false;
+      reason: "missing_config" | "db_error" | "project_not_found" | "repository_not_found";
+      setupIssue?: PublicSetupIssue | null;
+      message?: string;
+      project?: RepositoryWorkspaceContext["project"];
+      repositories?: RepositoryRecord[];
+    };
+
+function findFirstQueryError(
+  responses: Array<{ data?: unknown; error?: { code?: string; message: string } | null } | null | undefined>,
+): { code?: string; message: string } | null {
+  for (const res of responses) {
+    if (res?.error) {
+      return res.error;
+    }
+  }
+  return null;
+}
+
+export async function getRepositoryWorkspaceContextWithStatus(
   supabase: SupabaseClient | null,
   projectSlug: string,
   repoSlug: string,
-): Promise<RepositoryWorkspaceContext | null> {
-  if (!supabase) return null;
-  const { data: project } = await supabase
+): Promise<RepositoryWorkspaceContextResult> {
+  if (!supabase) {
+    return {
+      ok: false,
+      reason: "missing_config",
+      setupIssue: "missing_env",
+      message: "Supabase client is not configured.",
+    };
+  }
+
+  const { data: project, error: projectError } = await supabase
     .from("projects")
     .select("id, slug, title, summary, visibility, status, repository_url")
     .eq("slug", projectSlug)
     .maybeSingle();
 
-  if (!project) return null;
+  if (projectError) {
+    return {
+      ok: false,
+      reason: "db_error",
+      setupIssue: classifyPublicSetupError(projectError),
+      message: projectError.message,
+    };
+  }
 
-  const repositories = await listRepositoriesForProject(supabase, project.id);
-  const repository = repositories.find((item) => item.slug === repoSlug) ?? null;
-  if (!repository) return null;
+  if (!project) {
+    return { ok: false, reason: "project_not_found" };
+  }
+
+  const reposResult = await listRepositoriesForProjectWithStatus(supabase, project.id);
+  if (!reposResult.ok) {
+    return {
+      ok: false,
+      reason: "db_error",
+      setupIssue: reposResult.setupIssue,
+      message: reposResult.message,
+    };
+  }
+
+  const repositories = reposResult.repositories;
+  const normalizedRepoSlug = repoSlug.toLowerCase();
+  const repository = repositories.find((item) => item.slug.toLowerCase() === normalizedRepoSlug) ?? null;
+  if (!repository) {
+    return {
+      ok: false,
+      reason: "repository_not_found",
+      project,
+      repositories,
+    };
+  }
 
   const {
     data: { user },
@@ -295,6 +377,26 @@ export async function getRepositoryWorkspaceContext(
     user ? getGitHubUserAuthorizationStatus(supabase, user.id) : Promise.resolve(null),
   ]);
 
+  const requiredWorkspaceError = findFirstQueryError([
+    workflowRows[0],
+    workflowRows[1],
+    labelsRes,
+    componentsRes,
+    versionsRes,
+    milestonesRes,
+    customFieldsRes,
+    savedFiltersRes,
+    boardsRes,
+  ]);
+  if (requiredWorkspaceError) {
+    return {
+      ok: false,
+      reason: "db_error",
+      setupIssue: classifyPublicSetupError(requiredWorkspaceError),
+      message: requiredWorkspaceError.message,
+    };
+  }
+
   const boardIds = (boardsRes.data ?? []).map((b) => b.id);
   const [columnsRes, boardSettingsRes] = boardIds.length
     ? await Promise.all([
@@ -309,6 +411,16 @@ export async function getRepositoryWorkspaceContext(
           .in("board_id", boardIds),
       ])
     : [{ data: [] }, { data: [] }];
+
+  const boardQueryError = findFirstQueryError([columnsRes, boardSettingsRes]);
+  if (boardQueryError) {
+    return {
+      ok: false,
+      reason: "db_error",
+      setupIssue: classifyPublicSetupError(boardQueryError),
+      message: boardQueryError.message,
+    };
+  }
 
   const memberIds = (membersRes.data ?? []).map((m) => m.user_id);
   const [profilesRes, ghAccountsRes] = memberIds.length
@@ -346,49 +458,61 @@ export async function getRepositoryWorkspaceContext(
   else if (user) actorRoles.push("contributor");
 
   return {
-    project,
-    repositories,
-    repository,
-    statuses: (workflowRows[0].data ?? []) as WorkflowStatusNode[],
-    transitions: (workflowRows[1].data ?? []) as WorkflowTransitionRule[],
-    labels: (labelsRes.data ?? []) as RepositoryWorkspaceContext["labels"],
-    components: (componentsRes.data ?? []) as RepositoryWorkspaceContext["components"],
-    versions: (versionsRes.data ?? []) as RepositoryWorkspaceContext["versions"],
-    milestones: (milestonesRes.data ?? []) as RepositoryWorkspaceContext["milestones"],
-    customFields: (customFieldsRes.data ?? []).map((f) => ({
-      ...f,
-      options: Array.isArray(f.options) ? f.options.map(String) : [],
-    })) as RepositoryWorkspaceContext["customFields"],
-    savedFilters: (savedFiltersRes.data ?? []) as RepositoryWorkspaceContext["savedFilters"],
-    boards: (boardsRes.data ?? []).map((board) => {
-      const settingsRow = (boardSettingsRes.data ?? []).find((s) => s.board_id === board.id);
-      return {
-        ...board,
-        columns: (columnsRes.data ?? []).filter((c) => c.board_id === board.id),
-        settings: settingsRow
-          ? {
-              default_swimlane: settingsRow.default_swimlane,
-              show_card_labels: settingsRow.show_card_labels,
-              show_card_assignee: settingsRow.show_card_assignee,
-              show_card_story_points: settingsRow.show_card_story_points,
-            }
-          : {
-              default_swimlane: "none",
-              show_card_labels: true,
-              show_card_assignee: true,
-              show_card_story_points: true,
-            },
-      };
-    }),
-    members,
-    viewer: {
-      userId: user?.id ?? null,
-      isMaintainer,
-      isContributor,
-      actorRoles,
-      githubAuth,
+    ok: true,
+    workspace: {
+      project,
+      repositories,
+      repository,
+      statuses: (workflowRows[0].data ?? []) as WorkflowStatusNode[],
+      transitions: (workflowRows[1].data ?? []) as WorkflowTransitionRule[],
+      labels: (labelsRes.data ?? []) as RepositoryWorkspaceContext["labels"],
+      components: (componentsRes.data ?? []) as RepositoryWorkspaceContext["components"],
+      versions: (versionsRes.data ?? []) as RepositoryWorkspaceContext["versions"],
+      milestones: (milestonesRes.data ?? []) as RepositoryWorkspaceContext["milestones"],
+      customFields: (customFieldsRes.data ?? []).map((f) => ({
+        ...f,
+        options: Array.isArray(f.options) ? f.options.map(String) : [],
+      })) as RepositoryWorkspaceContext["customFields"],
+      savedFilters: (savedFiltersRes.data ?? []) as RepositoryWorkspaceContext["savedFilters"],
+      boards: (boardsRes.data ?? []).map((board) => {
+        const settingsRow = (boardSettingsRes.data ?? []).find((s) => s.board_id === board.id);
+        return {
+          ...board,
+          columns: (columnsRes.data ?? []).filter((c) => c.board_id === board.id),
+          settings: settingsRow
+            ? {
+                default_swimlane: settingsRow.default_swimlane,
+                show_card_labels: settingsRow.show_card_labels,
+                show_card_assignee: settingsRow.show_card_assignee,
+                show_card_story_points: settingsRow.show_card_story_points,
+              }
+            : {
+                default_swimlane: "none",
+                show_card_labels: true,
+                show_card_assignee: true,
+                show_card_story_points: true,
+              },
+        };
+      }),
+      members,
+      viewer: {
+        userId: user?.id ?? null,
+        isMaintainer,
+        isContributor,
+        actorRoles,
+        githubAuth,
+      },
     },
   };
+}
+
+export async function getRepositoryWorkspaceContext(
+  supabase: SupabaseClient | null,
+  projectSlug: string,
+  repoSlug: string,
+): Promise<RepositoryWorkspaceContext | null> {
+  const result = await getRepositoryWorkspaceContextWithStatus(supabase, projectSlug, repoSlug);
+  return result.ok ? result.workspace : null;
 }
 
 const ISSUE_SUMMARY_COLUMNS =

@@ -1,24 +1,41 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  fetchPublicGitHubIssueDetail,
+  fetchPublicGitHubIssueDetailWithStatus,
+  fetchPublicGitHubRepoMetadata,
   fetchPublicGitHubRepoSnapshot,
   parseGitHubRepositoryUrl,
+  type PublicGitHubFailureReason,
+  type PublicGitHubRepo,
 } from "@/lib/github/public-issues";
 import { mapGitHubIssueStatus } from "@/lib/github/issue-sync-client";
-import { getIssueDetailByNumber, type IssueDetailPayload } from "@/lib/issues/issue-detail-service";
 import {
-  getRepositoryWorkspaceContext,
+  getIssueDetailByNumberWithStatus,
+  type IssueDetailPayload,
+} from "@/lib/issues/issue-detail-service";
+import {
+  getRepositoryWorkspaceContextWithStatus,
   listAllRepositoryIssues,
+  listRepositoriesForProjectWithStatus,
   searchRepositoryIssues,
   type IssueSummaryRow,
   type RepositoryIssueFilters,
   type RepositoryWorkspaceContext,
 } from "@/lib/issues/repository-service";
+import { classifyPublicSetupError, type PublicSetupIssue } from "@/lib/supabase/public-fallback";
 import { createSupabaseSecretClient } from "@/lib/supabase/secret";
 
 function normalizeHexColor(raw?: string | null): string {
   const cleaned = (raw ?? "").replace(/^#/, "");
   return /^[0-9a-fA-F]{6}$/.test(cleaned) ? `#${cleaned.toLowerCase()}` : "#6b7280";
+}
+
+function inferIssueTypeFromLabels(labels?: Array<{ name: string }> | null): string {
+  const labelNames = (labels ?? []).map((l) => l.name.toLowerCase());
+  if (labelNames.some((n) => n.includes("bug"))) return "bug";
+  if (labelNames.some((n) => n.includes("enhancement"))) return "enhancement";
+  if (labelNames.some((n) => n.includes("doc"))) return "documentation";
+  if (labelNames.some((n) => n.includes("feature"))) return "feature_request";
+  return "task";
 }
 
 function defaultWorkflowStatuses() {
@@ -31,109 +48,129 @@ function defaultWorkflowStatuses() {
   ];
 }
 
-export async function getRepositoryWorkspaceWithFallback(
-  supabase: SupabaseClient | null,
-  projectSlug: string,
-  repoSlug?: string,
-): Promise<RepositoryWorkspaceContext | null> {
-  if (!supabase) return null;
+export type WorkspaceResolutionResult =
+  | { ok: true; workspace: RepositoryWorkspaceContext }
+  | {
+      ok: false;
+      reason:
+        | "missing_config"
+        | "db_error"
+        | "not_found"
+        | "forbidden"
+        | "github_inaccessible"
+        | "github_rate_limited"
+        | "github_unavailable";
+      setupIssue?: PublicSetupIssue | null;
+      message?: string;
+      projectSlug?: string;
+      isAuthenticated?: boolean;
+      retryAfterSeconds?: number | null;
+      rateLimitResetAt?: string | null;
+      publicRepoHtmlUrl?: string | null;
+    };
 
-  if (repoSlug) {
-    const existing = await getRepositoryWorkspaceContext(supabase, projectSlug, repoSlug);
-    if (existing) {
-      if (existing.labels.length === 0 && !existing.repository.is_private) {
-        const snapshot = await fetchPublicGitHubRepoSnapshot(existing.repository.full_name);
-        const repoIdMatches =
-          typeof existing.repository.github_repository_id !== "number" ||
-          !snapshot.repo ||
-          snapshot.repo.id === existing.repository.github_repository_id;
-        if (repoIdMatches && snapshot.labels.length > 0) {
-          existing.labels = snapshot.labels.map((l) => ({
-            id: `gh-label:${l.name}`,
-            name: l.name,
-            color: normalizeHexColor(l.color),
-            description: l.description ?? "",
-            sync_state: "synced",
-          }));
-        }
-        if (repoIdMatches && existing.milestones.length === 0 && snapshot.milestones.length > 0) {
-          existing.milestones = snapshot.milestones.map((m) => ({
-            id: `gh-ms:${m.number}`,
-            github_milestone_number: m.number,
-            title: m.title,
-            description: m.description ?? "",
-            state: m.state,
-            due_on: m.due_on ?? null,
-            open_issues_count: m.open_issues ?? 0,
-            closed_issues_count: m.closed_issues ?? 0,
-            sync_state: "synced",
-          }));
-        }
-      }
-      return existing;
+export type IssueDetailWithComments = IssueDetailPayload & {
+  readOnlyLive?: boolean;
+  liveCommentsPartial?: boolean;
+  liveCommentsTotalCount?: number;
+};
+
+export type IssueDetailResolutionResult =
+  | { ok: true; detail: IssueDetailWithComments }
+  | {
+      ok: false;
+      reason:
+        | "missing_config"
+        | "db_error"
+        | "not_found"
+        | "private_unsynced"
+        | "github_inaccessible"
+        | "github_rate_limited"
+        | "github_unavailable";
+      scope?: "repository" | "issue" | "pull_request";
+      setupIssue?: PublicSetupIssue | null;
+      message?: string;
+      retryAfterSeconds?: number | null;
+      rateLimitResetAt?: string | null;
+    };
+
+async function enrichWorkspaceLabelsAndMilestones(
+  workspace: RepositoryWorkspaceContext,
+): Promise<RepositoryWorkspaceContext> {
+  if (workspace.labels.length === 0 && !workspace.repository.is_private && workspace.project.visibility === "public") {
+    const snapshot = await fetchPublicGitHubRepoSnapshot(workspace.repository.full_name);
+    const repoIdMatches =
+      typeof workspace.repository.github_repository_id !== "number" ||
+      !snapshot.repo ||
+      snapshot.repo.id === workspace.repository.github_repository_id;
+    if (repoIdMatches && snapshot.labels.length > 0) {
+      workspace.labels = snapshot.labels.map((l) => ({
+        id: `gh-label:${l.name}`,
+        name: l.name,
+        color: normalizeHexColor(l.color),
+        description: l.description ?? "",
+        sync_state: "synced",
+      }));
+    }
+    if (repoIdMatches && workspace.milestones.length === 0 && snapshot.milestones.length > 0) {
+      workspace.milestones = snapshot.milestones.map((m) => ({
+        id: `gh-ms:${m.number}`,
+        github_milestone_number: m.number,
+        title: m.title,
+        description: m.description ?? "",
+        state: m.state,
+        due_on: m.due_on ?? null,
+        open_issues_count: m.open_issues ?? 0,
+        closed_issues_count: m.closed_issues ?? 0,
+        sync_state: "synced",
+      }));
     }
   }
+  return workspace;
+}
 
-  // Fallback for projects where project_repositories has rows (e.g. shortcut /projects/[slug]/issues)
-  const { data: project } = await supabase
-    .from("projects")
-    .select("id, slug, title, summary, visibility, status, repository_url, github_repository_id")
-    .eq("slug", projectSlug)
-    .maybeSingle();
-
-  if (!project) return null;
-
-  if (!repoSlug) {
-    const { data: repoRows } = await supabase
-      .from("project_repositories")
-      .select("slug")
-      .eq("project_id", project.id)
-      .eq("is_active", true)
-      .order("is_primary", { ascending: false })
-      .limit(1);
-
-    const firstSlug = repoRows?.[0]?.slug;
-    if (firstSlug) {
-      const ctx = await getRepositoryWorkspaceContext(supabase, projectSlug, firstSlug);
-      if (ctx) return ctx;
-    }
-  }
-
-  // Fallback for external/seeded repos whose project_repositories row isn't migrated yet
-  const parsed = parseGitHubRepositoryUrl(project.repository_url);
-  if (!parsed) return null;
-
-  const expectedSlug = parsed.name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
-  if (repoSlug && repoSlug !== expectedSlug && repoSlug !== project.slug) {
-    return null;
-  }
-
-  const snapshot = await fetchPublicGitHubRepoSnapshot(parsed.fullName);
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
+function buildVirtualWorkspace(params: {
+  project: {
+    id: string;
+    slug: string;
+    title: string;
+    summary: string;
+    visibility: string;
+    status: string;
+    repository_url: string | null;
+    github_repository_id: number | null;
+  };
+  parsedRepo: { owner: string; name: string; fullName: string; htmlUrl: string };
+  expectedSlug: string;
+  repoMeta: PublicGitHubRepo;
+  labels: RepositoryWorkspaceContext["labels"];
+  milestones: RepositoryWorkspaceContext["milestones"];
+  fetchedAt: string;
+  rateLimited: boolean;
+  userId: string | null;
+}): RepositoryWorkspaceContext {
+  const { project, parsedRepo, expectedSlug, repoMeta, labels, milestones, fetchedAt, rateLimited, userId } = params;
   const virtualRepoId = `live:${project.id}`;
   const repoRecord: RepositoryWorkspaceContext["repository"] = {
     id: virtualRepoId,
     project_id: project.id,
-    github_repository_id: project.github_repository_id ?? snapshot.repo?.id ?? null,
-    owner_login: parsed.owner,
-    name: parsed.name,
-    full_name: parsed.fullName,
+    github_repository_id: project.github_repository_id ?? repoMeta.id,
+    owner_login: parsedRepo.owner,
+    name: parsedRepo.name,
+    full_name: parsedRepo.fullName,
     slug: expectedSlug,
-    description: snapshot.repo?.description ?? project.summary ?? "",
-    html_url: parsed.htmlUrl,
-    default_branch: snapshot.repo?.default_branch ?? "main",
+    description: repoMeta.description ?? project.summary ?? "",
+    html_url: parsedRepo.htmlUrl,
+    default_branch: repoMeta.default_branch ?? "main",
     is_primary: true,
-    is_private: Boolean(snapshot.repo?.private),
-    is_archived: Boolean(snapshot.repo?.archived),
+    is_private: repoMeta.private !== false,
+    is_archived: Boolean(repoMeta.archived),
     is_active: true,
     sync_enabled: true,
     default_workflow_id: null,
-    github_last_synced_at: snapshot.fetchedAt,
-    last_sync_status: snapshot.rateLimited ? "degraded" : "healthy",
-    last_sync_error: snapshot.rateLimited ? "GitHub public API rate limit reached." : null,
+    github_last_synced_at: fetchedAt,
+    last_sync_status: rateLimited ? "degraded" : "healthy",
+    last_sync_error: rateLimited ? "GitHub public API rate limit reached." : null,
   };
 
   return {
@@ -150,26 +187,10 @@ export async function getRepositoryWorkspaceWithFallback(
     repository: repoRecord,
     statuses: defaultWorkflowStatuses(),
     transitions: [],
-    labels: snapshot.labels.map((l) => ({
-      id: `gh-label:${l.name}`,
-      name: l.name,
-      color: normalizeHexColor(l.color),
-      description: l.description ?? "",
-      sync_state: "synced",
-    })),
+    labels,
     components: [],
     versions: [],
-    milestones: snapshot.milestones.map((m) => ({
-      id: `gh-ms:${m.number}`,
-      github_milestone_number: m.number,
-      title: m.title,
-      description: m.description ?? "",
-      state: m.state,
-      due_on: m.due_on ?? null,
-      open_issues_count: m.open_issues ?? 0,
-      closed_issues_count: m.closed_issues ?? 0,
-      sync_state: "synced",
-    })),
+    milestones,
     customFields: [],
     savedFilters: [],
     boards: [
@@ -194,13 +215,400 @@ export async function getRepositoryWorkspaceWithFallback(
     ],
     members: [],
     viewer: {
-      userId: user?.id ?? null,
+      userId,
       isMaintainer: false,
       isContributor: false,
-      actorRoles: user ? ["contributor"] : [],
+      actorRoles: userId ? ["contributor"] : [],
       githubAuth: null,
     },
   };
+}
+
+async function checkHiddenPrivateRepository(params: {
+  projectId: string;
+  projectSlug: string;
+  repositoryUrl: string | null;
+  repoSlug?: string;
+}): Promise<
+  | { kind: "none" }
+  | { kind: "private" }
+  | { kind: "missing_config"; setupIssue: PublicSetupIssue; message: string }
+  | { kind: "db_error"; setupIssue: PublicSetupIssue | null; message: string }
+> {
+  const secretSupabase = createSupabaseSecretClient();
+  if (!secretSupabase) {
+    return {
+      kind: "missing_config",
+      setupIssue: "missing_env",
+      message: "SUPABASE_SECRET_KEY is required to verify private repository safeguards.",
+    };
+  }
+
+  const { data: rows, error } = await secretSupabase
+    .from("project_repositories")
+    .select("slug, full_name, is_private, is_primary")
+    .eq("project_id", params.projectId)
+    .eq("is_active", true);
+
+  if (error) {
+    return {
+      kind: "db_error",
+      setupIssue: classifyPublicSetupError(error),
+      message: error.message,
+    };
+  }
+
+  const privateRows = (rows ?? []).filter((r) => Boolean(r.is_private));
+  if (privateRows.length === 0) return { kind: "none" };
+
+  if (!params.repoSlug) {
+    return { kind: "private" };
+  }
+
+  const normalizedRepoSlug = params.repoSlug.toLowerCase();
+  const parsedProjectRepo = parseGitHubRepositoryUrl(params.repositoryUrl);
+  const matchesPrivate = privateRows.some((r) => {
+    if (r.slug.toLowerCase() === normalizedRepoSlug) return true;
+    const repoNameSlug = r.full_name.split("/")[1]?.toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
+    if (repoNameSlug && repoNameSlug === normalizedRepoSlug) return true;
+    if (
+      normalizedRepoSlug === params.projectSlug.toLowerCase() &&
+      (r.is_primary ||
+        (parsedProjectRepo !== null &&
+          r.full_name.toLowerCase() === parsedProjectRepo.fullName.toLowerCase()))
+    ) {
+      return true;
+    }
+    return false;
+  });
+
+  return matchesPrivate ? { kind: "private" } : { kind: "none" };
+}
+
+function mapGitHubFailureToWorkspaceResult(params: {
+  reason?: PublicGitHubFailureReason;
+  rateLimited?: boolean;
+  retryAfterSeconds?: number | null;
+  rateLimitResetAt?: string | null;
+  projectSlug: string;
+  publicRepoHtmlUrl: string;
+  isAuthenticated: boolean;
+}): WorkspaceResolutionResult {
+  if (params.reason === "rate_limited" || params.rateLimited) {
+    return {
+      ok: false,
+      reason: "github_rate_limited",
+      projectSlug: params.projectSlug,
+      retryAfterSeconds: params.retryAfterSeconds ?? null,
+      rateLimitResetAt: params.rateLimitResetAt ?? null,
+      publicRepoHtmlUrl: params.publicRepoHtmlUrl,
+    };
+  }
+  if (params.reason === "not_found") {
+    return { ok: false, reason: "not_found", projectSlug: params.projectSlug };
+  }
+  if (params.reason === "private_or_inaccessible") {
+    return {
+      ok: false,
+      reason: "github_inaccessible",
+      projectSlug: params.projectSlug,
+      isAuthenticated: params.isAuthenticated,
+    };
+  }
+  return {
+    ok: false,
+    reason: "github_unavailable",
+    projectSlug: params.projectSlug,
+    publicRepoHtmlUrl: params.publicRepoHtmlUrl,
+  };
+}
+
+export async function resolveRepositoryWorkspaceWithStatus(
+  supabase: SupabaseClient | null,
+  projectSlug: string,
+  repoSlug?: string,
+  options?: { includeLiveSnapshot?: boolean },
+): Promise<WorkspaceResolutionResult> {
+  if (!supabase) {
+    return {
+      ok: false,
+      reason: "missing_config",
+      setupIssue: "missing_env",
+      message:
+        "Supabase configuration is missing. Configure NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.",
+      projectSlug,
+    };
+  }
+
+  const includeLiveSnapshot = options?.includeLiveSnapshot !== false;
+
+  if (repoSlug) {
+    const existingRes = await getRepositoryWorkspaceContextWithStatus(supabase, projectSlug, repoSlug);
+    if (existingRes.ok) {
+      const workspace = includeLiveSnapshot
+        ? await enrichWorkspaceLabelsAndMilestones(existingRes.workspace)
+        : existingRes.workspace;
+      return { ok: true, workspace };
+    }
+    if (existingRes.reason === "db_error") {
+      return {
+        ok: false,
+        reason: "db_error",
+        setupIssue: existingRes.setupIssue,
+        message: existingRes.message,
+        projectSlug,
+      };
+    }
+    if (existingRes.reason === "project_not_found") {
+      // Do not query secret client to probe non-public projects; return not_found to avoid enumeration.
+      return { ok: false, reason: "not_found", projectSlug };
+    }
+  }
+
+  const { data: project, error: projectError } = await supabase
+    .from("projects")
+    .select("id, slug, title, summary, visibility, status, repository_url, github_repository_id")
+    .eq("slug", projectSlug)
+    .maybeSingle();
+
+  if (projectError) {
+    return {
+      ok: false,
+      reason: "db_error",
+      setupIssue: classifyPublicSetupError(projectError),
+      message: projectError.message,
+      projectSlug,
+    };
+  }
+
+  if (!project) {
+    return { ok: false, reason: "not_found", projectSlug };
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const visibleReposRes = await listRepositoriesForProjectWithStatus(supabase, project.id);
+  if (!visibleReposRes.ok) {
+    return {
+      ok: false,
+      reason: "db_error",
+      setupIssue: visibleReposRes.setupIssue,
+      message: visibleReposRes.message,
+      projectSlug: project.slug,
+    };
+  }
+
+  const parsed = parseGitHubRepositoryUrl(project.repository_url);
+
+  if (!repoSlug && visibleReposRes.repositories.length > 0) {
+    const firstSlug = visibleReposRes.repositories[0].slug;
+    const ctxRes = await getRepositoryWorkspaceContextWithStatus(supabase, projectSlug, firstSlug);
+    if (ctxRes.ok) {
+      const workspace = includeLiveSnapshot
+        ? await enrichWorkspaceLabelsAndMilestones(ctxRes.workspace)
+        : ctxRes.workspace;
+      return { ok: true, workspace };
+    }
+    if (ctxRes.reason === "db_error") {
+      return {
+        ok: false,
+        reason: "db_error",
+        setupIssue: ctxRes.setupIssue,
+        message: ctxRes.message,
+        projectSlug: project.slug,
+      };
+    }
+  }
+
+  if (repoSlug && visibleReposRes.repositories.length > 0 && parsed) {
+    const expectedSlug = parsed.name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
+    const normalizedRepoSlug = repoSlug.toLowerCase();
+    if (normalizedRepoSlug === expectedSlug || normalizedRepoSlug === project.slug.toLowerCase()) {
+      const matchedVisible = visibleReposRes.repositories.find(
+        (r) => r.full_name.toLowerCase() === parsed.fullName.toLowerCase(),
+      );
+      if (matchedVisible) {
+        const ctxRes = await getRepositoryWorkspaceContextWithStatus(supabase, projectSlug, matchedVisible.slug);
+        if (ctxRes.ok) {
+          const workspace = includeLiveSnapshot
+            ? await enrichWorkspaceLabelsAndMilestones(ctxRes.workspace)
+            : ctxRes.workspace;
+          return { ok: true, workspace };
+        }
+        if (ctxRes.reason === "db_error") {
+          return {
+            ok: false,
+            reason: "db_error",
+            setupIssue: ctxRes.setupIssue,
+            message: ctxRes.message,
+            projectSlug: project.slug,
+          };
+        }
+      }
+    }
+  }
+
+  // Never query secret client or public GitHub endpoints for non-public projects.
+  if (project.visibility !== "public") {
+    return { ok: false, reason: "not_found", projectSlug: project.slug };
+  }
+
+  // Fail closed if an active private repository in project_repositories was hidden by RLS
+  // or if private-repository safeguards cannot be verified.
+  const privateCheck = await checkHiddenPrivateRepository({
+    projectId: project.id,
+    projectSlug: project.slug,
+    repositoryUrl: project.repository_url,
+    repoSlug,
+  });
+  if (privateCheck.kind === "missing_config") {
+    return {
+      ok: false,
+      reason: "missing_config",
+      setupIssue: privateCheck.setupIssue,
+      message: privateCheck.message,
+      projectSlug: project.slug,
+    };
+  }
+  if (privateCheck.kind === "db_error") {
+    return {
+      ok: false,
+      reason: "db_error",
+      setupIssue: privateCheck.setupIssue,
+      message: privateCheck.message,
+      projectSlug: project.slug,
+    };
+  }
+  if (privateCheck.kind === "private") {
+    // Return indistinguishable not_found behavior so hidden private repositories cannot be enumerated.
+    return { ok: false, reason: "not_found", projectSlug: project.slug };
+  }
+
+  if (visibleReposRes.repositories.length > 0) {
+    return { ok: false, reason: "not_found", projectSlug: project.slug };
+  }
+
+  // Fallback for external/seeded repos whose project_repositories row isn't migrated yet
+  if (!parsed) {
+    return { ok: false, reason: "not_found", projectSlug: project.slug };
+  }
+
+  const expectedSlug = parsed.name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
+  if (
+    repoSlug &&
+    repoSlug.toLowerCase() !== expectedSlug &&
+    repoSlug.toLowerCase() !== project.slug.toLowerCase()
+  ) {
+    return { ok: false, reason: "not_found", projectSlug: project.slug };
+  }
+
+  if (!includeLiveSnapshot) {
+    const metaResult = await fetchPublicGitHubRepoMetadata(parsed.fullName);
+    if (!metaResult.ok) {
+      return mapGitHubFailureToWorkspaceResult({
+        reason: metaResult.reason,
+        retryAfterSeconds: metaResult.retryAfterSeconds,
+        rateLimitResetAt: metaResult.rateLimitResetAt,
+        projectSlug: project.slug,
+        publicRepoHtmlUrl: parsed.htmlUrl,
+        isAuthenticated: Boolean(user),
+      });
+    }
+
+    if (
+      typeof project.github_repository_id === "number" &&
+      metaResult.repo.id !== project.github_repository_id
+    ) {
+      return {
+        ok: false,
+        reason: "github_inaccessible",
+        projectSlug: project.slug,
+        isAuthenticated: Boolean(user),
+      };
+    }
+
+    return {
+      ok: true,
+      workspace: buildVirtualWorkspace({
+        project,
+        parsedRepo: parsed,
+        expectedSlug,
+        repoMeta: metaResult.repo,
+        labels: [],
+        milestones: [],
+        fetchedAt: new Date().toISOString(),
+        rateLimited: false,
+        userId: user?.id ?? null,
+      }),
+    };
+  }
+
+  const snapshot = await fetchPublicGitHubRepoSnapshot(parsed.fullName);
+  if (!snapshot.ok || !snapshot.repo || snapshot.repo.private !== false) {
+    return mapGitHubFailureToWorkspaceResult({
+      reason: snapshot.repo?.private === true ? "private_or_inaccessible" : snapshot.failureReason,
+      rateLimited: snapshot.rateLimited,
+      retryAfterSeconds: snapshot.retryAfterSeconds,
+      rateLimitResetAt: snapshot.rateLimitResetAt,
+      projectSlug: project.slug,
+      publicRepoHtmlUrl: parsed.htmlUrl,
+      isAuthenticated: Boolean(user),
+    });
+  }
+
+  if (
+    typeof project.github_repository_id === "number" &&
+    snapshot.repo.id !== project.github_repository_id
+  ) {
+    return {
+      ok: false,
+      reason: "github_inaccessible",
+      projectSlug: project.slug,
+      isAuthenticated: Boolean(user),
+    };
+  }
+
+  return {
+    ok: true,
+    workspace: buildVirtualWorkspace({
+      project,
+      parsedRepo: parsed,
+      expectedSlug,
+      repoMeta: snapshot.repo,
+      labels: snapshot.labels.map((l) => ({
+        id: `gh-label:${l.name}`,
+        name: l.name,
+        color: normalizeHexColor(l.color),
+        description: l.description ?? "",
+        sync_state: "synced",
+      })),
+      milestones: snapshot.milestones.map((m) => ({
+        id: `gh-ms:${m.number}`,
+        github_milestone_number: m.number,
+        title: m.title,
+        description: m.description ?? "",
+        state: m.state,
+        due_on: m.due_on ?? null,
+        open_issues_count: m.open_issues ?? 0,
+        closed_issues_count: m.closed_issues ?? 0,
+        sync_state: "synced",
+      })),
+      fetchedAt: snapshot.fetchedAt,
+      rateLimited: snapshot.rateLimited,
+      userId: user?.id ?? null,
+    }),
+  };
+}
+
+export async function getRepositoryWorkspaceWithFallback(
+  supabase: SupabaseClient | null,
+  projectSlug: string,
+  repoSlug?: string,
+): Promise<RepositoryWorkspaceContext | null> {
+  const result = await resolveRepositoryWorkspaceWithStatus(supabase, projectSlug, repoSlug);
+  return result.ok ? result.workspace : null;
 }
 
 export async function searchRepositoryIssuesWithCounts(
@@ -217,6 +625,8 @@ export async function searchRepositoryIssuesWithCounts(
   livePartialResults: boolean;
 }> {
   const isVirtual = workspace.repository.id.startsWith("live:");
+  const isPublicGitHubEligible =
+    workspace.project.visibility === "public" && !workspace.repository.is_private;
   const isSyncedDbRepo =
     Boolean(supabase) &&
     !isVirtual &&
@@ -247,7 +657,7 @@ export async function searchRepositoryIssuesWithCounts(
     ]);
 
     const dbTotal = (openCountsRes.count ?? 0) + (closedCountsRes.count ?? 0);
-    if (dbTotal > 0 || workspace.repository.is_private) {
+    if (dbTotal > 0 || !isPublicGitHubEligible) {
       const authors = [
         ...new Set(
           (authorsRes.data ?? [])
@@ -273,6 +683,7 @@ export async function searchRepositoryIssuesWithCounts(
   const savedIssues: IssueSummaryRow[] = [];
   const hiddenGitHubIds = new Set<number>();
   const hiddenSyncedNumbers = new Set<number>();
+  let hiddenSuppressionFailed = false;
 
   if (supabase && !isVirtual) {
     const dbAll = await listAllRepositoryIssues(supabase, workspace.repository.id);
@@ -281,17 +692,25 @@ export async function searchRepositoryIssuesWithCounts(
     // Exclude archived or confidential GitHub-backed DB issues from being re-exposed via public GitHub fallback.
     // Only filter by issue_number when the hidden DB row is actually GitHub-backed (github_issue_id IS NOT NULL)
     // so local-only sequential numbers (#1, #2, ...) never suppress unrelated live GitHub issues.
-    const secretSupabase = createSupabaseSecretClient();
-    if (secretSupabase) {
-      const { data: hiddenRows } = await secretSupabase
-        .from("issues")
-        .select("github_issue_id, issue_number")
-        .eq("repository_id", workspace.repository.id)
-        .not("github_issue_id", "is", null)
-        .or("is_archived.eq.true,is_confidential.eq.true");
-      for (const row of hiddenRows ?? []) {
-        if (typeof row.github_issue_id === "number") hiddenGitHubIds.add(row.github_issue_id);
-        if (typeof row.issue_number === "number") hiddenSyncedNumbers.add(row.issue_number);
+    if (isPublicGitHubEligible) {
+      const secretSupabase = createSupabaseSecretClient();
+      if (!secretSupabase) {
+        hiddenSuppressionFailed = true;
+      } else {
+        const { data: hiddenRows, error: hiddenError } = await secretSupabase
+          .from("issues")
+          .select("github_issue_id, issue_number")
+          .eq("repository_id", workspace.repository.id)
+          .not("github_issue_id", "is", null)
+          .or("is_archived.eq.true,is_confidential.eq.true");
+        if (hiddenError) {
+          hiddenSuppressionFailed = true;
+        } else {
+          for (const row of hiddenRows ?? []) {
+            if (typeof row.github_issue_id === "number") hiddenGitHubIds.add(row.github_issue_id);
+            if (typeof row.issue_number === "number") hiddenSyncedNumbers.add(row.issue_number);
+          }
+        }
       }
     }
   }
@@ -309,16 +728,19 @@ export async function searchRepositoryIssuesWithCounts(
       .map((i) => i.issue_number),
   );
 
-  const rawSnapshot = workspace.repository.is_private
-    ? {
+  const shouldFetchLiveSnapshot = isPublicGitHubEligible && !hiddenSuppressionFailed;
+  const rawSnapshot = shouldFetchLiveSnapshot
+    ? await fetchPublicGitHubRepoSnapshot(workspace.repository.full_name)
+    : {
         ok: true,
         complete: true,
         repo: null,
         issues: [],
+        labels: [],
+        milestones: [],
         fetchedAt: workspace.repository.github_last_synced_at ?? "",
         rateLimited: false,
-      }
-    : await fetchPublicGitHubRepoSnapshot(workspace.repository.full_name);
+      };
 
   // Reject live public fallback if GitHub now serves a different repository ID at this full_name.
   const repoIdMismatch =
@@ -353,16 +775,7 @@ export async function searchRepositoryIssuesWithCounts(
         !hiddenSyncedNumbers.has(gh.number),
     )
     .map((gh) => {
-      const labelNames = (gh.labels ?? []).map((l) => l.name.toLowerCase());
-      const inferredType = labelNames.some((n) => n.includes("bug"))
-        ? "bug"
-        : labelNames.some((n) => n.includes("enhancement"))
-          ? "enhancement"
-          : labelNames.some((n) => n.includes("doc"))
-            ? "documentation"
-            : labelNames.some((n) => n.includes("feature"))
-              ? "feature_request"
-              : "task";
+      const inferredType = inferIssueTypeFromLabels(gh.labels);
 
       const matchedMilestone = gh.milestone
         ? (workspaceMilestonesByNumber.get(gh.milestone.number) ??
@@ -530,8 +943,10 @@ export async function searchRepositoryIssuesWithCounts(
     openCount,
     closedCount,
     authors,
-    usingLiveFallback: liveMapped.length > 0 || isVirtual,
-    livePartialResults: !workspace.repository.is_private && (!snapshot.complete || snapshot.rateLimited),
+    usingLiveFallback: liveMapped.length > 0 || (isVirtual && shouldFetchLiveSnapshot),
+    livePartialResults:
+      isPublicGitHubEligible &&
+      (hiddenSuppressionFailed || !snapshot.complete || snapshot.rateLimited),
   };
 }
 
@@ -575,137 +990,218 @@ export async function listAllRepositoryIssuesWithCounts(
   };
 }
 
+export async function resolveIssueDetailWithStatus(
+  supabase: SupabaseClient | null,
+  workspace: RepositoryWorkspaceContext,
+  issueNumber: number,
+  viewerUserId: string | null,
+  options?: { preferGitHub?: boolean },
+): Promise<IssueDetailResolutionResult> {
+  if (!Number.isInteger(issueNumber) || issueNumber <= 0) {
+    return { ok: false, reason: "not_found", scope: "issue" };
+  }
+
+  const preferGitHub = Boolean(options?.preferGitHub);
+
+  if (supabase && !workspace.repository.id.startsWith("live:")) {
+    const dbResult = await getIssueDetailByNumberWithStatus(
+      supabase,
+      workspace.repository.id,
+      issueNumber,
+      viewerUserId,
+    );
+    if (!dbResult.ok && dbResult.reason === "db_error") {
+      return {
+        ok: false,
+        reason: "db_error",
+        setupIssue: dbResult.setupIssue,
+        message: dbResult.message,
+      };
+    }
+    if (dbResult.ok) {
+      // When the user explicitly opened a live GitHub issue that collides in number with a
+      // local-only DB issue (github_issue_id === null), fall through to GitHub instead of
+      // returning the unrelated local-only issue.
+      if (!preferGitHub || dbResult.detail.issue.github_issue_id !== null) {
+        return { ok: true, detail: dbResult.detail };
+      }
+    }
+  }
+
+  // Never query unauthenticated public GitHub endpoints for private repositories or non-public projects.
+  if (workspace.repository.is_private) {
+    if (!workspace.repository.github_last_synced_at) {
+      return { ok: false, reason: "private_unsynced" };
+    }
+    return { ok: false, reason: "not_found", scope: "issue" };
+  }
+
+  if (workspace.project.visibility !== "public") {
+    return { ok: false, reason: "not_found", scope: "issue" };
+  }
+
+  if (supabase && !workspace.repository.id.startsWith("live:")) {
+    // Do not leak archived or confidential DB issues via public GitHub fallback.
+    // Fail closed if the secret client is unavailable or its suppression query fails.
+    const secretSupabase = createSupabaseSecretClient();
+    if (!secretSupabase) {
+      return {
+        ok: false,
+        reason: "missing_config",
+        setupIssue: "missing_env",
+        message:
+          "SUPABASE_SECRET_KEY is required to verify confidential and archived issue safeguards.",
+      };
+    }
+    let hiddenQuery = secretSupabase
+      .from("issues")
+      .select("id")
+      .eq("repository_id", workspace.repository.id)
+      .eq("issue_number", issueNumber)
+      .or("is_archived.eq.true,is_confidential.eq.true");
+    if (preferGitHub) {
+      hiddenQuery = hiddenQuery.not("github_issue_id", "is", null);
+    }
+    const { data: hiddenRow, error: hiddenError } = await hiddenQuery.maybeSingle();
+    if (hiddenError) {
+      return {
+        ok: false,
+        reason: "db_error",
+        setupIssue: classifyPublicSetupError(hiddenError),
+        message: hiddenError.message,
+      };
+    }
+    if (hiddenRow) {
+      return { ok: false, reason: "not_found", scope: "issue" };
+    }
+  }
+
+  const liveResult = await fetchPublicGitHubIssueDetailWithStatus(workspace.repository.full_name, issueNumber);
+  if (!liveResult.ok) {
+    if (liveResult.reason === "rate_limited") {
+      return {
+        ok: false,
+        reason: "github_rate_limited",
+        retryAfterSeconds: liveResult.retryAfterSeconds,
+        rateLimitResetAt: liveResult.rateLimitResetAt,
+      };
+    }
+    if (liveResult.reason === "unavailable") {
+      return { ok: false, reason: "github_unavailable" };
+    }
+    if (liveResult.reason === "private_or_inaccessible") {
+      return { ok: false, reason: "github_inaccessible" };
+    }
+    return {
+      ok: false,
+      reason: "not_found",
+      scope: liveResult.scope,
+    };
+  }
+
+  const live = liveResult.detail;
+  if (
+    typeof workspace.repository.github_repository_id === "number" &&
+    live.repoId !== workspace.repository.github_repository_id
+  ) {
+    return { ok: false, reason: "github_inaccessible" };
+  }
+
+  const workspaceLabelsByName = new Map(
+    workspace.labels.map((label) => [label.name.toLowerCase(), label]),
+  );
+
+  const gh = live.issue;
+  return {
+    ok: true,
+    detail: {
+      readOnlyLive: true,
+      liveCommentsPartial: !live.commentsComplete,
+      liveCommentsTotalCount: Math.max(live.comments.length, gh.comments ?? 0),
+      issue: {
+        id: `gh-issue:${gh.number}`,
+        project_id: workspace.project.id,
+        repository_id: workspace.repository.id,
+        issue_number: gh.number,
+        github_issue_id: gh.id,
+        github_html_url: gh.html_url,
+        title: gh.title,
+        body: gh.body ?? "",
+        issue_type: inferIssueTypeFromLabels(gh.labels),
+        status_id: gh.state,
+        status_key: gh.state === "closed" ? "closed" : "open",
+        github_state: gh.state,
+        state_reason: gh.state_reason ?? null,
+        severity: "medium",
+        priority: "P2",
+        resolution: gh.state === "closed" ? "fixed" : null,
+        resolution_note: null,
+        component_id: null,
+        affected_version_id: null,
+        target_version_id: null,
+        milestone_id: gh.milestone ? `gh-ms:${gh.milestone.number}` : null,
+        parent_issue_id: null,
+        epic_issue_id: null,
+        reporter_user_id: null,
+        reporter_github_login: gh.user?.login ?? null,
+        assignee_user_id: null,
+        assignee_github_logins: (gh.assignees ?? []).map((a) => a.login),
+        story_points: null,
+        due_date: null,
+        environment: null,
+        reproduction_steps: null,
+        expected_behavior: null,
+        actual_behavior: null,
+        is_locked: Boolean(gh.locked),
+        is_confidential: false,
+        sync_state: "synced",
+        sync_error: null,
+        last_synced_at: new Date().toISOString(),
+        created_at: gh.created_at,
+        updated_at: gh.updated_at,
+        closed_at: gh.closed_at ?? null,
+      },
+      labels: (gh.labels ?? []).map((l) => {
+        const matchedLabel = workspaceLabelsByName.get(l.name.toLowerCase());
+        return {
+          id: matchedLabel ? matchedLabel.id : `gh-label:${l.name}`,
+          name: matchedLabel ? matchedLabel.name : l.name,
+          color: matchedLabel ? matchedLabel.color : normalizeHexColor(l.color),
+        };
+      }),
+      comments: live.comments.map((c) => ({
+        id: `gh-comment:${c.id}`,
+        github_comment_id: c.id,
+        author_user_id: null,
+        author_github_login: c.user?.login ?? null,
+        author_display_name: c.user?.login ?? "GitHub user",
+        body: c.body,
+        is_internal: false,
+        sync_state: "synced",
+        sync_error: null,
+        edited_at: null,
+        created_at: c.created_at,
+      })),
+      activity: [],
+      statusHistory: [],
+      relationships: [],
+      subtasks: [],
+      attachments: [],
+      reactions: [],
+      customFieldValues: {},
+      watcherCount: 0,
+      isWatching: false,
+    },
+  };
+}
+
 export async function getIssueDetailWithFallback(
   supabase: SupabaseClient | null,
   workspace: RepositoryWorkspaceContext,
   issueNumber: number,
   viewerUserId: string | null,
   options?: { preferGitHub?: boolean },
-): Promise<
-  (IssueDetailPayload & {
-    readOnlyLive?: boolean;
-    liveCommentsPartial?: boolean;
-    liveCommentsTotalCount?: number;
-  }) | null
-> {
-  const preferGitHub = Boolean(options?.preferGitHub);
-
-  if (supabase && !workspace.repository.id.startsWith("live:")) {
-    const dbDetail = await getIssueDetailByNumber(supabase, workspace.repository.id, issueNumber, viewerUserId);
-    if (dbDetail) {
-      // When the user explicitly opened a live GitHub issue that collides in number with a
-      // local-only DB issue (github_issue_id === null), fall through to GitHub instead of
-      // returning the unrelated local-only issue.
-      if (!preferGitHub || dbDetail.issue.github_issue_id !== null) {
-        return dbDetail;
-      }
-    }
-
-    // Do not leak archived or confidential DB issues via public GitHub fallback.
-    // When preferGitHub is set, only suppress if the hidden row is actually GitHub-backed.
-    const secretSupabase = createSupabaseSecretClient();
-    if (secretSupabase) {
-      let hiddenQuery = secretSupabase
-        .from("issues")
-        .select("id")
-        .eq("repository_id", workspace.repository.id)
-        .eq("issue_number", issueNumber)
-        .or("is_archived.eq.true,is_confidential.eq.true");
-      if (preferGitHub) {
-        hiddenQuery = hiddenQuery.not("github_issue_id", "is", null);
-      }
-      const { data: hiddenRow } = await hiddenQuery.maybeSingle();
-      if (hiddenRow) {
-        return null;
-      }
-    }
-  }
-
-  if (workspace.repository.is_private) return null;
-
-  const live = await fetchPublicGitHubIssueDetail(workspace.repository.full_name, issueNumber);
-  if (!live) return null;
-  if (
-    typeof workspace.repository.github_repository_id === "number" &&
-    live.repoId !== workspace.repository.github_repository_id
-  ) {
-    return null;
-  }
-
-  const gh = live.issue;
-  return {
-    readOnlyLive: true,
-    liveCommentsPartial: !live.commentsComplete,
-    liveCommentsTotalCount: Math.max(live.comments.length, gh.comments ?? 0),
-    issue: {
-      id: `gh-issue:${gh.number}`,
-      project_id: workspace.project.id,
-      repository_id: workspace.repository.id,
-      issue_number: gh.number,
-      github_issue_id: gh.id,
-      github_html_url: gh.html_url,
-      title: gh.title,
-      body: gh.body ?? "",
-      issue_type: "task",
-      status_id: gh.state,
-      status_key: gh.state === "closed" ? "closed" : "open",
-      github_state: gh.state,
-      state_reason: gh.state_reason ?? null,
-      severity: "medium",
-      priority: "P2",
-      resolution: gh.state === "closed" ? "fixed" : null,
-      resolution_note: null,
-      component_id: null,
-      affected_version_id: null,
-      target_version_id: null,
-      milestone_id: gh.milestone ? `gh-ms:${gh.milestone.number}` : null,
-      parent_issue_id: null,
-      epic_issue_id: null,
-      reporter_user_id: null,
-      reporter_github_login: gh.user?.login ?? null,
-      assignee_user_id: null,
-      assignee_github_logins: (gh.assignees ?? []).map((a) => a.login),
-      story_points: null,
-      due_date: null,
-      environment: null,
-      reproduction_steps: null,
-      expected_behavior: null,
-      actual_behavior: null,
-      is_locked: Boolean(gh.locked),
-      is_confidential: false,
-      sync_state: "synced",
-      sync_error: null,
-      last_synced_at: new Date().toISOString(),
-      created_at: gh.created_at,
-      updated_at: gh.updated_at,
-      closed_at: gh.closed_at ?? null,
-    },
-    labels: (gh.labels ?? []).map((l) => ({
-      id: `gh-label:${l.name}`,
-      name: l.name,
-      color: normalizeHexColor(l.color),
-    })),
-    comments: live.comments.map((c) => ({
-      id: `gh-comment:${c.id}`,
-      github_comment_id: c.id,
-      author_user_id: null,
-      author_github_login: c.user?.login ?? null,
-      author_display_name: c.user?.login ?? "GitHub user",
-      body: c.body,
-      is_internal: false,
-      sync_state: "synced",
-      sync_error: null,
-      edited_at: null,
-      created_at: c.created_at,
-    })),
-    activity: [],
-    statusHistory: [],
-    relationships: [],
-    subtasks: [],
-    attachments: [],
-    reactions: [],
-    customFieldValues: {},
-    watcherCount: 0,
-    isWatching: false,
-  };
+): Promise<IssueDetailWithComments | null> {
+  const result = await resolveIssueDetailWithStatus(supabase, workspace, issueNumber, viewerUserId, options);
+  return result.ok ? result.detail : null;
 }
