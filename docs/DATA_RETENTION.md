@@ -128,15 +128,15 @@ operational categories):
 
 | Domain (PRD §28.2) | Backing Tables / Buckets | Approved Window | Enforcement & Basis |
 |---|---|---|---|
-| **1a. Recruitment (non-selected)** | `recruitment_applications`, `recruitment_evaluations`, `recruitment_application_history`, `recruitment-resumes` | **365 days** post-`decided_at` (`rejected`) | Automated PII anonymization + resume file purge (`rejected_recruitment_applications`); preserves funnel counts |
-| **1b. Recruitment (admitted / active)** | `recruitment_applications`, `recruitment_reapplication_permissions`, `recruitment_progress_signals`, `recruitment-resumes` | **Tenure + 365 days** (**immediate** on erasure) | Retained during active tenure; `purge_deleted_account_recruitment_records()` (`20261208000001`) anonymizes PII & purges resumes on deletion |
-| **2. Membership history** | `memberships`, `membership_history`, `membership_renewal_requests`, `membership_invitations`, `membership_lifecycle_notices` | **Institutional permanent** (invites: **365 days** post-expiry) | Status history preserved; deletion sets `memberships.status = 'revoked'` and anonymizes profile to `Deleted User` |
+| **1a. Recruitment (non-selected)** | `recruitment_applications`, `recruitment_evaluations`, `recruitment_application_history`, `recruitment-resumes` | **365 days** post-`decided_at` (`rejected`) | Automated PII & note redaction + resume purge (`rejected_recruitment_applications`, `20261208000001`); preserves funnel counts |
+| **1b. Recruitment (admitted / active)** | `recruitment_applications`, `recruitment_reapplication_permissions`, `recruitment_progress_signals`, `recruitment-resumes` | **Active account lifecycle** (**immediate** on erasure) | Retained for onboarding provenance while account is active; `purge_deleted_account_recruitment_records()` (`20261208000001`) anonymizes PII & purges resumes on deletion |
+| **2. Membership history** | `memberships`, `membership_history`, `membership_renewal_requests`, `membership_invitations`, `membership_lifecycle_notices` | **Institutional permanent** (invites: manual cleanup post-expiry) | Status history preserved; deletion sets `memberships.status = 'revoked'` and anonymizes profile to `Deleted User` (no automated invite cron) |
 | **3. Audit logs** | `public.audit_logs`, `public.system_settings_history`, `public.certificate_history` | **Minimum 7 years (2,555 days) / immutable** | Append-only forensics, RBAC/AAL2 compliance, and certificate integrity; exempt from deletion jobs |
 | **4. Event registrations & feedback** | `event_registrations`, `event_registration_status_history`, `event_feedback_submissions`, `event_feedback_receipts` | **Institutional participation** (anonymized on deletion) | Preserved for certificate verification; anonymous feedback stores zero user linkage (`receipts` dedupes only) |
 | **5. Moderation reports & appeals** | `community_reports`, `profile_reports`, moderation actions, restrictions, and appeals tables | **365 days** (dismissed); **3 years** (actions & appeals) | Dismissed report `investigation_notes` minimized via manual AAL2 moderator review after 365 days (not cron-deleted); sanctions & appeals kept 3 years |
-| **6. Email delivery & outbox logs** | `password_security_email_outbox`, `president_event_digest_*`, `notification_outreach_consent`, Resend | **90 days** (`accepted` outbox); **365 days** digests; **immediate** on deletion | Zero email addresses in outbox; `accepted` jobs purge at 90 days (`failed` kept for ops review until deletion); Resend <= 90 days |
-| **7a. Uploaded files — Resumes** | Private Storage bucket `recruitment-resumes` | **365 days** post-rejection (or immediate on erasure) | Queued in `data_retention_storage_deletions`; non-deleted resumes withheld while `rejected_recruitment_applications` is disabled (`20261208000001`) |
-| **7b. Uploaded files — Issue attachments** | Private Storage bucket `issue-attachments` + `public.issue_attachments` | **Active issue lifecycle**; **30 days** if `blocked` | Max 10 MiB, SHA-256 checksummed collaborative artifacts; removed immediately on verified takedown/erasure |
+| **6. Email delivery & outbox logs** | `password_security_email_outbox`, `president_event_digest_*`, `notification_outreach_consent`, Resend | **90 days** (`accepted` outbox); **365 days** digests (on live run); **immediate** on deletion | Zero email addresses in outbox; `accepted` jobs purge at 90 days (`failed` kept until deletion); digests prune >365d on live digest runs; Resend <= 90d |
+| **7a. Uploaded files — Resumes** | Private Storage bucket `recruitment-resumes` | **365 days** post-rejection (or immediate on erasure) | Queued in `data_retention_storage_deletions`; subsequent runs withhold non-deleted resumes while `rejected_recruitment_applications` is disabled (`20261208000001`) |
+| **7b. Uploaded files — Issue attachments** | Private Storage bucket `issue-attachments` + `public.issue_attachments` | **Collaborative project lifecycle** (quarantined if `blocked`) | Max 10 MiB checksummed project artifacts preserved across account deletion (`uploaded_by` nulled on hard delete); blocked/removed via moderator takedown |
 | **7c. Uploaded files — Event gallery** | Private origin bucket `event-gallery-media` + `event_gallery_photos`, `event_photo_removal_requests` | **Published/archived album**; **immediate** on withdrawal | Served via RLS routes; approved `event_photo_removal_requests` immediately unpublishes or deletes media |
 
 ## 5. Legal-Hold & Investigation Suspension Protocol
@@ -161,9 +161,11 @@ conditions apply:
   suspends automated execution for the affected category on `/admin/privacy`
   (`update_data_retention_policy(..., p_enabled => false)`, audited as
   `privacy.retention_policy_updated`). Disabling
-  `rejected_recruitment_applications` also withholds already-queued non-deleted
-  applicant resumes in `data_retention_storage_deletions` from automated Storage
-  deletion (`20261208000001`).
+  `rejected_recruitment_applications` prevents subsequent retention runs and
+  unrelated account-erasure Storage sweeps from returning non-deleted applicant
+  resumes in `data_retention_storage_deletions` (`20261208000001`; any Storage
+  batch already in flight when the toggle commits completes its active request,
+  so verify `pending_storage_deletions` immediately after enabling the hold).
 - **Rate-limit & account-deletion hold visibility:** Because
   `consume_auth_rate_limit` opportunistically prunes stale unlocked buckets on
   live traffic even when scheduled `auth_rate_limits` cleanup is disabled,

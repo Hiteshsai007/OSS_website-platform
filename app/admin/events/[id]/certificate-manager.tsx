@@ -149,14 +149,23 @@ function CertificateTemplateForm({
 
   const [signatoryName, setSignatoryName] = useState(initialSignatoryName);
   const [signatoryTitle, setSignatoryTitle] = useState(initialSignatoryTitle);
-  const selectedPreset = resolvePresetId(signatoryName, signatoryTitle);
+  const [isCustomSignatory, setIsCustomSignatory] = useState(
+    () => resolvePresetId(initialSignatoryName, initialSignatoryTitle) === CUSTOM_SIGNATORY_OPTION,
+  );
+  const selectedPreset = isCustomSignatory
+    ? CUSTOM_SIGNATORY_OPTION
+    : resolvePresetId(signatoryName, signatoryTitle);
 
   function handlePresetChange(presetId: string) {
-    if (presetId === CUSTOM_SIGNATORY_OPTION) return;
+    if (presetId === CUSTOM_SIGNATORY_OPTION) {
+      setIsCustomSignatory(true);
+      return;
+    }
     const preset = APPROVED_CERTIFICATE_SIGNATORIES.find(
       (entry) => entry.id === presetId,
     );
     if (!preset) return;
+    setIsCustomSignatory(false);
     setSignatoryName(preset.name);
     setSignatoryTitle(preset.title);
   }
