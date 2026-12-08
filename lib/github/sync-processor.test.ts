@@ -1,7 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 import { runRepositoryAutomations } from "@/lib/issues/automation-engine";
-import { classifyGitHubHttpFailure, computeExponentialBackoffSeconds } from "./issue-sync-client";
+import {
+  classifyGitHubHttpFailure,
+  computeExponentialBackoffSeconds,
+  mapGitHubIssueStatus,
+} from "./issue-sync-client";
 import {
   confirmGitHubRepositoryCurrentlyPublic,
   ingestRepositoryIssueWebhook,
@@ -13,6 +17,17 @@ import {
 import { buildGitHubAppUserAuthorizeUrl } from "./user-app-auth";
 
 describe("GitHub issue sync reliability & conflict rules", () => {
+  it("preserves GitHub issue Status values and never infers a status from issue state", () => {
+    expect(mapGitHubIssueStatus({ id: 3, name: "Todo", category: "planned" })).toEqual({
+      github_status: "Todo",
+      github_status_category: "planned",
+    });
+    expect(mapGitHubIssueStatus(null)).toEqual({
+      github_status: null,
+      github_status_category: null,
+    });
+  });
+
   it("classifies transient vs permanent GitHub API failures", () => {
     expect(classifyGitHubHttpFailure(429, "rate limit", "45")).toEqual({
       code: "rate_limited",

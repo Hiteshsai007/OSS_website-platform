@@ -24,6 +24,21 @@ export default async function RepositoryBoardPage({
     sort: "updated_at",
     dir: "desc",
   });
+  const lastSyncedAt = workspace.repository.github_last_synced_at
+    ? Date.parse(workspace.repository.github_last_synced_at)
+    : Number.NaN;
+  // eslint-disable-next-line react-hooks/purity -- Server-rendered freshness calculation.
+  const now = Date.now();
+  const hasStaleIssueStatus = issues.some((issue) => {
+    if (issue.github_issue_id === null && !issue.read_only_live) return false;
+    const checkedAt = issue.github_status_checked_at ? Date.parse(issue.github_status_checked_at) : Number.NaN;
+    return !Number.isFinite(checkedAt) || now - checkedAt > 30 * 60 * 1000;
+  });
+  const statusDataStale =
+    workspace.repository.last_sync_status !== "healthy" ||
+    !Number.isFinite(lastSyncedAt) ||
+    now - lastSyncedAt > 30 * 60 * 1000 ||
+    hasStaleIssueStatus;
 
   return (
     <RepositoryWorkspaceShell activeTab="board" workspace={workspace}>
@@ -46,7 +61,7 @@ export default async function RepositoryBoardPage({
           )}
         </div>
       )}
-      <RepositoryBoardClient initialIssues={issues} workspace={workspace} />
+      <RepositoryBoardClient initialIssues={issues} statusDataStale={statusDataStale || livePartialResults} workspace={workspace} />
     </RepositoryWorkspaceShell>
   );
 }

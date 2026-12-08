@@ -7,6 +7,7 @@ import {
   createUserGitHubWriter,
   githubCommentResponseSchema,
   githubIssueResponseSchema,
+  mapGitHubIssueStatus,
   githubLabelResponseSchema,
   githubMilestoneResponseSchema,
   GitHubSyncWriteError,
@@ -367,10 +368,12 @@ export async function upsertRepositoryIssueFromGitHub(
   }
 
   const ghIssue = parsed.data;
+  const githubStatus = mapGitHubIssueStatus(ghIssue.status);
+  const hasGitHubStatusField = ghIssue.status !== undefined;
   const { data: existingByGitHubId } = await supabase
     .from("issues")
     .select(
-      "id, status_id, status_key, github_state, sync_state, updated_at, github_updated_at, environment, reproduction_steps, expected_behavior, actual_behavior",
+      "id, status_id, status_key, github_status, github_status_category, github_status_checked_at, github_state, sync_state, updated_at, github_updated_at, environment, reproduction_steps, expected_behavior, actual_behavior",
     )
     .eq("repository_id", repository.id)
     .eq("github_issue_id", ghIssue.id)
@@ -413,6 +416,22 @@ export async function upsertRepositoryIssueFromGitHub(
     });
 
     if (decision === "skip_stale") {
+      // GitHub Status changes may not advance an issue's updated_at timestamp. Keep the
+      // issue payload guarded by the normal timestamp rule, but still reconcile this field.
+      if (
+        hasGitHubStatusField &&
+        (!existing.github_status_checked_at ||
+          existing.github_status !== githubStatus.github_status ||
+          existing.github_status_category !== githubStatus.github_status_category)
+      ) {
+        await supabase
+          .from("issues")
+          .update({
+            ...githubStatus,
+            github_status_checked_at: new Date().toISOString(),
+          })
+          .eq("id", existing.id);
+      }
       return { issueId: existing.id, decision };
     }
     if (decision === "mark_conflict") {
@@ -500,7 +519,6 @@ export async function upsertRepositoryIssueFromGitHub(
     ghIssue.state_reason === "duplicate"
       ? ghIssue.state_reason
       : null;
-
   const parsedBodySections = parseStructuredGitHubIssueBody(ghIssue.body ?? "");
   const nextEnv = parsedBodySections.hasManagedSections
     ? parsedBodySections.environment
@@ -530,6 +548,9 @@ export async function upsertRepositoryIssueFromGitHub(
     actual_behavior: nextActual ? nextActual.slice(0, 10000) : null,
     status_id: statusId,
     status_key: nextStatusKey,
+    ...(hasGitHubStatusField
+      ? { ...githubStatus, github_status_checked_at: new Date().toISOString() }
+      : {}),
     github_state: ghIssue.state,
     state_reason: normalizedReason,
     milestone_id: milestoneId,
@@ -1768,7 +1789,15 @@ export async function reconcileProjectRepositoryIssues(
     repositoriesAttempted += 1;
     const isForcedReset = options?.sinceOverride === null;
     const runStartedAt = new Date().toISOString();
-    const cursorState: ReconciliationCursorState = isForcedReset
+    const { count: uncheckedStatusCount, error: statusCheckError } = await supabase
+      .from("issues")
+      .select("id", { count: "exact", head: true })
+      .eq("repository_id", repo.id)
+      .not("github_issue_id", "is", null)
+      .is("github_status_checked_at", null);
+    const shouldBackfillStatuses =
+      !repo.github_sync_cursor && !statusCheckError && (uncheckedStatusCount ?? 0) > 0;
+    const cursorState: ReconciliationCursorState = isForcedReset || shouldBackfillStatuses
       ? {
           nextPage: 1,
           nextItemIndex: 0,
