@@ -1,4 +1,4 @@
-export const missingGitHubStatusKey = "github-status:missing";
+export const missingGitHubStatusKey = "github-status-missing";
 
 export type GitHubStatusBoardColumn = {
   id: string;
