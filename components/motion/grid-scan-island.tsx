@@ -20,6 +20,7 @@ const WIDE_SCREEN_QUERY = "(min-width: 768px)";
 // never blocks links or buttons placed above it.
 export function GridScanIsland() {
   const [wideScreen, setWideScreen] = useState<boolean | null>(null);
+  const [webglFailed, setWebglFailed] = useState(false);
 
   useEffect(() => {
     const query = window.matchMedia(WIDE_SCREEN_QUERY);
@@ -41,7 +42,7 @@ export function GridScanIsland() {
   }, []);
 
   if (wideScreen === null) return null;
-  if (!wideScreen) return <HeroGridIsland />;
+  if (!wideScreen || webglFailed) return <HeroGridIsland />;
 
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0">
@@ -50,6 +51,7 @@ export function GridScanIsland() {
         clickEffect="ping"
         depth={3}
         linesColor="#4d4757"
+        onUnsupported={() => setWebglFailed(true)}
         scanColor="#10b981"
         scanDelay={1.6}
         scanDuration={2.4}

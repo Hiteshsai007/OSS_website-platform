@@ -152,7 +152,7 @@ Light illuminate(vec3 h, int face, vec2 uv, vec2 foot, float blur) {
   l.grid = max(minor * 0.75, major) / blur;
   float z = h.z;
   l.fade = depthFade(z);
-  l.reveal = smoothstep(uReveal, uReveal - 0.2, z);
+  l.reveal = 1.0 - smoothstep(uReveal - 0.2, uReveal, z);
   float zFoot = face == 0 ? f.x : (face == 1 ? f.y : 0.0);
   float width = max(uScanWidth, zFoot * 1.1);
   float dz = z - uScanZ;
@@ -167,7 +167,7 @@ Light illuminate(vec3 h, int face, vec2 uv, vec2 foot, float blur) {
     if (alpha <= 0.0) continue;
     float dist = length(h - uPing[i].xyz) - uPing[i].w;
     l.ping += exp(-dist * dist / 0.0012) * alpha;
-    l.wake += exp(min(dist, 0.0) / 0.22) * smoothstep(0.03, -0.03, dist) * alpha;
+    l.wake += exp(min(dist, 0.0) / 0.22) * (1.0 - smoothstep(-0.03, 0.03, dist)) * alpha;
   }
   return l;
 }
@@ -404,6 +404,8 @@ const loadFaceApi = () => {
     faceApiLoader = new Promise((resolve, reject) => {
       const script = document.createElement('script');
       script.src = FACE_API_URL;
+      script.integrity = 'sha384-gzn2n++arkvyhdNLmUf1s6F5NZ8iAbZ7FhIt+Zw7Jlf1n/vNTmZ3+cYr7S4ogyco';
+      script.crossOrigin = 'anonymous';
       script.async = true;
       script.onload = () => (window.faceapi ? resolve(window.faceapi) : reject(new Error('face-api.js')));
       script.onerror = () => {
@@ -452,6 +454,7 @@ const STATUS_LABELS = {
  * @property {boolean} [intro]
  * @property {boolean} [lightMode]
  * @property {number} [dpr]
+ * @property {() => void} [onUnsupported]
  * @property {string} [className]
  * @property {import('react').CSSProperties} [style]
  */
@@ -487,6 +490,7 @@ export const GridScan = ({
   intro = true,
   lightMode = false,
   dpr,
+  onUnsupported = undefined,
   className = '',
   style,
   ...rest
@@ -496,6 +500,7 @@ export const GridScan = ({
   const videoRef = useRef(null);
   const wakeRef = useRef(null);
   const headRef = useRef(null);
+  const onUnsupportedRef = useRef(onUnsupported);
   const [status, setStatus] = useState('loading');
   const settings = {
     linesColor: linesColor ?? (lightMode ? '#d4d4d8' : '#4d4757'),
@@ -527,6 +532,7 @@ export const GridScan = ({
   // Sync the latest settings after render (not during it) so the animation loop reads fresh props.
   useEffect(() => {
     settingsRef.current = settings;
+    onUnsupportedRef.current = onUnsupported;
   });
 
   useEffect(() => {
@@ -539,13 +545,19 @@ export const GridScan = ({
       depth: false,
       stencil: false
     });
-    if (!container || !canvas || !gl) return undefined;
+    if (!container || !canvas || !gl) {
+      onUnsupportedRef.current?.();
+      return undefined;
+    }
 
     const room = link(gl, ROOM);
     const down = link(gl, DOWN);
     const blur = link(gl, BLUR);
     const composite = link(gl, COMPOSITE);
-    if (!room || !down || !blur || !composite) return undefined;
+    if (!room || !down || !blur || !composite) {
+      onUnsupportedRef.current?.();
+      return undefined;
+    }
     const vao = gl.createVertexArray();
     const scene = createTarget(gl);
     const light = createTarget(gl);
@@ -574,7 +586,8 @@ export const GridScan = ({
       return rgb;
     };
 
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const reduceQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    let reduce = reduceQuery?.matches ?? false;
     const view = { width: 1, height: 1, ratio: 1 };
     const eye = { x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, f: EYE_DISTANCE, vf: 0, tf: EYE_DISTANCE };
     const pointer = { x: 0, y: 0, inside: false };
@@ -686,8 +699,9 @@ export const GridScan = ({
       view.width = Math.max(1, container.clientWidth);
       view.height = Math.max(1, container.clientHeight);
       view.ratio = Math.min(s.dpr || window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(1, Math.round(view.width * view.ratio));
-      canvas.height = Math.max(1, Math.round(view.height * view.ratio));
+      const maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
+      canvas.width = Math.min(maxTexture, Math.max(1, Math.round(view.width * view.ratio)));
+      canvas.height = Math.min(maxTexture, Math.max(1, Math.round(view.height * view.ratio)));
       sizeTarget(gl, scene, canvas.width, canvas.height);
       sizeTarget(gl, light, canvas.width, canvas.height);
       gl.bindFramebuffer(gl.FRAMEBUFFER, sceneBuffer);
@@ -917,6 +931,36 @@ export const GridScan = ({
       wake();
     };
 
+    const onReduceChange = event => {
+      reduce = event.matches;
+      if (reduce) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+        last = 0;
+        introClock = 1;
+        scan.waiting = true;
+        scan.alpha = 0;
+        pings.length = 0;
+        pingAlpha.fill(0);
+        hover.strength = 0;
+        hover.ready = false;
+        look.held = false;
+        eye.tx = 0;
+        eye.ty = 0;
+        eye.x = 0;
+        eye.y = 0;
+        eye.vx = 0;
+        eye.vy = 0;
+        eye.tf = EYE_DISTANCE;
+        eye.f = EYE_DISTANCE;
+        eye.vf = 0;
+        draw();
+      } else {
+        last = 0;
+        wake();
+      }
+    };
+
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(container);
     const intersection = new IntersectionObserver(entries => {
@@ -933,6 +977,7 @@ export const GridScan = ({
     window.addEventListener('click', onClick);
     document.documentElement.addEventListener('pointerleave', onPointerLeave);
     document.addEventListener('visibilitychange', onVisibility);
+    reduceQuery?.addEventListener('change', onReduceChange);
     headRef.current = {
       active: false,
       move: (nx, ny, near) => {
@@ -963,6 +1008,7 @@ export const GridScan = ({
       window.removeEventListener('click', onClick);
       document.documentElement.removeEventListener('pointerleave', onPointerLeave);
       document.removeEventListener('visibilitychange', onVisibility);
+      reduceQuery?.removeEventListener('change', onReduceChange);
       [scene, light, bloomA, bloomB].forEach(target => gl.deleteTexture(target.texture));
       [sceneBuffer, bloomBufferA, bloomBufferB].forEach(buffer => gl.deleteFramebuffer(buffer));
       gl.deleteVertexArray(vao);
@@ -1039,6 +1085,9 @@ export const GridScan = ({
         };
         detect();
       } catch {
+        stream?.getTracks().forEach(track => track.stop());
+        stream = null;
+        video.srcObject = null;
         if (!stopped) setStatus('blocked');
       }
     };
