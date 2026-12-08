@@ -36,6 +36,22 @@ describe("GitHub issue status board columns", () => {
     expect(getGitHubStatusColumnKey({ github_status: null })).toBe(missingGitHubStatusKey);
   });
 
+  it("keeps a real status named missing separate from the no-status column", () => {
+    const columns = buildGitHubStatusBoardColumns([
+      { github_status: "missing", github_status_category: "custom" },
+      { github_status: null, github_status_category: null },
+    ]);
+
+    expect(columns.map(({ id, label }) => [id, label])).toEqual([
+      ["github-status:missing", "missing"],
+      [missingGitHubStatusKey, "No GitHub status"],
+    ]);
+    expect(new Set(columns.map(({ id }) => id)).size).toBe(2);
+    expect(getGitHubStatusColumnKey({ github_status: "missing" })).not.toBe(
+      getGitHubStatusColumnKey({ github_status: null }),
+    );
+  });
+
   it("shows a no-status column for an empty board instead of fabricating workflow states", () => {
     expect(buildGitHubStatusBoardColumns([]).map(({ label }) => label)).toEqual(["No GitHub status"]);
   });

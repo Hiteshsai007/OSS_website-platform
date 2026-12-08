@@ -1,6 +1,6 @@
 begin;
 
-select plan(26);
+select plan(30);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -302,6 +302,94 @@ select throws_ok(
   '42501',
   'Only project maintainers may modify restricted issue fields',
   'reporter cannot modify confidential or triage fields directly via Supabase update'
+);
+
+select throws_ok(
+  $$update public.issues set github_status = 'In review' where id = '93000000-0000-0000-0000-000000000001'$$,
+  '42501',
+  'Only project maintainers may modify restricted issue fields',
+  'reporter cannot change GitHub status directly'
+);
+
+select throws_ok(
+  $$update public.issues set github_status_category = 'started' where id = '93000000-0000-0000-0000-000000000001'$$,
+  '42501',
+  'Only project maintainers may modify restricted issue fields',
+  'reporter cannot change GitHub status category directly'
+);
+
+select throws_ok(
+  $$update public.issues set github_status_checked_at = now() where id = '93000000-0000-0000-0000-000000000001'$$,
+  '42501',
+  'Only project maintainers may modify restricted issue fields',
+  'reporter cannot change GitHub status check time directly'
+);
+
+select throws_ok(
+  $$insert into public.issues (
+      project_id, repository_id, issue_number, title, body, reporter_user_id, github_status
+    ) values (
+      '91000000-0000-0000-0000-000000000001',
+      '92000000-0000-0000-0000-000000000001',
+      3,
+      'Forged GitHub status',
+      '',
+      '90000000-0000-0000-0000-000000000002',
+      'Done'
+    )$$,
+  '42501',
+  'Only project maintainers may set privileged issue fields on creation',
+  'reporter cannot insert a GitHub status directly'
+);
+
+select throws_ok(
+  $$insert into public.issues (
+      project_id, repository_id, issue_number, title, body, reporter_user_id, github_status_category
+    ) values (
+      '91000000-0000-0000-0000-000000000001',
+      '92000000-0000-0000-0000-000000000001',
+      3,
+      'Forged GitHub status category',
+      '',
+      '90000000-0000-0000-0000-000000000002',
+      'completed'
+    )$$,
+  '42501',
+  'Only project maintainers may set privileged issue fields on creation',
+  'reporter cannot insert a GitHub status category directly'
+);
+
+select throws_ok(
+  $$insert into public.issues (
+      project_id, repository_id, issue_number, title, body, reporter_user_id, github_status_checked_at
+    ) values (
+      '91000000-0000-0000-0000-000000000001',
+      '92000000-0000-0000-0000-000000000001',
+      3,
+      'Forged GitHub status check time',
+      '',
+      '90000000-0000-0000-0000-000000000002',
+      now()
+    )$$,
+  '42501',
+  'Only project maintainers may set privileged issue fields on creation',
+  'reporter cannot insert a GitHub status check time directly'
+);
+
+reset role;
+set local role authenticated;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"90000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal1"}',
+  true
+);
+update public.issues
+set github_status = 'Todo', github_status_category = 'planned', github_status_checked_at = now()
+where id = '93000000-0000-0000-0000-000000000001';
+select is(
+  (select github_status from public.issues where id = '93000000-0000-0000-0000-000000000001'),
+  'Todo'::text,
+  'project maintainers can write GitHub status fields'
 );
 
 -- Non-maintainer cannot publish shared saved filters

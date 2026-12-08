@@ -284,6 +284,30 @@ export async function enqueueGitHubSyncJob(
   return data?.id ?? null;
 }
 
+export function shouldReconcileGitHubStatusFromStaleIssue({
+  source,
+  hasStatusField,
+  checkedAt,
+  currentStatus,
+  currentCategory,
+  incomingStatus,
+  incomingCategory,
+}: {
+  source: "webhook" | "reconciliation";
+  hasStatusField: boolean;
+  checkedAt: string | null | undefined;
+  currentStatus: string | null | undefined;
+  currentCategory: string | null | undefined;
+  incomingStatus: string | null;
+  incomingCategory: string | null;
+}): boolean {
+  return (
+    source === "reconciliation" &&
+    hasStatusField &&
+    (!checkedAt || currentStatus !== incomingStatus || currentCategory !== incomingCategory)
+  );
+}
+
 export type WorkflowStatusOption = {
   id: string;
   key: string;
@@ -416,13 +440,18 @@ export async function upsertRepositoryIssueFromGitHub(
     });
 
     if (decision === "skip_stale") {
-      // GitHub Status changes may not advance an issue's updated_at timestamp. Keep the
-      // issue payload guarded by the normal timestamp rule, but still reconcile this field.
+      // Only a fresh reconciliation fetch may update status independently of the
+      // issue's updated_at timestamp. A delayed webhook must never restore old status.
       if (
-        hasGitHubStatusField &&
-        (!existing.github_status_checked_at ||
-          existing.github_status !== githubStatus.github_status ||
-          existing.github_status_category !== githubStatus.github_status_category)
+        shouldReconcileGitHubStatusFromStaleIssue({
+          source,
+          hasStatusField: hasGitHubStatusField,
+          checkedAt: existing.github_status_checked_at,
+          currentStatus: existing.github_status,
+          currentCategory: existing.github_status_category,
+          incomingStatus: githubStatus.github_status,
+          incomingCategory: githubStatus.github_status_category,
+        })
       ) {
         await supabase
           .from("issues")
@@ -442,6 +471,9 @@ export async function upsertRepositoryIssueFromGitHub(
           sync_error: "GitHub received newer external updates while local changes were pending.",
           github_updated_at: ghIssue.updated_at,
           updated_at: new Date().toISOString(),
+          ...(hasGitHubStatusField
+            ? { ...githubStatus, github_status_checked_at: new Date().toISOString() }
+            : {}),
         })
         .eq("id", existing.id);
 
@@ -1793,6 +1825,7 @@ export async function reconcileProjectRepositoryIssues(
       .from("issues")
       .select("id", { count: "exact", head: true })
       .eq("repository_id", repo.id)
+      .eq("is_archived", false)
       .not("github_issue_id", "is", null)
       .is("github_status_checked_at", null);
     const shouldBackfillStatuses =

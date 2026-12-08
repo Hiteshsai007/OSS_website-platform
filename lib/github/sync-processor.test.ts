@@ -13,6 +13,7 @@ import {
   processPendingGitHubSyncJobs,
   resolveInboundConflict,
   resolveWorkflowStatusForGitHubState,
+  shouldReconcileGitHubStatusFromStaleIssue,
 } from "./sync-processor";
 import { buildGitHubAppUserAuthorizeUrl } from "./user-app-auth";
 
@@ -26,6 +27,35 @@ describe("GitHub issue sync reliability & conflict rules", () => {
       github_status: null,
       github_status_category: null,
     });
+  });
+
+  it("does not apply stale webhook status, but allows a fresh reconciliation to refresh it", () => {
+    const incoming = {
+      hasStatusField: true,
+      checkedAt: "2026-12-08T14:00:00Z",
+      currentStatus: "In review",
+      currentCategory: "started",
+      incomingStatus: "Todo",
+      incomingCategory: "planned",
+    };
+
+    expect(
+      shouldReconcileGitHubStatusFromStaleIssue({ ...incoming, source: "webhook" }),
+    ).toBe(false);
+    expect(
+      shouldReconcileGitHubStatusFromStaleIssue({ ...incoming, source: "reconciliation" }),
+    ).toBe(true);
+    expect(
+      shouldReconcileGitHubStatusFromStaleIssue({
+        ...incoming,
+        source: "reconciliation",
+        currentStatus: "Todo",
+        currentCategory: "planned",
+      }),
+    ).toBe(false);
+    expect(
+      shouldReconcileGitHubStatusFromStaleIssue({ ...incoming, source: "reconciliation", hasStatusField: false }),
+    ).toBe(false);
   });
 
   it("classifies transient vs permanent GitHub API failures", () => {
