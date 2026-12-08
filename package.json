@@ -44,7 +44,7 @@
     "eslint-config-next": "16.4.6",
     "jsdom": "^26.1.0",
     "tailwindcss": "4.3.3",
-    "typescript": "^7",
+    "typescript": "~6.0.3",
     "vitest": "^4.1.0"
   }
 }
