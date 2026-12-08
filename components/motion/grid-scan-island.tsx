@@ -24,9 +24,20 @@ export function GridScanIsland() {
   useEffect(() => {
     const query = window.matchMedia(WIDE_SCREEN_QUERY);
     const update = () => setWideScreen(query.matches);
-    update();
+    // Defer decorative canvas mount until after initial paint so mobile LCP is not delayed.
+    const idleId =
+      typeof window.requestIdleCallback === "function"
+        ? window.requestIdleCallback(update, { timeout: 250 })
+        : window.setTimeout(update, 0);
     query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
+    return () => {
+      if (typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleId);
+      } else {
+        window.clearTimeout(idleId);
+      }
+      query.removeEventListener("change", update);
+    };
   }, []);
 
   if (wideScreen === null) return null;
