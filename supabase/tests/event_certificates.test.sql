@@ -1,7 +1,7 @@
 begin;
 \ir helpers/rbac-fixtures.inc
 
-select plan(27);
+select plan(28);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -109,7 +109,7 @@ insert into public.certificate_templates (
 ) values (
   '22410000-0000-0000-0000-000000000002',
   'Certificate of Participation', 'Open Source Software Club',
-  '   ', '', array['attendance']::text[]
+  E' \t\n ', 'President, Open Source Software Club', array['attendance']::text[]
 );
 
 insert into public.certificates (
@@ -229,7 +229,22 @@ select throws_ok(
     )$$,
   '22023',
   'Configure official signatory name and title on the certificate template before issuing certificates',
-  'direct RPC callers cannot issue certificates when template signatory fields are empty'
+  'direct RPC callers cannot issue certificates when template signatory_name contains only whitespace'
+);
+
+update public.certificate_templates
+set signatory_name = 'B V HITESH SAI',
+    signatory_title = E'\t\r\n'
+where event_id = '22410000-0000-0000-0000-000000000002';
+
+select throws_ok(
+  $$select public.issue_event_certificate(
+      '22410000-0000-0000-0000-000000000002',
+      '32410000-0000-0000-0000-000000000004'
+    )$$,
+  '22023',
+  'Configure official signatory name and title on the certificate template before issuing certificates',
+  'direct RPC callers cannot issue certificates when template signatory_title contains only whitespace'
 );
 
 reset role;

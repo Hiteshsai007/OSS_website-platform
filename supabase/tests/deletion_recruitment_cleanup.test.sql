@@ -195,6 +195,18 @@ select ok(
   'disabling rejected_recruitment_applications under legal hold withholds non-deleted user resumes from deletion'
 );
 
+select ok(
+  not (
+    'f8100000-0000-0000-0000-000000000003/f8200000-0000-0000-0000-000000000001/33333333-3333-4333-8333-333333333333.pdf'
+    = any(public.list_pending_retention_storage_deletions('recruitment-resumes'))
+  )
+  and (
+    'f8100000-0000-0000-0000-000000000001/f8200000-0000-0000-0000-000000000001/11111111-1111-4111-8111-111111111111.pdf'
+    = any(public.list_pending_retention_storage_deletions('recruitment-resumes'))
+  ),
+  'list_pending_retention_storage_deletions excludes held active-user resumes while returning deleted-account resumes'
+);
+
 reset role;
 
 select * from finish();

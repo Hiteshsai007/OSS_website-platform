@@ -60,8 +60,8 @@ begin
       using errcode = '22023';
   end if;
 
-  if nullif(btrim(certificate_template.signatory_name), '') is null
-     or nullif(btrim(certificate_template.signatory_title), '') is null then
+  if regexp_replace(coalesce(certificate_template.signatory_name, ''), '[[:space:]]+', '', 'g') = ''
+     or regexp_replace(coalesce(certificate_template.signatory_title, ''), '[[:space:]]+', '', 'g') = '' then
     raise exception 'Configure official signatory name and title on the certificate template before issuing certificates'
       using errcode = '22023';
   end if;
@@ -160,6 +160,7 @@ set search_path = ''
 as $$
 declare
   caller_role text := coalesce(auth.role(), '');
+  recruitment_policy_enabled boolean := true;
   pending_paths text[] := '{}'::text[];
 begin
   if caller_role <> 'service_role'
@@ -172,11 +173,30 @@ begin
     return '{}'::text[];
   end if;
 
-  select coalesce(array_agg(object_path order by queued_at asc), '{}'::text[])
+  select coalesce(
+    (
+      select enabled
+      from public.data_retention_policies
+      where category = 'rejected_recruitment_applications'
+    ),
+    true
+  ) into recruitment_policy_enabled;
+
+  select coalesce(array_agg(d.object_path order by d.queued_at asc), '{}'::text[])
   into pending_paths
-  from public.data_retention_storage_deletions
-  where bucket_id = p_bucket_id
-    and deleted_at is null;
+  from public.data_retention_storage_deletions d
+  where d.bucket_id = p_bucket_id
+    and d.deleted_at is null
+    and (
+      d.bucket_id <> 'recruitment-resumes'
+      or recruitment_policy_enabled
+      or not exists (
+        select 1
+        from public.profiles p
+        where p.id::text = split_part(d.object_path, '/', 1)
+          and p.account_status <> 'deleted'
+      )
+    );
 
   return pending_paths;
 end;
@@ -260,8 +280,7 @@ begin
       interview_details = case when status = 'interview_scheduled' then '[Redacted]' else null end,
       redacted_at = coalesce(redacted_at, now()),
       updated_at = now()
-  where applicant_id = target
-    and redacted_at is null;
+  where applicant_id = target;
 
   return new;
 end;
@@ -481,11 +500,38 @@ begin
           and resume_path is not null
         on conflict (bucket_id, object_path) do nothing;
 
+        update public.recruitment_evaluations
+        set notes = ''
+        where application_id in (
+          select id
+          from public.recruitment_applications
+          where status = 'rejected'
+            and decided_at is not null
+            and decided_at < cutoff
+            and redacted_at is null
+        )
+          and notes <> '';
+
+        update public.recruitment_application_history
+        set note = ''
+        where application_id in (
+          select id
+          from public.recruitment_applications
+          where status = 'rejected'
+            and decided_at is not null
+            and decided_at < cutoff
+            and redacted_at is null
+        )
+          and note <> '';
+
         update public.recruitment_applications
         set applicant_name = 'Redacted Applicant',
             applicant_email = 'redacted-' || left(id::text, 8) || '@redacted.invalid',
             phone = '0000000',
             student_id = case when applicant_type = 'svit_student' then 'REDACTED' else null end,
+            branch = case when applicant_type = 'svit_student' then 'REDACTED' else null end,
+            academic_year = case when applicant_type = 'svit_student' then 'REDACTED' else null end,
+            semester = case when applicant_type = 'svit_student' then 'REDACTED' else null end,
             github_url = null,
             linkedin_url = null,
             resume_path = null,

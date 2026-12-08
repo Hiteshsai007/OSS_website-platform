@@ -345,23 +345,36 @@ function renderCertificate(
     }
 
     // Server-verifiable certificate number & verification metadata (bottom-center)
+    const centerBlockX = 302;
+    const centerBlockWidth = pageWidth - 468;
+    const certificateIdLabel = `Certificate ID: ${certificate.certificate_number}`;
+    let certIdFontSize = 8.5;
+    document.font("Helvetica-Bold");
+    while (certIdFontSize > 6.5) {
+      document.fontSize(certIdFontSize);
+      if (document.widthOfString(certificateIdLabel) <= centerBlockWidth) {
+        break;
+      }
+      certIdFontSize -= 0.5;
+    }
+
     document
       .fillColor("#374151")
       .font("Helvetica-Bold")
-      .fontSize(8.5)
-      .text(`Certificate ID: ${certificate.certificate_number}`, 310, footerBaseY + 44, {
+      .fontSize(certIdFontSize)
+      .text(certificateIdLabel, centerBlockX, footerBaseY + 44, {
         align: "center",
         lineBreak: false,
-        width: pageWidth - 620,
+        width: centerBlockWidth,
       });
     document
       .fillColor("#6b7280")
       .font("Helvetica")
       .fontSize(7.5)
-      .text("Digitally verifiable via QR or public verification URL", 310, footerBaseY + 58, {
+      .text("Digitally verifiable via QR or public verification URL", centerBlockX, footerBaseY + 58, {
         align: "center",
         lineBreak: false,
-        width: pageWidth - 620,
+        width: centerBlockWidth,
       });
 
     // QR verification block (bottom-right)
