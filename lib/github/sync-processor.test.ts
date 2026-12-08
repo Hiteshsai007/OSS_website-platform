@@ -1,7 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 import { runRepositoryAutomations } from "@/lib/issues/automation-engine";
-import { classifyGitHubHttpFailure, computeExponentialBackoffSeconds } from "./issue-sync-client";
+import {
+  classifyGitHubHttpFailure,
+  computeExponentialBackoffSeconds,
+  mapGitHubIssueStatus,
+} from "./issue-sync-client";
 import {
   confirmGitHubRepositoryCurrentlyPublic,
   ingestRepositoryIssueWebhook,
@@ -9,10 +13,51 @@ import {
   processPendingGitHubSyncJobs,
   resolveInboundConflict,
   resolveWorkflowStatusForGitHubState,
+  shouldReconcileGitHubStatusFromStaleIssue,
 } from "./sync-processor";
 import { buildGitHubAppUserAuthorizeUrl } from "./user-app-auth";
 
 describe("GitHub issue sync reliability & conflict rules", () => {
+  it("preserves GitHub issue Status values and never infers a status from issue state", () => {
+    expect(mapGitHubIssueStatus({ id: 3, name: "Todo", category: "planned" })).toEqual({
+      github_status: "Todo",
+      github_status_category: "planned",
+    });
+    expect(mapGitHubIssueStatus(null)).toEqual({
+      github_status: null,
+      github_status_category: null,
+    });
+  });
+
+  it("does not apply stale webhook status, but allows a fresh reconciliation to refresh it", () => {
+    const incoming = {
+      hasStatusField: true,
+      checkedAt: "2026-12-08T14:00:00Z",
+      currentStatus: "In review",
+      currentCategory: "started",
+      incomingStatus: "Todo",
+      incomingCategory: "planned",
+    };
+
+    expect(
+      shouldReconcileGitHubStatusFromStaleIssue({ ...incoming, source: "webhook" }),
+    ).toBe(false);
+    expect(
+      shouldReconcileGitHubStatusFromStaleIssue({ ...incoming, source: "reconciliation" }),
+    ).toBe(true);
+    expect(
+      shouldReconcileGitHubStatusFromStaleIssue({
+        ...incoming,
+        source: "reconciliation",
+        currentStatus: "Todo",
+        currentCategory: "planned",
+      }),
+    ).toBe(false);
+    expect(
+      shouldReconcileGitHubStatusFromStaleIssue({ ...incoming, source: "reconciliation", hasStatusField: false }),
+    ).toBe(false);
+  });
+
   it("classifies transient vs permanent GitHub API failures", () => {
     expect(classifyGitHubHttpFailure(429, "rate limit", "45")).toEqual({
       code: "rate_limited",

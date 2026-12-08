@@ -78,15 +78,37 @@ jobs:
       # Tuesday morning. Bump it deliberately.
       - name: Setup Supabase CLI
         if: steps.detect.outputs.db == 'true'
+        id: supabase-cli
         uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
           version: ${{ env.SUPABASE_CLI_VERSION }}
 
       # `supabase db start` only exists on the v3+ CLI; `supabase start` is the
       # command that has meant "bring up the local stack" in every version.
+      # Starting the local stack can fail transiently while Docker images or
+      # services initialize, so retry once and preserve useful diagnostics if
+      # the second attempt also fails.
       - name: Start a local Supabase stack
         if: steps.detect.outputs.db == 'true'
-        run: supabase start
+        run: |
+          log_file="$RUNNER_TEMP/supabase-start.log"
+          started=false
+          for attempt in 1 2; do
+            if supabase start > "$log_file" 2>&1; then
+              started=true
+              break
+            fi
+            if [ "$attempt" -lt 2 ]; then
+              echo "::warning::Local Supabase stack failed to start on attempt $attempt; stopping partial services and retrying once."
+              supabase stop > /dev/null 2>&1 || true
+              sleep 10
+            fi
+          done
+          if [ "$started" != "true" ]; then
+            echo "::error::Unable to start the local Supabase stack after 2 attempts."
+            tail -n 50 "$log_file" || true
+            exit 1
+          fi
 
       - name: Reset the database from migrations and seed
         if: steps.detect.outputs.db == 'true'
