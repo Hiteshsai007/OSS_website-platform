@@ -20,7 +20,7 @@
     "check:migrations-safety": "node scripts/db/check-migration-rollback-safety.mjs"
   },
   "dependencies": {
-    "@supabase/server": "^1.9.2",
+    "@supabase/server": "^1.10.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
     "lucide-react": "^1.84.0",
