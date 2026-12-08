@@ -2,7 +2,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { requireEventManager } from "@/lib/auth/require-event-manager";
-import { createEventAction, reviewEventRegistrationAction, updateEventAction } from "./actions";
+import {
+  createEventAction,
+  issueEventCertificateAction,
+  reviewEventRegistrationAction,
+  saveCertificateTemplateAction,
+  updateEventAction,
+} from "./actions";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
@@ -150,5 +156,64 @@ describe("reviewEventRegistrationAction", () => {
     await expect(reviewEventRegistrationAction(eventId, registrationId, {}, decisionForm("approve")))
       .rejects.toThrow();
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe("certificate signatory governance", () => {
+  it("rejects saving a certificate template without signatory name or title", async () => {
+    const form = new FormData();
+    form.set("title", "Certificate of Participation");
+    form.set("issuer_name", "Open Source Software Club, SVIT");
+    form.set("signatory_name", "   ");
+    form.set("signatory_title", "President, Open Source Software Club");
+    form.set("accent_color", "#2da44e");
+    form.append("eligibility_conditions", "attendance");
+
+    await expect(saveCertificateTemplateAction(eventId, {}, form)).resolves.toEqual({
+      error: "Enter an authorized signatory name before saving the certificate template.",
+    });
+    expect(requireManager).not.toHaveBeenCalled();
+  });
+
+  it("blocks certificate issuance when the saved template is missing signatory details", async () => {
+    const maybeSingle = vi.fn().mockResolvedValue({
+      data: { signatory_name: "", signatory_title: "" },
+      error: null,
+    });
+    const from = vi.fn().mockReturnValue({
+      select: () => ({ eq: () => ({ maybeSingle }) }),
+    });
+    mockManager({ from, rpc });
+
+    await expect(issueEventCertificateAction(eventId, registrationId, {}, new FormData()))
+      .resolves.toEqual({
+        error:
+          "Configure an approved signatory name and title on the certificate template before issuing certificates.",
+      });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("issues a certificate when the template has approved signatory details", async () => {
+    const certificateId = "42400000-0000-4000-8000-000000000001";
+    const maybeSingle = vi.fn().mockResolvedValue({
+      data: {
+        signatory_name: "B V HITESH SAI",
+        signatory_title: "President, Open Source Software Club",
+      },
+      error: null,
+    });
+    const from = vi.fn().mockReturnValue({
+      select: () => ({ eq: () => ({ maybeSingle }) }),
+    });
+    rpc.mockResolvedValue({ data: certificateId, error: null });
+    mockManager({ from, rpc });
+
+    await expect(issueEventCertificateAction(eventId, registrationId, {}, new FormData()))
+      .resolves.toEqual({ success: "Certificate issued." });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("issue_event_certificate", {
+      target_event_id: eventId,
+      target_registration_id: registrationId,
+    });
+    expect(revalidatePath).toHaveBeenCalledWith(`/certificates/${certificateId}`);
   });
 });

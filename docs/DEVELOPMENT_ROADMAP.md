@@ -13,7 +13,12 @@ The [Product Requirements Document](./PRD.md) is the authoritative scope and seq
 
 ## Current implementation boundary
 
-The current implementation contains UI shells and initial identity/RBAC schema. It does not yet satisfy end-to-end acceptance criteria for authentication, membership, GitHub sync, projects, events, or administration. Track detailed requirement statuses in [implementation status](./IMPLEMENTATION_STATUS.md).
+The current implementation contains UI shells and initial identity/RBAC schema.
+It does not yet satisfy end-to-end acceptance criteria for authentication,
+membership, GitHub sync, projects, events, or administration. Track detailed
+requirement statuses in [implementation status](./IMPLEMENTATION_STATUS.md) and
+formal Phase 1 MVP release-gate and KPI definitions in
+[governance sign-offs and MVP acceptance](./GOVERNANCE_SIGNOFFS_AND_MVP_ACCEPTANCE.md).
 
 ## Non-negotiable exclusions
 
