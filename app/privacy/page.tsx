@@ -43,7 +43,7 @@ const processingCategories = [
     icon: Database,
     title: "Open-source & community collaboration",
     items: [
-      "Read-only public GitHub repository issues, pull requests, and reviews synchronized for verified club projects and contributor recognition.",
+      "Read-only GitHub issues, pull requests, and reviews synchronized for public and explicitly authorized private club repositories (including issue text and contributor handles).",
       "Project proposals, participation requests, task assignments, member-only project discussions, and checksummed issue-attachments uploads.",
       "Public or member-scoped community posts, profile directory cards (opt-in for member accounts; official officeholders for Core Team), and confidential moderation reports.",
     ],
@@ -54,7 +54,7 @@ const retentionHighlights = [
   {
     category: "Ephemeral security & inbox state",
     window: "30 – 90 days",
-    rule: "Unlocked auth rate-limit buckets purge after 30 days; read in-app notifications and terminal password-security email outbox state clear after 90 days.",
+    rule: "Unlocked auth rate-limit buckets purge after 30 days; read in-app notifications and accepted password-security email outbox jobs clear after 90 days (failed outbox jobs retain non-email metadata for operator review until account deletion).",
   },
   {
     category: "Disconnected OAuth & GitHub links",
@@ -69,10 +69,10 @@ const retentionHighlights = [
   {
     category: "Moderation & Code of Conduct records",
     window: "365 days – 3 years",
-    rule: "Dismissed report notes follow a 365-day minimization baseline; substantiated sanctions and appeals are retained for 3 years to enforce recusal and abuse safeguards.",
+    rule: "Dismissed report notes follow a 365-day manual AAL2 moderator minimization schedule (not automated cron deletion); substantiated sanctions and appeals are retained for 3 years to enforce recusal and abuse safeguards.",
   },
   {
-    category: "Institutional & cryptographic records",
+    category: "Institutional & verifiable records",
     window: "Preserved (exempt)",
     rule: "Issued/revoked certificates, immutable security audit_logs (minimum 7-year governance retention), membership/event/contribution histories, and anonymized shared discussions are preserved.",
   },
@@ -125,8 +125,9 @@ export default function PrivacyPage() {
               </li>
               <li>
                 <strong className="text-foreground">GitHub &amp; transactional email:</strong>{" "}
-                read-only GitHub App/OAuth synchronization for public repositories and linked
-                handles, and Resend for account verification, security alerts, invitations, and
+                read-only GitHub App/OAuth synchronization for public and authorized private club
+                repositories (synchronizing repository metadata, issue/PR text, and contributor
+                handles), and Resend for account verification, security alerts, invitations, and
                 explicitly opted-in club updates.
               </li>
               <li>
@@ -222,7 +223,9 @@ export default function PrivacyPage() {
               </p>
               <p>
                 Completed account deletions revoke active sessions and privileges, disconnect OAuth
-                and GitHub links, and anonymize personal profile fields to{" "}
+                and GitHub links, anonymize recruitment applications while purging private{" "}
+                <code className="rounded bg-surface px-1 py-0.5 text-xs text-foreground">recruitment-resumes</code>{" "}
+                uploads, and anonymize personal profile fields to{" "}
                 <code className="rounded bg-surface px-1 py-0.5 text-xs text-foreground">Deleted User</code>{" "}
                 while preserving certificate verification, audit logs, participation histories, and
                 shared project discussions. Privacy grievances and correction requests are reviewed

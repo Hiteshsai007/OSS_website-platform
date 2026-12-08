@@ -40,7 +40,7 @@ export function SiteHeader() {
       >
         <StickyHeaderScrollTracker />
         <div className="mx-auto flex h-[4.5rem] max-w-6xl items-center justify-between gap-4 px-5 sm:h-20 sm:px-8">
-          <BrandLockup priority showSublabel size="md" />
+          <BrandLockup showSublabel size="md" />
 
           <DesktopNavigation />
 

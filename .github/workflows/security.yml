@@ -107,7 +107,9 @@ jobs:
   #      dependency graph is a hard error so branch protection cannot silently
   #      degrade. On contributor forks (where GitHub disables the dependency
   #      graph by default), falls back to blocking `pnpm audit --audit-level
-  #      moderate` + manifest AGPL-3.0 verification until enabled on the fork.
+  #      `pnpm fetch --frozen-lockfile --ignore-scripts`, `pnpm licenses list
+  #      --json` AGPL verification, and `pnpm audit --audit-level moderate`
+  #      until the dependency graph is enabled on the fork.
   #   3. On push, schedule, and workflow_dispatch, audits pnpm-lock.yaml via
   #      pnpm audit.
   # ---------------------------------------------------------------------------
@@ -153,7 +155,7 @@ jobs:
             echo "Dependency graph is enabled."
           elif [ "${IS_FORK}" = "true" ]; then
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::The GitHub dependency graph is disabled by default on fork '${REPO}'. Falling back to blocking 'pnpm audit --audit-level moderate' and manifest license checks; enable Settings → Code security → Dependency graph on the fork to run GitHub's SBOM Dependency Review API."
+            echo "::notice::The GitHub dependency graph is disabled by default on fork '${REPO}'. Falling back to blocking 'pnpm audit --audit-level moderate' and resolved 'pnpm licenses list --json' checks; enable Settings → Code security → Dependency graph on the fork to run GitHub's SBOM Dependency Review API."
           else
             echo "::error::The GitHub dependency graph is disabled for this repository, so 'Dependency Review' cannot run. Enable it at Settings → Code security → Dependency graph."
             exit 1
@@ -183,13 +185,41 @@ jobs:
           GRAPH_ENABLED: ${{ steps.graph.outputs.enabled }}
         run: |
           if [ "${EVENT_NAME}" = "pull_request" ] && [ "${GRAPH_ENABLED}" != "true" ]; then
-            # Fork PR fallback when GitHub's dependency graph is off: enforce
-            # the same moderate+ advisory threshold and AGPL-3.0 license block
-            # directly against package.json / pnpm-lock.yaml.
-            if grep -Eiq 'AGPL-3\.0' package.json pnpm-lock.yaml; then
-              echo "::error::Disallowed AGPL-3.0 license detected in dependency manifests."
-              exit 1
-            fi
+            # Fork PR fallback when GitHub's dependency graph is off: populate
+            # package metadata into the pnpm store without executing lifecycle
+            # scripts, verify every resolved package license via `pnpm licenses
+            # list --json` (pnpm-lock.yaml itself does not embed SPDX strings),
+            # and enforce the same moderate+ advisory threshold.
+            pnpm fetch --frozen-lockfile --ignore-scripts
+            LICENSES_JSON="$(pnpm licenses list --json)"
+            printf '%s' "${LICENSES_JSON}" | node -e '
+              const fs = require("node:fs");
+              const raw = fs.readFileSync(0, "utf8").trim();
+              if (!raw) {
+                console.error("::error::Empty output from pnpm licenses list --json.");
+                process.exit(1);
+              }
+              const report = JSON.parse(raw);
+              if (!report || typeof report !== "object" || Object.keys(report).length === 0) {
+                console.error("::error::Unexpected empty license map from pnpm licenses list --json.");
+                process.exit(1);
+              }
+              const deniedPattern = /\bAGPL(?:-3\.0(?:-only|-or-later)?)?\b/i;
+              const offenders = [];
+              for (const [license, packages] of Object.entries(report)) {
+                if (deniedPattern.test(license)) {
+                  const names = Array.isArray(packages)
+                    ? packages.map((pkg) => `${pkg.name}@${(pkg.versions || []).join(",")}`)
+                    : [];
+                  offenders.push(`${license}: ${names.join(", ")}`);
+                }
+              }
+              if (offenders.length > 0) {
+                console.error("::error::Disallowed AGPL license detected in dependency tree: " + offenders.join("; "));
+                process.exit(1);
+              }
+              console.log(`Verified ${Object.keys(report).length} license groups with zero AGPL packages.`);
+            '
             pnpm audit --audit-level moderate
           else
             # High and critical only when Dependency Review already ran (or on
