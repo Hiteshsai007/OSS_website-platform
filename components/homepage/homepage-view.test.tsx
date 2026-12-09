@@ -16,8 +16,8 @@ vi.mock("@/components/team/core-team-section", () => ({
   CoreTeamSection: () => <div data-testid="core-team-section" />,
 }));
 
-vi.mock("@/components/motion/hero-grid-island", () => ({
-  HeroGridIsland: () => null,
+vi.mock("@/components/motion/grid-scan-island", () => ({
+  GridScanIsland: () => null,
 }));
 
 const UUID_1 = "11111111-1111-4111-8111-111111111111";
