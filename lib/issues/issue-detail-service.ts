@@ -134,6 +134,7 @@ export async function getIssueDetailByNumberWithStatus(
   repositoryId: string,
   issueNumber: number,
   viewerUserId: string | null,
+  options?: { preferGitHub?: boolean },
 ): Promise<IssueDetailLookupResult> {
   if (!supabase) {
     return {
@@ -143,15 +144,20 @@ export async function getIssueDetailByNumberWithStatus(
       message: "Supabase client is not configured.",
     };
   }
-  const { data: issue, error: issueError } = await supabase
+  let issueQuery = supabase
     .from("issues")
     .select(
       "id, project_id, repository_id, issue_number, github_issue_id, github_html_url, title, body, issue_type, status_id, status_key, github_state, state_reason, severity, priority, resolution, resolution_note, component_id, affected_version_id, target_version_id, milestone_id, parent_issue_id, epic_issue_id, reporter_user_id, reporter_github_login, assignee_user_id, assignee_github_logins, story_points, due_date, environment, reproduction_steps, expected_behavior, actual_behavior, is_locked, is_confidential, sync_state, sync_error, last_synced_at, created_at, updated_at, closed_at",
     )
     .eq("repository_id", repositoryId)
     .eq("issue_number", issueNumber)
-    .eq("is_archived", false)
-    .maybeSingle();
+    .eq("is_archived", false);
+
+  if (options?.preferGitHub) {
+    issueQuery = issueQuery.not("github_issue_id", "is", null);
+  }
+
+  const { data: issue, error: issueError } = await issueQuery.maybeSingle();
 
   if (issueError) {
     return {
@@ -324,7 +330,14 @@ export async function getIssueDetailByNumber(
   repositoryId: string,
   issueNumber: number,
   viewerUserId: string | null,
+  options?: { preferGitHub?: boolean },
 ): Promise<IssueDetailPayload | null> {
-  const result = await getIssueDetailByNumberWithStatus(supabase, repositoryId, issueNumber, viewerUserId);
+  const result = await getIssueDetailByNumberWithStatus(
+    supabase,
+    repositoryId,
+    issueNumber,
+    viewerUserId,
+    options,
+  );
   return result.ok ? result.detail : null;
 }

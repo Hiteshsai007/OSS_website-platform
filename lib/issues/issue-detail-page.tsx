@@ -35,9 +35,23 @@ export async function renderIssueDetailRoute({
     if (workspaceResult.reason === "not_found") {
       notFound();
     }
+    let isAuthenticated = workspaceResult.isAuthenticated;
+    if (
+      isAuthenticated === undefined &&
+      supabase &&
+      typeof supabase.auth?.getUser === "function"
+    ) {
+      try {
+        const { data } = await supabase.auth.getUser();
+        isAuthenticated = Boolean(data?.user);
+      } catch {
+        isAuthenticated = false;
+      }
+    }
     return (
       <IssueDetailStatusView
         failure={workspaceResult}
+        isAuthenticated={isAuthenticated}
         issueNumber={issueNumber}
         projectSlug={projectSlug}
       />
@@ -60,6 +74,7 @@ export async function renderIssueDetailRoute({
     return (
       <IssueDetailStatusView
         failure={detailResult}
+        isAuthenticated={Boolean(workspace.viewer.userId)}
         issueNumber={issueNumber}
         projectSlug={workspace.project.slug}
         workspace={detailResult.reason === "github_inaccessible" ? undefined : workspace}

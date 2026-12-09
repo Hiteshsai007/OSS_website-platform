@@ -243,6 +243,9 @@ describe("public GitHub issue reader & URL parser", () => {
     const failedSnapshot = await fetchPublicGitHubRepoSnapshot("TestOrg/FailingRepo", failingFetcher);
     expect(failedSnapshot.ok).toBe(false);
     expect(failedSnapshot.complete).toBe(false);
+    expect(failedSnapshot.repo?.private).toBe(false);
+    expect(failedSnapshot.issues).toHaveLength(100);
+    expect(failedSnapshot.failureReason).toBe("unavailable");
   });
 
   it("paginates public issue comments past 100 entries", async () => {
@@ -854,6 +857,25 @@ describe("public GitHub issue reader & URL parser", () => {
             { status: 200 },
           );
         }
+        if (url.includes("/issues?state=all")) {
+          return new Response(
+            JSON.stringify([
+              {
+                id: 6004,
+                number: 777,
+                title: "Custom A snapshot issue",
+                body: "Unique snapshot body",
+                html_url: "https://github.com/TestOrg/CacheIsolationRepo/issues/777",
+                state: "open",
+                comments: 0,
+                user: { login: "bob" },
+                created_at: "2026-12-02T00:00:00Z",
+                updated_at: "2026-12-02T00:00:00Z",
+              },
+            ]),
+            { status: 200 },
+          );
+        }
         return new Response(JSON.stringify([]), { status: 200 });
       });
 
@@ -879,6 +901,7 @@ describe("public GitHub issue reader & URL parser", () => {
         customFetcherA,
       );
       expect(customSnapshotA.ok).toBe(true);
+      expect(customSnapshotA.issues.map((issue) => issue.title)).toEqual(["Custom A snapshot issue"]);
 
       // Custom fetcher B on an isolated repo must not hit customFetcherA's responses or shared cache.
       const customFetcherB = vi.fn<typeof fetch>(async (input) => {
@@ -935,5 +958,131 @@ describe("public GitHub issue reader & URL parser", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("revalidates repository visibility against GitHub after metadata or snapshot caching and never returns private issue details", async () => {
+    for (const warmMode of ["metadata", "snapshot"] as const) {
+      const repoSlug = `TestOrg/VisibilityFlip-${warmMode}`;
+      let repoIsPrivate = false;
+      const requestedUrls: string[] = [];
+
+      const fetchMock = vi.fn<typeof fetch>(async (input) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        if (url.endsWith(`/repos/${repoSlug}`)) {
+          return new Response(
+            JSON.stringify({
+              id: warmMode === "metadata" ? 8101 : 8102,
+              name: `VisibilityFlip-${warmMode}`,
+              full_name: repoSlug,
+              html_url: `https://github.com/${repoSlug}`,
+              private: repoIsPrivate,
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/issues/42")) {
+          // Simulates GITHUB_PUBLIC_READ_TOKEN being able to read a newly privatized repo if unchecked.
+          return new Response(
+            JSON.stringify({
+              id: 9942,
+              number: 42,
+              title: "Confidential newly-private issue",
+              body: "Secret body",
+              html_url: `https://github.com/${repoSlug}/issues/42`,
+              state: "open",
+              comments: 1,
+              created_at: "2026-12-01T00:00:00Z",
+              updated_at: "2026-12-01T00:00:00Z",
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      });
+
+      vi.stubGlobal("fetch", fetchMock);
+      try {
+        if (warmMode === "metadata") {
+          expect(await fetchPublicGitHubRepoMetadata(repoSlug)).toMatchObject({
+            ok: true,
+            repo: { private: false },
+          });
+        } else {
+          expect(await fetchPublicGitHubRepoSnapshot(repoSlug)).toMatchObject({
+            ok: true,
+            repo: { private: false },
+          });
+        }
+
+        // Repository changes to private within the 30-second cache TTL.
+        repoIsPrivate = true;
+        requestedUrls.length = 0;
+
+        const detailResult = await fetchPublicGitHubIssueDetailWithStatus(repoSlug, 42);
+        expect(detailResult).toMatchObject({
+          ok: false,
+          reason: "private_or_inaccessible",
+          status: 403,
+        });
+        expect(requestedUrls).toEqual([`https://api.github.com/repos/${repoSlug}`]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  });
+
+  it("preserves HTTP 429 rate-limit status when x-ratelimit-reset header is invalid or out of range", async () => {
+    for (const invalidReset of ["999999999999999999", "1e20", "invalid", "-10", "0"]) {
+      const fetcher = vi.fn<typeof fetch>(async (input) => {
+        const url = String(input);
+        if (url.endsWith("/repos/TestOrg/InvalidResetRepo")) {
+          return new Response(
+            JSON.stringify({
+              id: 8201,
+              name: "InvalidResetRepo",
+              full_name: "TestOrg/InvalidResetRepo",
+              html_url: "https://github.com/TestOrg/InvalidResetRepo",
+              private: false,
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ message: "API rate limit exceeded" }), {
+          status: 429,
+          headers: {
+            "x-ratelimit-remaining": "0",
+            "x-ratelimit-reset": invalidReset,
+            "retry-after": "45",
+          },
+        });
+      });
+
+      const res = await fetchPublicGitHubIssueDetailWithStatus("TestOrg/InvalidResetRepo", 1, fetcher);
+      expect(res).toMatchObject({
+        ok: false,
+        reason: "rate_limited",
+        status: 429,
+        retryAfterSeconds: 45,
+        rateLimitResetAt: null,
+      });
+    }
+
+    const validResetFetcher = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify({ message: "API rate limit exceeded" }), {
+          status: 429,
+          headers: {
+            "x-ratelimit-remaining": "0",
+            "x-ratelimit-reset": "1765280000",
+          },
+        }),
+    );
+    expect(await fetchPublicGitHubRepoMetadata("TestOrg/ValidResetRepo", validResetFetcher)).toMatchObject({
+      ok: false,
+      reason: "rate_limited",
+      status: 429,
+      rateLimitResetAt: "2025-12-09T11:33:20.000Z",
+    });
   });
 });

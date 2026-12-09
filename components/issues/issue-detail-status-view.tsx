@@ -58,18 +58,78 @@ export function IssueDetailStatusView({
   issueNumber,
   failure,
   workspace,
+  isAuthenticated,
 }: {
   projectSlug: string;
   issueNumber: number;
   failure: IssueDetailFailure;
   workspace?: RepositoryWorkspaceContext;
+  isAuthenticated?: boolean;
 }) {
   if (failure.reason === "missing_config") {
+    const isSecretConfig =
+      failure.configScope === "secret_client" ||
+      (failure.configScope === undefined && Boolean(workspace));
+
+    if (isSecretConfig) {
+      const backHref = workspace
+        ? `/projects/${workspace.project.slug}/repositories/${workspace.repository.slug}/issues`
+        : `/projects/${projectSlug}`;
+      const backLabel = workspace ? "Back to repository issues" : "Back to project";
+      const secretAlert = (
+        <Alert
+          title={
+            workspace
+              ? "Unable to verify issue privacy safeguards"
+              : "Unable to verify repository privacy safeguards"
+          }
+          variant="warning"
+        >
+          <p className="text-sm">
+            Configure the server-side <code>SUPABASE_SECRET_KEY</code> (for example by running{" "}
+            <code>pnpm setup:local</code> or configuring <code>.env.local</code>) so private,
+            archived, and confidential repository safeguards can be verified before falling back to
+            GitHub for issue #{issueNumber}. This is a missing server-side secret configuration,
+            not a missing GitHub issue.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Link className={buttonClasses({ variant: "outline", size: "sm" })} href={backHref}>
+              <ArrowLeft aria-hidden="true" className="size-3.5" />
+              {backLabel}
+            </Link>
+            <Link className={buttonClasses({ variant: "primary", size: "sm" })} href="/projects">
+              Explore projects
+            </Link>
+          </div>
+        </Alert>
+      );
+
+      if (workspace) {
+        return (
+          <RepositoryWorkspaceShell activeTab="issues" workspace={workspace}>
+            {secretAlert}
+          </RepositoryWorkspaceShell>
+        );
+      }
+
+      return (
+        <PageShell
+          backHref="/projects"
+          backLabel="Back to projects"
+          description="Server-side Supabase secret configuration is required to enforce privacy safeguards before public GitHub fallback."
+          eyebrow="Configuration required"
+          title="Server-side database secret is missing"
+        >
+          <div className="mt-6">{secretAlert}</div>
+        </PageShell>
+      );
+    }
+
     return (
       <PageShell
         backHref="/projects"
         backLabel="Back to projects"
-        description="The issue tracker requires Supabase environment configuration before it can resolve repository workspaces or synchronized issues."
+        description="The issue tracker requires public Supabase client configuration before it can resolve repository workspaces or synchronized issues."
         eyebrow="Configuration required"
         title="Database configuration is missing"
       >
@@ -77,9 +137,8 @@ export function IssueDetailStatusView({
           <DevSetupBanner className="" issue="missing_env" />
           <Alert title="Unable to resolve repository workspace" variant="warning">
             <p className="text-sm">
-              Configure <code>NEXT_PUBLIC_SUPABASE_URL</code>,{" "}
-              <code>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</code>, and the server-side{" "}
-              <code>SUPABASE_SECRET_KEY</code> (for example by running{" "}
+              Configure <code>NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
+              <code>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</code> (for example by running{" "}
               <code>pnpm setup:local</code> or configuring <code>.env.local</code>) to load
               issue #{issueNumber}. This is a missing database configuration, not a missing
               GitHub issue.
@@ -149,7 +208,10 @@ export function IssueDetailStatusView({
   }
 
   if (failure.reason === "forbidden" || failure.reason === "github_inaccessible") {
-    const isAuthenticated = "isAuthenticated" in failure ? Boolean(failure.isAuthenticated) : false;
+    const viewerAuthenticated =
+      isAuthenticated ??
+      (workspace ? Boolean(workspace.viewer.userId) : undefined) ??
+      ("isAuthenticated" in failure ? Boolean(failure.isAuthenticated) : false);
     return (
       <PageShell
         backHref={`/projects/${projectSlug}`}
@@ -165,7 +227,7 @@ export function IssueDetailStatusView({
             No private repository details are exposed here.
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
-            {!isAuthenticated ? (
+            {!viewerAuthenticated ? (
               <Link className={buttonClasses({ variant: "primary", size: "sm" })} href="/login">
                 Sign in
               </Link>

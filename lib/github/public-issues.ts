@@ -52,6 +52,18 @@ function setCachedEntry<T>(cache: Map<string, CacheEntry<T>>, key: string, value
   });
 }
 
+function evictPublicRepoCaches(cacheKey: string): void {
+  listCache.delete(cacheKey);
+  repoMetaCache.delete(cacheKey);
+  pullRequestCache.delete(cacheKey);
+  const detailPrefix = `${cacheKey}#`;
+  for (const key of detailCache.keys()) {
+    if (key.startsWith(detailPrefix)) {
+      detailCache.delete(key);
+    }
+  }
+}
+
 function isSafeGitHubSegment(segment: string): boolean {
   return segment.length > 0 && segment !== "." && segment !== ".." && githubSegmentPattern.test(segment);
 }
@@ -232,8 +244,12 @@ function parseRetryAfterSeconds(headerValue: string | null): number | null {
 
 function parseRateLimitResetAt(headerValue: string | null): string | null {
   if (!headerValue) return null;
-  const reset = Number(headerValue);
-  return Number.isFinite(reset) && reset > 0 ? new Date(reset * 1000).toISOString() : null;
+  const trimmed = headerValue.trim();
+  if (!trimmed) return null;
+  const reset = Number(trimmed);
+  if (!Number.isFinite(reset) || reset <= 0) return null;
+  const resetDate = new Date(reset * 1000);
+  return Number.isNaN(resetDate.getTime()) ? null : resetDate.toISOString();
 }
 
 type FetchPublicJsonResult = {
@@ -321,6 +337,7 @@ function classifyPublicHttpFailure(res: FetchPublicJsonResult): PublicGitHubFail
 export async function fetchPublicGitHubRepoMetadata(
   fullName: string,
   fetcher: typeof fetch = fetch,
+  options?: { bypassCache?: boolean },
 ): Promise<PublicGitHubRepoMetadataResult> {
   const repoPath = encodeGitHubRepoPath(fullName);
   if (!repoPath) {
@@ -335,7 +352,7 @@ export async function fetchPublicGitHubRepoMetadata(
 
   const useSharedCache = fetcher === fetch;
   const cacheKey = repoPath.normalizedFullName.toLowerCase();
-  if (useSharedCache) {
+  if (useSharedCache && !options?.bypassCache) {
     const cachedSnapshot = getCachedEntry(listCache, cacheKey);
     if (cachedSnapshot?.repo?.private === false) {
       return { ok: true, repo: cachedSnapshot.repo };
@@ -348,9 +365,13 @@ export async function fetchPublicGitHubRepoMetadata(
 
   const repoRes = await fetchPublicJson(`/repos/${repoPath.encodedPath}`, fetcher);
   if (!repoRes.ok) {
+    const reason = classifyPublicHttpFailure(repoRes);
+    if (useSharedCache && (reason === "private_or_inaccessible" || reason === "not_found")) {
+      evictPublicRepoCaches(cacheKey);
+    }
     return {
       ok: false,
-      reason: classifyPublicHttpFailure(repoRes),
+      reason,
       status: repoRes.status,
       retryAfterSeconds: repoRes.retryAfterSeconds,
       rateLimitResetAt: repoRes.rateLimitResetAt,
@@ -370,6 +391,9 @@ export async function fetchPublicGitHubRepoMetadata(
 
   // Fail closed: never expose issue/label/milestone data unless GitHub explicitly confirms private === false.
   if (repoParsed.data.private !== false) {
+    if (useSharedCache) {
+      evictPublicRepoCaches(cacheKey);
+    }
     return {
       ok: false,
       reason: "private_or_inaccessible",
@@ -677,8 +701,11 @@ export async function fetchPublicGitHubIssueDetailWithStatus(
     }
   }
 
-  // Verify the repository is explicitly public before returning issue body or comments.
-  const repoMetaResult = await fetchPublicGitHubRepoMetadata(repoPath.normalizedFullName, fetcher);
+  // Revalidate live repository visibility against GitHub before fetching issue body or comments;
+  // cached public metadata must never authorize exposing a repository that became private.
+  const repoMetaResult = await fetchPublicGitHubRepoMetadata(repoPath.normalizedFullName, fetcher, {
+    bypassCache: true,
+  });
   if (!repoMetaResult.ok) {
     return {
       ok: false,

@@ -386,6 +386,64 @@ describe("GitHub issue detail pages (/projects/[slug]/repositories/[repo]/issues
 
     expect(screen.queryByText("PrivateOrg/SecretRepo")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /view on github/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /sign in/i })).toHaveAttribute("href", "/login");
+
+    cleanup();
+
+    // Authenticated viewer hitting detail-level github_inaccessible must NOT see "Sign in"
+    const authenticatedPrivateWorkspace = makeWorkspace({
+      repository: {
+        ...makeWorkspace().repository,
+        is_private: true,
+        full_name: "PrivateOrg/SecretRepo",
+        html_url: "https://github.com/PrivateOrg/SecretRepo",
+      },
+      viewer: {
+        userId: "user-1",
+        isMaintainer: false,
+        isContributor: true,
+        actorRoles: ["contributor"],
+        githubAuth: null,
+      },
+    });
+    vi.mocked(resolveRepositoryWorkspaceWithStatus).mockResolvedValue({
+      ok: true,
+      workspace: authenticatedPrivateWorkspace,
+    });
+    vi.mocked(resolveIssueDetailWithStatus).mockResolvedValue({
+      ok: false,
+      reason: "github_inaccessible",
+    });
+
+    render(
+      await RepositoryIssueDetailPage({
+        params: Promise.resolve({ slug: "bullbridge", repo: "bullbridge", number: "56" }),
+      }),
+    );
+
+    expect(screen.getByRole("heading", { level: 1, name: /Repository or issue is inaccessible/i })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /sign in/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("PrivateOrg/SecretRepo")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /view on github/i })).not.toBeInTheDocument();
+
+    cleanup();
+
+    // Workspace-level github_inaccessible for authenticated privileged user also omits "Sign in"
+    vi.mocked(resolveRepositoryWorkspaceWithStatus).mockResolvedValue({
+      ok: false,
+      reason: "github_inaccessible",
+      projectSlug: "bullbridge",
+      isAuthenticated: true,
+    });
+
+    render(
+      await RepositoryIssueDetailPage({
+        params: Promise.resolve({ slug: "bullbridge", repo: "bullbridge", number: "56" }),
+      }),
+    );
+
+    expect(screen.getByRole("heading", { level: 1, name: /Repository or issue is inaccessible/i })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /sign in/i })).not.toBeInTheDocument();
   });
 
   it("distinguishes GitHub API rate limiting from a missing issue", async () => {
@@ -443,6 +501,7 @@ describe("GitHub issue detail pages (/projects/[slug]/repositories/[repo]/issues
     vi.mocked(resolveRepositoryWorkspaceWithStatus).mockResolvedValue({
       ok: false,
       reason: "missing_config",
+      configScope: "public_client",
       setupIssue: "missing_env",
       projectSlug: "bullbridge",
     });
@@ -459,6 +518,38 @@ describe("GitHub issue detail pages (/projects/[slug]/repositories/[repo]/issues
     expect(screen.getByText(/Supabase is not configured/i)).toBeInTheDocument();
     expect(screen.getByText(/missing database configuration, not a missing GitHub issue/i)).toBeInTheDocument();
     expect(screen.getAllByText(/NEXT_PUBLIC_SUPABASE_URL/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/SUPABASE_SECRET_KEY/)).not.toBeInTheDocument();
+
+    cleanup();
+
+    // Missing server-side secret configuration names only SUPABASE_SECRET_KEY and hides raw errors
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({} as never);
+    vi.mocked(resolveRepositoryWorkspaceWithStatus).mockResolvedValue({
+      ok: true,
+      workspace: makeWorkspace(),
+    });
+    vi.mocked(resolveIssueDetailWithStatus).mockResolvedValue({
+      ok: false,
+      reason: "missing_config",
+      configScope: "secret_client",
+      setupIssue: "missing_env",
+      message: "raw backend secret error details",
+    });
+
+    render(
+      await RepositoryIssueDetailPage({
+        params: Promise.resolve({ slug: "bullbridge", repo: "bullbridge", number: "56" }),
+        searchParams: Promise.resolve({ source: "github" }),
+      }),
+    );
+
+    expect(notFound).not.toHaveBeenCalled();
+    expect(screen.getByText(/Unable to verify issue privacy safeguards/i)).toBeInTheDocument();
+    expect(screen.getByText(/SUPABASE_SECRET_KEY/)).toBeInTheDocument();
+    expect(screen.queryByText(/NEXT_PUBLIC_SUPABASE_URL/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/raw backend secret error details/)).not.toBeInTheDocument();
   });
 
   it("distinguishes database query failures from a missing workspace", async () => {
@@ -647,6 +738,36 @@ describe("GitHub issue detail pages (/projects/[slug]/repositories/[repo]/issues
       "href",
       "/projects/bullbridge/repositories/bullbridge/issues/57",
     );
+
+    cleanup();
+
+    render(
+      <IssueListClient
+        authors={[]}
+        closedCount={0}
+        currentFilters={{
+          q: "",
+          status: "open_state",
+          issue_type: "all",
+          priority: "all",
+          severity: "all",
+          label_id: "all",
+          author: "all",
+          milestone_id: "all",
+          sync_state: "all",
+          sort: "updated_at",
+        }}
+        initialIssues={[syncedIssue]}
+        livePartialResults
+        openCount={1}
+        total={1}
+        usingLiveFallback={false}
+        workspace={workspace}
+      />,
+    );
+
+    expect(screen.getByText(/Showing partial results for/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Showing live public GitHub issues/i)).not.toBeInTheDocument();
   });
 
   it("renders identical notFound behavior for hidden private repositories and unknown repository slugs", async () => {

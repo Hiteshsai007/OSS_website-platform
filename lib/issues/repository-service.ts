@@ -247,6 +247,7 @@ export async function getRepositoryWorkspaceContextWithStatus(
   supabase: SupabaseClient | null,
   projectSlug: string,
   repoSlug: string,
+  options?: { requireBoardSettings?: boolean },
 ): Promise<RepositoryWorkspaceContextResult> {
   if (!supabase) {
     return {
@@ -412,7 +413,9 @@ export async function getRepositoryWorkspaceContextWithStatus(
       ])
     : [{ data: [] }, { data: [] }];
 
-  const boardQueryError = findFirstQueryError([columnsRes, boardSettingsRes]);
+  const boardQueryError = options?.requireBoardSettings
+    ? findFirstQueryError([columnsRes, boardSettingsRes])
+    : findFirstQueryError([columnsRes]);
   if (boardQueryError) {
     return {
       ok: false,
@@ -510,8 +513,9 @@ export async function getRepositoryWorkspaceContext(
   supabase: SupabaseClient | null,
   projectSlug: string,
   repoSlug: string,
+  options?: { requireBoardSettings?: boolean },
 ): Promise<RepositoryWorkspaceContext | null> {
-  const result = await getRepositoryWorkspaceContextWithStatus(supabase, projectSlug, repoSlug);
+  const result = await getRepositoryWorkspaceContextWithStatus(supabase, projectSlug, repoSlug, options);
   return result.ok ? result.workspace : null;
 }
 

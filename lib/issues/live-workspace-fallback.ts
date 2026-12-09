@@ -60,6 +60,7 @@ export type WorkspaceResolutionResult =
         | "github_inaccessible"
         | "github_rate_limited"
         | "github_unavailable";
+      configScope?: "public_client" | "secret_client";
       setupIssue?: PublicSetupIssue | null;
       message?: string;
       projectSlug?: string;
@@ -88,6 +89,7 @@ export type IssueDetailResolutionResult =
         | "github_rate_limited"
         | "github_unavailable";
       scope?: "repository" | "issue" | "pull_request";
+      configScope?: "public_client" | "secret_client";
       setupIssue?: PublicSetupIssue | null;
       message?: string;
       retryAfterSeconds?: number | null;
@@ -147,10 +149,28 @@ function buildVirtualWorkspace(params: {
   milestones: RepositoryWorkspaceContext["milestones"];
   fetchedAt: string;
   rateLimited: boolean;
+  issuesFetchFailed?: boolean;
   userId: string | null;
 }): RepositoryWorkspaceContext {
-  const { project, parsedRepo, expectedSlug, repoMeta, labels, milestones, fetchedAt, rateLimited, userId } = params;
+  const {
+    project,
+    parsedRepo,
+    expectedSlug,
+    repoMeta,
+    labels,
+    milestones,
+    fetchedAt,
+    rateLimited,
+    issuesFetchFailed,
+    userId,
+  } = params;
   const virtualRepoId = `live:${project.id}`;
+  const isDegraded = rateLimited || Boolean(issuesFetchFailed);
+  const lastSyncError = rateLimited
+    ? "GitHub public API rate limit reached."
+    : issuesFetchFailed
+      ? "GitHub public issue list could only be partially loaded."
+      : null;
   const repoRecord: RepositoryWorkspaceContext["repository"] = {
     id: virtualRepoId,
     project_id: project.id,
@@ -169,8 +189,8 @@ function buildVirtualWorkspace(params: {
     sync_enabled: true,
     default_workflow_id: null,
     github_last_synced_at: fetchedAt,
-    last_sync_status: rateLimited ? "degraded" : "healthy",
-    last_sync_error: rateLimited ? "GitHub public API rate limit reached." : null,
+    last_sync_status: isDegraded ? "degraded" : "healthy",
+    last_sync_error: lastSyncError,
   };
 
   return {
@@ -228,6 +248,7 @@ async function checkHiddenPrivateRepository(params: {
   projectId: string;
   projectSlug: string;
   repositoryUrl: string | null;
+  githubRepositoryId: number | null;
   repoSlug?: string;
 }): Promise<
   | { kind: "none" }
@@ -246,7 +267,7 @@ async function checkHiddenPrivateRepository(params: {
 
   const { data: rows, error } = await secretSupabase
     .from("project_repositories")
-    .select("slug, full_name, is_private, is_primary")
+    .select("slug, full_name, is_private, is_primary, github_repository_id")
     .eq("project_id", params.projectId)
     .eq("is_active", true);
 
@@ -261,12 +282,28 @@ async function checkHiddenPrivateRepository(params: {
   const privateRows = (rows ?? []).filter((r) => Boolean(r.is_private));
   if (privateRows.length === 0) return { kind: "none" };
 
+  const parsedProjectRepo = parseGitHubRepositoryUrl(params.repositoryUrl);
+
   if (!params.repoSlug) {
-    return { kind: "private" };
+    if (!parsedProjectRepo) {
+      return { kind: "private" };
+    }
+    const matchesConfiguredTarget = privateRows.some((r) => {
+      if (r.is_primary) return true;
+      if (r.full_name.toLowerCase() === parsedProjectRepo.fullName.toLowerCase()) return true;
+      if (
+        typeof params.githubRepositoryId === "number" &&
+        typeof r.github_repository_id === "number" &&
+        r.github_repository_id === params.githubRepositoryId
+      ) {
+        return true;
+      }
+      return false;
+    });
+    return matchesConfiguredTarget ? { kind: "private" } : { kind: "none" };
   }
 
   const normalizedRepoSlug = params.repoSlug.toLowerCase();
-  const parsedProjectRepo = parseGitHubRepositoryUrl(params.repositoryUrl);
   const matchesPrivate = privateRows.some((r) => {
     if (r.slug.toLowerCase() === normalizedRepoSlug) return true;
     const repoNameSlug = r.full_name.split("/")[1]?.toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
@@ -275,7 +312,10 @@ async function checkHiddenPrivateRepository(params: {
       normalizedRepoSlug === params.projectSlug.toLowerCase() &&
       (r.is_primary ||
         (parsedProjectRepo !== null &&
-          r.full_name.toLowerCase() === parsedProjectRepo.fullName.toLowerCase()))
+          r.full_name.toLowerCase() === parsedProjectRepo.fullName.toLowerCase()) ||
+        (typeof params.githubRepositoryId === "number" &&
+          typeof r.github_repository_id === "number" &&
+          r.github_repository_id === params.githubRepositoryId))
     ) {
       return true;
     }
@@ -283,6 +323,43 @@ async function checkHiddenPrivateRepository(params: {
   });
 
   return matchesPrivate ? { kind: "private" } : { kind: "none" };
+}
+
+async function hasProjectPrivileges(
+  supabase: SupabaseClient,
+  projectId: string,
+  userId: string | null,
+): Promise<boolean> {
+  if (!userId) return false;
+  const [memberRes, permRes] = await Promise.all([
+    supabase
+      .from("project_members")
+      .select("role")
+      .eq("project_id", projectId)
+      .eq("user_id", userId)
+      .eq("status", "active")
+      .limit(1),
+    typeof supabase.rpc === "function"
+      ? supabase.rpc("has_permission", { required_permission: "projects.manage" })
+      : Promise.resolve({ data: false, error: null }),
+  ]);
+  const rawMemberData: unknown = memberRes?.data;
+  const memberRows: unknown[] = Array.isArray(rawMemberData)
+    ? rawMemberData
+    : rawMemberData
+      ? [rawMemberData]
+      : [];
+  const isMember =
+    !memberRes?.error &&
+    memberRows.some(
+      (row) =>
+        row !== null &&
+        typeof row === "object" &&
+        "role" in row &&
+        ["lead", "maintainer", "contributor"].includes(String((row as { role?: unknown }).role)),
+    );
+  const hasManagePerm = !permRes?.error && permRes?.data === true;
+  return isMember || hasManagePerm;
 }
 
 function mapGitHubFailureToWorkspaceResult(params: {
@@ -293,6 +370,7 @@ function mapGitHubFailureToWorkspaceResult(params: {
   projectSlug: string;
   publicRepoHtmlUrl: string;
   isAuthenticated: boolean;
+  allowInaccessibleNotice: boolean;
 }): WorkspaceResolutionResult {
   if (params.reason === "rate_limited" || params.rateLimited) {
     return {
@@ -308,6 +386,9 @@ function mapGitHubFailureToWorkspaceResult(params: {
     return { ok: false, reason: "not_found", projectSlug: params.projectSlug };
   }
   if (params.reason === "private_or_inaccessible") {
+    if (!params.allowInaccessibleNotice) {
+      return { ok: false, reason: "not_found", projectSlug: params.projectSlug };
+    }
     return {
       ok: false,
       reason: "github_inaccessible",
@@ -327,12 +408,13 @@ export async function resolveRepositoryWorkspaceWithStatus(
   supabase: SupabaseClient | null,
   projectSlug: string,
   repoSlug?: string,
-  options?: { includeLiveSnapshot?: boolean },
+  options?: { includeLiveSnapshot?: boolean; requireBoardSettings?: boolean },
 ): Promise<WorkspaceResolutionResult> {
   if (!supabase) {
     return {
       ok: false,
       reason: "missing_config",
+      configScope: "public_client",
       setupIssue: "missing_env",
       message:
         "Supabase configuration is missing. Configure NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.",
@@ -341,9 +423,12 @@ export async function resolveRepositoryWorkspaceWithStatus(
   }
 
   const includeLiveSnapshot = options?.includeLiveSnapshot !== false;
+  const requireBoardSettings = options?.requireBoardSettings === true;
 
   if (repoSlug) {
-    const existingRes = await getRepositoryWorkspaceContextWithStatus(supabase, projectSlug, repoSlug);
+    const existingRes = await getRepositoryWorkspaceContextWithStatus(supabase, projectSlug, repoSlug, {
+      requireBoardSettings,
+    });
     if (existingRes.ok) {
       const workspace = includeLiveSnapshot
         ? await enrichWorkspaceLabelsAndMilestones(existingRes.workspace)
@@ -404,7 +489,9 @@ export async function resolveRepositoryWorkspaceWithStatus(
 
   if (!repoSlug && visibleReposRes.repositories.length > 0) {
     const firstSlug = visibleReposRes.repositories[0].slug;
-    const ctxRes = await getRepositoryWorkspaceContextWithStatus(supabase, projectSlug, firstSlug);
+    const ctxRes = await getRepositoryWorkspaceContextWithStatus(supabase, projectSlug, firstSlug, {
+      requireBoardSettings,
+    });
     if (ctxRes.ok) {
       const workspace = includeLiveSnapshot
         ? await enrichWorkspaceLabelsAndMilestones(ctxRes.workspace)
@@ -430,7 +517,12 @@ export async function resolveRepositoryWorkspaceWithStatus(
         (r) => r.full_name.toLowerCase() === parsed.fullName.toLowerCase(),
       );
       if (matchedVisible) {
-        const ctxRes = await getRepositoryWorkspaceContextWithStatus(supabase, projectSlug, matchedVisible.slug);
+        const ctxRes = await getRepositoryWorkspaceContextWithStatus(
+          supabase,
+          projectSlug,
+          matchedVisible.slug,
+          { requireBoardSettings },
+        );
         if (ctxRes.ok) {
           const workspace = includeLiveSnapshot
             ? await enrichWorkspaceLabelsAndMilestones(ctxRes.workspace)
@@ -461,12 +553,14 @@ export async function resolveRepositoryWorkspaceWithStatus(
     projectId: project.id,
     projectSlug: project.slug,
     repositoryUrl: project.repository_url,
+    githubRepositoryId: typeof project.github_repository_id === "number" ? project.github_repository_id : null,
     repoSlug,
   });
   if (privateCheck.kind === "missing_config") {
     return {
       ok: false,
       reason: "missing_config",
+      configScope: "secret_client",
       setupIssue: privateCheck.setupIssue,
       message: privateCheck.message,
       projectSlug: project.slug,
@@ -507,6 +601,10 @@ export async function resolveRepositoryWorkspaceWithStatus(
   if (!includeLiveSnapshot) {
     const metaResult = await fetchPublicGitHubRepoMetadata(parsed.fullName);
     if (!metaResult.ok) {
+      const allowInaccessibleNotice =
+        metaResult.reason === "private_or_inaccessible"
+          ? await hasProjectPrivileges(supabase, project.id, user?.id ?? null)
+          : false;
       return mapGitHubFailureToWorkspaceResult({
         reason: metaResult.reason,
         retryAfterSeconds: metaResult.retryAfterSeconds,
@@ -514,6 +612,7 @@ export async function resolveRepositoryWorkspaceWithStatus(
         projectSlug: project.slug,
         publicRepoHtmlUrl: parsed.htmlUrl,
         isAuthenticated: Boolean(user),
+        allowInaccessibleNotice,
       });
     }
 
@@ -521,6 +620,10 @@ export async function resolveRepositoryWorkspaceWithStatus(
       typeof project.github_repository_id === "number" &&
       metaResult.repo.id !== project.github_repository_id
     ) {
+      const allowInaccessibleNotice = await hasProjectPrivileges(supabase, project.id, user?.id ?? null);
+      if (!allowInaccessibleNotice) {
+        return { ok: false, reason: "not_found", projectSlug: project.slug };
+      }
       return {
         ok: false,
         reason: "github_inaccessible",
@@ -546,15 +649,22 @@ export async function resolveRepositoryWorkspaceWithStatus(
   }
 
   const snapshot = await fetchPublicGitHubRepoSnapshot(parsed.fullName);
-  if (!snapshot.ok || !snapshot.repo || snapshot.repo.private !== false) {
+  if (!snapshot.repo || snapshot.repo.private !== false) {
+    const failureReason =
+      snapshot.repo?.private === true ? "private_or_inaccessible" : snapshot.failureReason;
+    const allowInaccessibleNotice =
+      failureReason === "private_or_inaccessible"
+        ? await hasProjectPrivileges(supabase, project.id, user?.id ?? null)
+        : false;
     return mapGitHubFailureToWorkspaceResult({
-      reason: snapshot.repo?.private === true ? "private_or_inaccessible" : snapshot.failureReason,
+      reason: failureReason,
       rateLimited: snapshot.rateLimited,
       retryAfterSeconds: snapshot.retryAfterSeconds,
       rateLimitResetAt: snapshot.rateLimitResetAt,
       projectSlug: project.slug,
       publicRepoHtmlUrl: parsed.htmlUrl,
       isAuthenticated: Boolean(user),
+      allowInaccessibleNotice,
     });
   }
 
@@ -562,6 +672,10 @@ export async function resolveRepositoryWorkspaceWithStatus(
     typeof project.github_repository_id === "number" &&
     snapshot.repo.id !== project.github_repository_id
   ) {
+    const allowInaccessibleNotice = await hasProjectPrivileges(supabase, project.id, user?.id ?? null);
+    if (!allowInaccessibleNotice) {
+      return { ok: false, reason: "not_found", projectSlug: project.slug };
+    }
     return {
       ok: false,
       reason: "github_inaccessible",
@@ -597,6 +711,7 @@ export async function resolveRepositoryWorkspaceWithStatus(
       })),
       fetchedAt: snapshot.fetchedAt,
       rateLimited: snapshot.rateLimited,
+      issuesFetchFailed: !snapshot.ok,
       userId: user?.id ?? null,
     }),
   };
@@ -1009,6 +1124,7 @@ export async function resolveIssueDetailWithStatus(
       workspace.repository.id,
       issueNumber,
       viewerUserId,
+      { preferGitHub },
     );
     if (!dbResult.ok && dbResult.reason === "db_error") {
       return {
@@ -1048,6 +1164,7 @@ export async function resolveIssueDetailWithStatus(
       return {
         ok: false,
         reason: "missing_config",
+        configScope: "secret_client",
         setupIssue: "missing_env",
         message:
           "SUPABASE_SECRET_KEY is required to verify confidential and archived issue safeguards.",

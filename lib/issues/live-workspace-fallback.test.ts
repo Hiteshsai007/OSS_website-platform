@@ -5,6 +5,7 @@ import * as secretModule from "@/lib/supabase/secret";
 import * as issueDetailServiceModule from "@/lib/issues/issue-detail-service";
 import * as repositoryServiceModule from "@/lib/issues/repository-service";
 import {
+  getRepositoryWorkspaceWithFallback,
   resolveIssueDetailWithStatus,
   resolveRepositoryWorkspaceWithStatus,
   searchRepositoryIssuesWithCounts,
@@ -130,6 +131,7 @@ describe("live-workspace-fallback status resolution", () => {
     expect(res).toMatchObject({
       ok: false,
       reason: "missing_config",
+      configScope: "public_client",
       setupIssue: "missing_env",
     });
   });
@@ -642,6 +644,7 @@ describe("live-workspace-fallback status resolution", () => {
     ).toMatchObject({
       ok: false,
       reason: "missing_config",
+      configScope: "secret_client",
       setupIssue: "missing_env",
       projectSlug: "bullbridge",
     });
@@ -654,7 +657,12 @@ describe("live-workspace-fallback status resolution", () => {
       await resolveIssueDetailWithStatus({} as SupabaseClient, makeWorkspace(), 56, null, {
         preferGitHub: true,
       }),
-    ).toMatchObject({ ok: false, reason: "missing_config", setupIssue: "missing_env" });
+    ).toMatchObject({
+      ok: false,
+      reason: "missing_config",
+      configScope: "secret_client",
+      setupIssue: "missing_env",
+    });
 
     const listSupabase = {
       from: vi.fn(() => createQueryChain({ data: [], count: 0 })),
@@ -663,7 +671,7 @@ describe("live-workspace-fallback status resolution", () => {
       await searchRepositoryIssuesWithCounts(listSupabase, makeWorkspace(), { status: "all" }),
     ).toMatchObject({ usingLiveFallback: false, livePartialResults: true });
 
-    // Query error on secret client must block virtual workspace and issue-list public fallback.
+    // Query error on secret client must block virtual workspace, issue detail, and issue-list public fallback.
     vi.spyOn(secretModule, "createSupabaseSecretClient").mockReturnValue({
       from: vi.fn(() =>
         createQueryChain({
@@ -675,6 +683,11 @@ describe("live-workspace-fallback status resolution", () => {
     expect(
       await resolveRepositoryWorkspaceWithStatus(workspaceSupabase, "bullbridge", "bullbridge", {
         includeLiveSnapshot: false,
+      }),
+    ).toMatchObject({ ok: false, reason: "db_error", setupIssue: "unreachable" });
+    expect(
+      await resolveIssueDetailWithStatus({} as SupabaseClient, makeWorkspace(), 56, null, {
+        preferGitHub: true,
       }),
     ).toMatchObject({ ok: false, reason: "db_error", setupIssue: "unreachable" });
     expect(
@@ -742,9 +755,8 @@ describe("live-workspace-fallback status resolution", () => {
       await resolveRepositoryWorkspaceWithStatus(supabase, "bullbridge", "bullbridge"),
     ).toEqual({
       ok: false,
-      reason: "github_inaccessible",
+      reason: "not_found",
       projectSlug: "bullbridge",
-      isAuthenticated: false,
     });
 
     snapshotSpy.mockResolvedValueOnce({
@@ -806,9 +818,8 @@ describe("live-workspace-fallback status resolution", () => {
       await resolveRepositoryWorkspaceWithStatus(supabase, "bullbridge", "bullbridge"),
     ).toEqual({
       ok: false,
-      reason: "github_inaccessible",
+      reason: "not_found",
       projectSlug: "bullbridge",
-      isAuthenticated: false,
     });
   });
 
@@ -975,5 +986,414 @@ describe("live-workspace-fallback status resolution", () => {
     if (okWorkspace.ok) {
       expect(okWorkspace.workspace.members).toEqual([]);
     }
+  });
+
+  it("prevents private repo existence disclosure to anonymous/unprivileged visitors while allowing privileged access diagnostics", async () => {
+    const metaSpy = vi.spyOn(publicIssuesModule, "fetchPublicGitHubRepoMetadata").mockResolvedValue({
+      ok: false,
+      reason: "private_or_inaccessible",
+      status: 403,
+      retryAfterSeconds: null,
+      rateLimitResetAt: null,
+    });
+
+    const makeAuthSupabase = (userId: string | null, memberRole?: string) =>
+      ({
+        from: vi.fn((table: string) => {
+          if (table === "projects") {
+            return createQueryChain({
+              data: {
+                id: "proj-secret-gh",
+                slug: "secret-gh",
+                title: "Secret GH",
+                summary: "Public shell",
+                visibility: "public",
+                status: "active",
+                repository_url: "https://github.com/SecretOrg/unreleased-repo",
+                github_repository_id: 5555,
+              },
+            });
+          }
+          if (table === "project_members") {
+            return createQueryChain({
+              data: memberRole ? [{ role: memberRole }] : [],
+            });
+          }
+          return createQueryChain({ data: [] });
+        }),
+        rpc: vi.fn().mockResolvedValue({ data: false, error: null }),
+        auth: {
+          getUser: vi.fn().mockResolvedValue({
+            data: { user: userId ? { id: userId } : null },
+            error: null,
+          }),
+        },
+      }) as unknown as SupabaseClient;
+
+    // Anonymous visitor gets indistinguishable 404 (not_found), never github_inaccessible.
+    expect(
+      await resolveRepositoryWorkspaceWithStatus(makeAuthSupabase(null), "secret-gh", "unreleased-repo", {
+        includeLiveSnapshot: false,
+      }),
+    ).toEqual({ ok: false, reason: "not_found", projectSlug: "secret-gh" });
+
+    // Authenticated non-member without project privileges also gets not_found.
+    expect(
+      await resolveRepositoryWorkspaceWithStatus(
+        makeAuthSupabase("outsider-user"),
+        "secret-gh",
+        "unreleased-repo",
+        { includeLiveSnapshot: false },
+      ),
+    ).toEqual({ ok: false, reason: "not_found", projectSlug: "secret-gh" });
+
+    // Authenticated project maintainer receives github_inaccessible with isAuthenticated=true.
+    expect(
+      await resolveRepositoryWorkspaceWithStatus(
+        makeAuthSupabase("maintainer-user", "maintainer"),
+        "secret-gh",
+        "unreleased-repo",
+        { includeLiveSnapshot: false },
+      ),
+    ).toEqual({
+      ok: false,
+      reason: "github_inaccessible",
+      projectSlug: "secret-gh",
+      isAuthenticated: true,
+    });
+    expect(metaSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it("preserves verified public workspaces and partial issues when GitHub /issues pagination returns 503 or rate limit", async () => {
+    const supabase = {
+      from: vi.fn((table: string) => {
+        if (table === "projects") {
+          return createQueryChain({
+            data: {
+              id: "proj-bullbridge",
+              slug: "bullbridge",
+              title: "BullBridge",
+              summary: "Market app",
+              visibility: "public",
+              status: "active",
+              repository_url: "https://github.com/Tarun4201/BullBridge",
+              github_repository_id: 1201978195,
+            },
+          });
+        }
+        return createQueryChain({ data: [] });
+      }),
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: null }, error: null }) },
+    } as unknown as SupabaseClient;
+
+    const partialIssues = [
+      {
+        id: 7001,
+        number: 56,
+        title: "Partial Page 1 Issue",
+        body: "Loaded before page 2 failed",
+        html_url: "https://github.com/Tarun4201/BullBridge/issues/56",
+        state: "open" as const,
+        comments: 0,
+        user: { login: "Tarun4201" },
+        labels: [],
+        created_at: "2026-12-01T00:00:00Z",
+        updated_at: "2026-12-01T00:00:00Z",
+      },
+    ];
+
+    const snapshotSpy = vi.spyOn(publicIssuesModule, "fetchPublicGitHubRepoSnapshot");
+    for (const [failureReason, rateLimited] of [
+      ["unavailable", false],
+      ["rate_limited", true],
+    ] as const) {
+      snapshotSpy.mockResolvedValue({
+        ok: false,
+        complete: false,
+        repo: {
+          id: 1201978195,
+          name: "BullBridge",
+          full_name: "Tarun4201/BullBridge",
+          html_url: "https://github.com/Tarun4201/BullBridge",
+          private: false,
+        },
+        issues: partialIssues,
+        labels: [{ id: 1, name: "bug", color: "d73a4a", description: "Bug" }],
+        milestones: [],
+        fetchedAt: "2026-12-08T00:00:00Z",
+        rateLimited,
+        failureReason,
+      });
+
+      const workspace = await getRepositoryWorkspaceWithFallback(supabase, "bullbridge", "bullbridge");
+      expect(workspace).not.toBeNull();
+      expect(workspace?.repository.id).toBe("live:proj-bullbridge");
+      expect(workspace?.repository.last_sync_status).toBe("degraded");
+
+      const listResult = await searchRepositoryIssuesWithCounts(supabase, workspace!, { status: "all" });
+      expect(listResult.issues.map((i) => i.issue_number)).toEqual([56]);
+      expect(listResult.usingLiveFallback).toBe(true);
+      expect(listResult.livePartialResults).toBe(true);
+    }
+  });
+
+  it("skips local-only DB rows and secondary queries when source=github resolves a colliding issue number", async () => {
+    const issueCommentsQueried = vi.fn();
+    let sawGithubIssueFilter = false;
+
+    const dbSupabase = {
+      from: vi.fn((table: string) => {
+        if (table === "issues") {
+          const chain = createQueryChain({ data: null });
+          const origNot = chain.not as (col: string, op: string, val: unknown) => typeof chain;
+          chain.not = vi.fn((col: string, op: string, val: unknown) => {
+            if (col === "github_issue_id" && op === "is" && val === null) {
+              sawGithubIssueFilter = true;
+            }
+            return origNot.call(chain, col, op, val);
+          });
+          chain.maybeSingle = vi.fn().mockImplementation(async () => ({
+            data: sawGithubIssueFilter
+              ? null
+              : {
+                  id: "local-only-56",
+                  project_id: "proj-bullbridge",
+                  repository_id: "repo-bullbridge",
+                  issue_number: 56,
+                  github_issue_id: null,
+                  github_html_url: null,
+                  title: "Local-only Issue #56",
+                  body: "Local",
+                  issue_type: "task",
+                  status_id: null,
+                  status_key: "open",
+                  github_state: "open",
+                  state_reason: null,
+                  severity: "medium",
+                  priority: "P2",
+                  resolution: null,
+                  resolution_note: null,
+                  component_id: null,
+                  affected_version_id: null,
+                  target_version_id: null,
+                  milestone_id: null,
+                  parent_issue_id: null,
+                  epic_issue_id: null,
+                  reporter_user_id: null,
+                  reporter_github_login: null,
+                  assignee_user_id: null,
+                  assignee_github_logins: [],
+                  story_points: null,
+                  due_date: null,
+                  environment: null,
+                  reproduction_steps: null,
+                  expected_behavior: null,
+                  actual_behavior: null,
+                  is_locked: false,
+                  is_confidential: false,
+                  sync_state: "local_only",
+                  sync_error: null,
+                  last_synced_at: null,
+                  created_at: "2026-12-01T00:00:00Z",
+                  updated_at: "2026-12-01T00:00:00Z",
+                  closed_at: null,
+                },
+            error: null,
+          }));
+          return chain;
+        }
+        if (table === "issue_comments") {
+          issueCommentsQueried();
+          return createQueryChain({ data: null, error: { code: "57014", message: "statement timeout" } });
+        }
+        return createQueryChain({ data: [] });
+      }),
+      rpc: vi.fn().mockResolvedValue({ data: 0, error: null }),
+    } as unknown as SupabaseClient;
+
+    vi.spyOn(publicIssuesModule, "fetchPublicGitHubIssueDetailWithStatus").mockResolvedValue({
+      ok: true,
+      detail: {
+        repoId: 1201978195,
+        comments: [],
+        commentsComplete: true,
+        issue: {
+          id: 6712284059,
+          number: 56,
+          title: "GitHub Issue #56",
+          body: "GitHub body",
+          html_url: "https://github.com/Tarun4201/BullBridge/issues/56",
+          state: "open",
+          comments: 0,
+          user: { login: "Tarun4201" },
+          labels: [],
+          created_at: "2026-12-01T00:00:00Z",
+          updated_at: "2026-12-01T00:00:00Z",
+        },
+      },
+    });
+
+    const ghRes = await resolveIssueDetailWithStatus(dbSupabase, makeWorkspace(), 56, null, {
+      preferGitHub: true,
+    });
+    expect(sawGithubIssueFilter).toBe(true);
+    expect(issueCommentsQueried).not.toHaveBeenCalled();
+    expect(ghRes.ok).toBe(true);
+    if (ghRes.ok) {
+      expect(ghRes.detail.readOnlyLive).toBe(true);
+      expect(ghRes.detail.issue.title).toBe("GitHub Issue #56");
+    }
+
+    // Without source=github, local-only lookup remains intact (and queries secondary tables).
+    sawGithubIssueFilter = false;
+    const localRes = await issueDetailServiceModule.getIssueDetailByNumberWithStatus(
+      dbSupabase,
+      "repo-bullbridge",
+      56,
+      null,
+    );
+    expect(sawGithubIssueFilter).toBe(false);
+    expect(issueCommentsQueried).toHaveBeenCalledTimes(1);
+    expect(localRes).toMatchObject({ ok: false, reason: "db_error" });
+  });
+
+  it("allows project shortcuts to resolve unlinked public repos even with unrelated private secondary repositories", async () => {
+    const metaSpy = vi.spyOn(publicIssuesModule, "fetchPublicGitHubRepoMetadata").mockResolvedValue({
+      ok: true,
+      repo: {
+        id: 1201978195,
+        name: "BullBridge",
+        full_name: "Tarun4201/BullBridge",
+        html_url: "https://github.com/Tarun4201/BullBridge",
+        private: false,
+      },
+    });
+
+    vi.spyOn(secretModule, "createSupabaseSecretClient").mockReturnValue({
+      from: vi.fn(() =>
+        createQueryChain({
+          data: [
+            {
+              slug: "secret-secondary",
+              full_name: "SecretOrg/secret-secondary",
+              is_private: true,
+              is_primary: false,
+              github_repository_id: 999999,
+            },
+          ],
+        }),
+      ),
+    } as unknown as SupabaseClient);
+
+    const supabase = {
+      from: vi.fn((table: string) => {
+        if (table === "projects") {
+          return createQueryChain({
+            data: {
+              id: "proj-bullbridge",
+              slug: "bullbridge",
+              title: "BullBridge",
+              summary: "Market app",
+              visibility: "public",
+              status: "active",
+              repository_url: "https://github.com/Tarun4201/BullBridge",
+              github_repository_id: 1201978195,
+            },
+          });
+        }
+        return createQueryChain({ data: [] });
+      }),
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: null }, error: null }) },
+    } as unknown as SupabaseClient;
+
+    // Project shortcut (repoSlug=undefined) resolves the configured public repo.
+    const shortcutRes = await resolveRepositoryWorkspaceWithStatus(supabase, "bullbridge", undefined, {
+      includeLiveSnapshot: false,
+    });
+    expect(shortcutRes.ok).toBe(true);
+    if (shortcutRes.ok) {
+      expect(shortcutRes.workspace.repository.full_name).toBe("Tarun4201/BullBridge");
+    }
+
+    // Explicit private secondary repo slug still returns not_found.
+    expect(
+      await resolveRepositoryWorkspaceWithStatus(supabase, "bullbridge", "secret-secondary", {
+        includeLiveSnapshot: false,
+      }),
+    ).toEqual({ ok: false, reason: "not_found", projectSlug: "bullbridge" });
+
+    // When the hidden private repo is primary or matches the configured repository, shortcut stays blocked.
+    vi.spyOn(secretModule, "createSupabaseSecretClient").mockReturnValue({
+      from: vi.fn(() =>
+        createQueryChain({
+          data: [
+            {
+              slug: "bullbridge",
+              full_name: "Tarun4201/BullBridge",
+              is_private: true,
+              is_primary: true,
+              github_repository_id: 1201978195,
+            },
+          ],
+        }),
+      ),
+    } as unknown as SupabaseClient);
+    expect(
+      await resolveRepositoryWorkspaceWithStatus(supabase, "bullbridge", undefined, {
+        includeLiveSnapshot: false,
+      }),
+    ).toEqual({ ok: false, reason: "not_found", projectSlug: "bullbridge" });
+    expect(metaSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps issue_board_settings failures optional for issue creation while enforcing explicit errors on the board", async () => {
+    const baseProject = {
+      id: "proj-1",
+      slug: "bullbridge",
+      title: "BullBridge",
+      summary: "Summary",
+      visibility: "public",
+      status: "active",
+      repository_url: "https://github.com/Tarun4201/BullBridge",
+    };
+    const baseRepo = makeWorkspace().repository;
+
+    const boardSettingsFailSupabase = {
+      from: vi.fn((table: string) => {
+        if (table === "projects") return createQueryChain({ data: baseProject });
+        if (table === "project_repositories") return createQueryChain({ data: [baseRepo] });
+        if (table === "issue_boards") {
+          return createQueryChain({
+            data: [{ id: "board-1", name: "Repository Board", is_default: true }],
+          });
+        }
+        if (table === "issue_board_settings") {
+          return createQueryChain({ data: null, error: { code: "57014", message: "statement timeout" } });
+        }
+        return createQueryChain({ data: [] });
+      }),
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: null }, error: null }) },
+    } as unknown as SupabaseClient;
+
+    // Issue creation (nullable wrapper) succeeds with default board settings instead of 404.
+    const creationWorkspace = await repositoryServiceModule.getRepositoryWorkspaceContext(
+      boardSettingsFailSupabase,
+      "bullbridge",
+      "bullbridge",
+    );
+    expect(creationWorkspace).not.toBeNull();
+    expect(creationWorkspace?.boards[0]?.settings).toEqual({
+      default_swimlane: "none",
+      show_card_labels: true,
+      show_card_assignee: true,
+      show_card_story_points: true,
+    });
+
+    // Explicit board loading surfaces db_error when requireBoardSettings is true.
+    expect(
+      await resolveRepositoryWorkspaceWithStatus(boardSettingsFailSupabase, "bullbridge", "bullbridge", {
+        requireBoardSettings: true,
+      }),
+    ).toMatchObject({ ok: false, reason: "db_error", message: "statement timeout" });
   });
 });
