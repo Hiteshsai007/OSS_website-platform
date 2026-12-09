@@ -184,9 +184,20 @@ if [ -n "$DB_URL" ]; then
     exit "$EXIT_VERIFY"
   fi
 
-  row_summary="$("$PSQL_BIN" "$PASSWORDLESS_DB_URL" -v ON_ERROR_STOP=1 -tAc \
-    "SELECT 'profiles=' || (SELECT count(*) FROM public.profiles) || ',memberships=' || (SELECT count(*) FROM public.memberships) || ',projects=' || (SELECT count(*) FROM public.projects) || ',events=' || (SELECT count(*) FROM public.events) || ',event_registrations=' || (SELECT count(*) FROM public.event_registrations) || ',certificates=' || (SELECT count(*) FROM public.certificates) || ',recruitment_applications=' || (SELECT count(*) FROM public.recruitment_applications) || ',issues=' || (SELECT count(*) FROM public.issues) || ',audit_logs=' || (SELECT count(*) FROM public.audit_logs);" \
-    2>/dev/null | tr -d '[:space:]' || true)"
+  row_counts_sql=$(cat <<'SQL'
+SELECT
+  'profiles=' || (SELECT count(*) FROM public.profiles) ||
+  ',memberships=' || (SELECT count(*) FROM public.memberships) ||
+  ',projects=' || (SELECT count(*) FROM public.projects) ||
+  ',events=' || (SELECT count(*) FROM public.events) ||
+  ',event_registrations=' || (SELECT count(*) FROM public.event_registrations) ||
+  ',certificates=' || (SELECT count(*) FROM public.certificates) ||
+  ',recruitment_applications=' || (SELECT count(*) FROM public.recruitment_applications) ||
+  ',issues=' || (SELECT count(*) FROM public.issues) ||
+  ',audit_logs=' || (SELECT count(*) FROM public.audit_logs);
+SQL
+)
+  row_summary="$("$PSQL_BIN" "$PASSWORDLESS_DB_URL" -v ON_ERROR_STOP=1 -tAc "$row_counts_sql" 2>/dev/null | tr -d '[:space:]' || true)"
   if [ -z "$row_summary" ] || ! printf '%s' "$row_summary" | grep -Eq '^profiles=[0-9]+'; then
     log_error "Core domain row-count query failed or returned unreadable results."
     exit "$EXIT_VERIFY"

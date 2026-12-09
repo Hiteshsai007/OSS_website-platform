@@ -17,7 +17,7 @@
 
 | Component | Source of Truth | Backup Mechanism | Notes |
 | --- | --- | --- | --- |
-| **PostgreSQL 17 database** (`public`, `auth`, `storage` schemas) | Hosted Supabase PostgreSQL (`supabase/config.jsonc` `major_version: 17`, 73 migrations) | Hosted daily snapshots / PITR (when provisioned) + independent logical `pg_dump` | Includes identity, RBAC, memberships, events, certificates, recruitment, issues, discussions, audit logs, and storage metadata. |
+| **PostgreSQL 17 database** (`public`, `auth`, `storage` schemas) | Hosted Supabase PostgreSQL (`supabase/config.jsonc` `major_version: 17`, 72 migrations) | Hosted daily snapshots / PITR (when provisioned) + independent logical `pg_dump` | Includes identity, RBAC, memberships, events, certificates, recruitment, issues, discussions, audit logs, and storage metadata. |
 | **GitHub read-through cache** (`github_*` tables) | GitHub (`lib/github-*`) | Re-seeded on restore; rebuildable via `/api/cron/reconcile?force=1` | Disposably cached from GitHub webhooks and scheduled reconciliation, though preserved in dumps to avoid cold-cache outages. |
 | **Supabase Storage binary objects** | Private S3-backed object store | Separate Storage object sync (`scripts/backup/backup-storage.sh`, S3 `aws s3 sync` / `rclone`) | **Excluded from Supabase database backups and PITR.** Only `storage.buckets` and `storage.objects` metadata exist inside PostgreSQL. |
 | **Database schema, RLS policies & pgTAP suite** | Git (`supabase/migrations/`, `supabase/tests/`, `supabase/config.jsonc`) | Version-controlled Git repository | Applied cleanly via `supabase db reset` / `supabase db push --remote`. |
@@ -88,7 +88,16 @@ Key architectural constraints from Supabase documentation:
   - **Hourly off-site Storage delta sync & PITR WAL:** 7 to 14 days minimum.
   - **Daily encrypted full database + Storage snapshots:** 30 days.
   - **Monthly pre-release / milestone archive:** 6 months (excluding expired PII purged under [Data Retention Policy](./DATA_RETENTION.md) so legally deleted user data is not resurrected unintentionally).
-- **Data deletion / DPDP reconciliation note:** During total source-project loss, in-database deletion tables (`data_retention_storage_deletions`, audit rows) after `T_backup_timestamp` are lost with the source instance. Maintain an independent, append-only external erasure journal (for example, WORM archival export emitted on each `/admin/privacy` completion and `/api/cron/data-retention` run). Before authorizing cutover after restoring an older snapshot, replay all post-backup erasure entries from that external journal; if no independent journal exists for the outage window, automated erasure reconciliation cannot be completed and cutover **must remain blocked** until Data Protection / Governance review clears affected records.
+- **Data deletion / DPDP reconciliation note:** During total source-project loss,
+  in-database deletion tables (`data_retention_storage_deletions`, audit rows) after
+  `T_backup_timestamp` are lost with the source instance. Maintain an independent,
+  append-only external erasure journal (for example, WORM archival export emitted on
+  each `/admin/privacy` completion and `/api/cron/data-retention` run). Before
+  authorizing cutover after restoring an older snapshot, replay all post-backup
+  erasure entries from that external journal; if no independent journal exists for the
+  outage window, automated erasure reconciliation cannot be completed and cutover
+  **must remain blocked** until Data Protection / Governance review clears affected
+  records.
 - **Encryption:**
   - *In transit:* All PostgreSQL connections must enforce TLS (`?sslmode=require` or `verify-full` for remote hosts); Storage API calls use HTTPS.
   - *At rest:* Hosted Supabase encrypts disks at rest; independent off-site backup bundles produced by `scripts/backup/` must be encrypted (for example with `age` or `gpg --symmetric --cipher-algo AES256`) before uploading outside trusted local admin hardware, using `umask 077` / `chmod 700` locally.
@@ -225,7 +234,7 @@ pnpm run db:test
 
 Verify manually if needed:
 
-- `SELECT count(*) FROM supabase_migrations.schema_migrations;` matches expected migration count (`73` as of this writing).
+- `SELECT count(*) FROM supabase_migrations.schema_migrations;` matches expected migration count (`72` as of this writing).
 - All `public` tables have `relrowsecurity = true` in `pg_class`.
 - Core tables (`profiles`, `memberships`, `projects`, `events`, `event_registrations`, `certificates`, `recruitment_applications`, `issues`, `audit_logs`) report expected row counts and zero constraint violations.
 
@@ -332,8 +341,16 @@ Follow **PRD Section 32.3** sequentially during an active data-loss or corruptio
 3. **Isolated recovery environment preparation:** Bring up an isolated recovery PostgreSQL instance + Storage project (never overwrite the live target in place until validated).
 4. **Database restoration:** Execute `restore-database.sh` (or Supabase Dashboard PITR restore into a clone/recovery branch), recording `T_restore_started` and `T_db_restored`.
 5. **Storage restoration:** Execute `restore-storage.sh` (or `aws s3 sync`) to restore missing/corrupted objects across `recruitment-resumes`, `issue-attachments`, and `event-gallery-media`; verify bucket `public = false`.
-4. **Application & data integrity validation:** Run `verify-restoration.sh` (with `--backup-dir` and `--storage-dir ... --verify-checksums`), run smoke tests (`/`, `/api/health/sync`, `/projects`, `/events`, `/dashboard`, signed URL download), and replay post-`T_backup_timestamp` DPDP erasure entries from the independent external deletion journal. If no external erasure journal covers the post-backup window, halt here — cutover cannot be approved until governance reconciliation completes.
-5. **Recovery approval:** Incident Commander reviews validation outputs from Database + Application Verification operators and confirms DPDP erasure reconciliation before authorizing traffic cutover.
+6. **Application & data integrity validation:** Run `verify-restoration.sh` (with
+   `--backup-dir` and `--storage-dir ... --verify-checksums`), run smoke tests
+   (`/`, `/api/health/sync`, `/projects`, `/events`, `/dashboard`, signed URL download),
+   and replay post-`T_backup_timestamp` DPDP erasure entries from the independent
+   external deletion journal. If no external erasure journal covers the post-backup
+   window, halt here — cutover cannot be approved until governance reconciliation
+   completes.
+7. **Recovery approval:** Incident Commander reviews validation outputs from Database
+   + Application Verification operators and confirms DPDP erasure reconciliation before
+   authorizing traffic cutover.
 8. **Service restoration & monitoring:** Switch application environment pointers / promote recovery project, run `POST /api/cron/reconcile?force=1`, record `T_service_restored`, and monitor `/api/health/sync`, Sentry/logs, and webhook error counts for 2 hours.
 9. **Postmortem:** Complete an incident record using the format in [DR Exercise Template](./disaster-recovery/EXERCISE_TEMPLATE.md), capturing root cause, actual RPO, actual RTO, failures encountered, and preventive GitHub issues.
 

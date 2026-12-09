@@ -182,9 +182,20 @@ if command -v "$PSQL_BIN" >/dev/null 2>&1; then
   if ! printf '%s' "$MIGRATIONS_COUNT" | grep -Eq '^[0-9]+$'; then
     MIGRATIONS_COUNT=""
   fi
-  TABLE_COUNTS_CSV="$("$PSQL_BIN" "$PASSWORDLESS_DB_URL" -v ON_ERROR_STOP=1 -tAc \
-    "SELECT 'profiles=' || (SELECT count(*) FROM public.profiles) || ',memberships=' || (SELECT count(*) FROM public.memberships) || ',projects=' || (SELECT count(*) FROM public.projects) || ',events=' || (SELECT count(*) FROM public.events) || ',event_registrations=' || (SELECT count(*) FROM public.event_registrations) || ',certificates=' || (SELECT count(*) FROM public.certificates) || ',recruitment_applications=' || (SELECT count(*) FROM public.recruitment_applications) || ',issues=' || (SELECT count(*) FROM public.issues) || ',audit_logs=' || (SELECT count(*) FROM public.audit_logs);" \
-    2>/dev/null | tr -d '[:space:]' || true)"
+  table_counts_sql=$(cat <<'SQL'
+SELECT
+  'profiles=' || (SELECT count(*) FROM public.profiles) ||
+  ',memberships=' || (SELECT count(*) FROM public.memberships) ||
+  ',projects=' || (SELECT count(*) FROM public.projects) ||
+  ',events=' || (SELECT count(*) FROM public.events) ||
+  ',event_registrations=' || (SELECT count(*) FROM public.event_registrations) ||
+  ',certificates=' || (SELECT count(*) FROM public.certificates) ||
+  ',recruitment_applications=' || (SELECT count(*) FROM public.recruitment_applications) ||
+  ',issues=' || (SELECT count(*) FROM public.issues) ||
+  ',audit_logs=' || (SELECT count(*) FROM public.audit_logs);
+SQL
+)
+  TABLE_COUNTS_CSV="$("$PSQL_BIN" "$PASSWORDLESS_DB_URL" -v ON_ERROR_STOP=1 -tAc "$table_counts_sql" 2>/dev/null | tr -d '[:space:]' || true)"
 fi
 
 CREATED_AT="$(utc_timestamp_iso)"
