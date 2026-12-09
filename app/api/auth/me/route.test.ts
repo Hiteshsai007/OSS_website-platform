@@ -67,13 +67,17 @@ describe("GET /api/auth/me admin navigation permission", () => {
     });
   });
 
-  it("hides the entry point when only the step-up check fails", async () => {
-    rpc.mockImplementation((name: string) => Promise.resolve(name === "admin_entry_available"
-      ? { data: true, error: null }
-      : { data: null, error: { message: "unavailable" } }));
+  it.each([
+    ["an error", { data: null, error: { message: "unavailable" } }],
+    ["a null result", { data: null, error: null }],
+    ["a string result", { data: "true", error: null }],
+  ])("hides both entry points when the step-up lookup returns %s", async (_label, stepUp) => {
+    rpc.mockImplementation((name: string) => Promise.resolve(
+      name === "admin_entry_available" ? { data: true, error: null } : stepUp,
+    ));
     const response = await GET();
     expect((await response.json()).data).toMatchObject({
-      canAccessAdmin: true,
+      canAccessAdmin: false,
       canStepUpToAdmin: false,
     });
   });
