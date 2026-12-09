@@ -4,7 +4,8 @@
 #
 # Safely restores backed-up Supabase Storage buckets and objects into an
 # isolated non-production target project after verifying SHA-256 checksums,
-# enforcing production-target guards, and requiring explicit confirmation.
+# enforcing production-target and cross-project key isolation guards, blocking
+# public target buckets prior to upload, and requiring explicit confirmation.
 #
 # Dependencies:
 #   - verify-backup.sh + node (pre-restore verification and HTTP uploads)
@@ -18,7 +19,6 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 TARGET_ENV="${TARGET_ENV:-}"
 BACKUP_DIR=""
 TARGET_URL="${TARGET_SUPABASE_URL:-${SUPABASE_URL:-}}"
-SECRET_KEY="${TARGET_SUPABASE_SECRET_KEY:-${SUPABASE_SECRET_KEY:-}}"
 ALLOW_REMOTE_NONPROD=0
 CONFIRM_TOKEN=""
 NON_INTERACTIVE=0
@@ -28,7 +28,8 @@ usage() {
 Usage: restore-storage.sh [options]
 
 Environment:
-  TARGET_SUPABASE_SECRET_KEY (or SUPABASE_SECRET_KEY)  Required secret key.
+  TARGET_SUPABASE_SECRET_KEY  Required when targeting a separate project from SUPABASE_URL/manifest.
+  SUPABASE_SECRET_KEY         Allowed fallback only when target origin matches source origin.
 
 Options:
   --env ENV                  Non-production target environment (e.g. local, staging).
@@ -71,10 +72,6 @@ if ! validate_http_url "$TARGET_URL"; then
   log_error "Valid target Supabase URL is required (--target-url or TARGET_SUPABASE_URL)."
   exit "$EXIT_USAGE"
 fi
-if is_placeholder_value "$SECRET_KEY"; then
-  log_error "TARGET_SUPABASE_SECRET_KEY (or SUPABASE_SECRET_KEY) must be configured."
-  exit "$EXIT_USAGE"
-fi
 
 assert_non_production_target "$TARGET_ENV" "$TARGET_URL" "$ALLOW_REMOTE_NONPROD"
 
@@ -89,20 +86,29 @@ NODE_CMD="$(resolve_node_bin)"
 log_info "Verifying Storage backup integrity prior to restoration..."
 bash "$SCRIPT_DIR/verify-backup.sh" --backup-dir "$BACKUP_DIR" --require-type storage
 
+MANIFEST_ORIGIN="$("$NODE_CMD" "$SCRIPT_DIR/lib/storage-helper.mjs" inspect-storage-origin --backup-dir "$BACKUP_DIR")" || exit "$EXIT_VERIFY"
+SECRET_KEY="$(resolve_target_storage_key "$TARGET_URL" "$MANIFEST_ORIGIN")" || exit "$EXIT_USAGE"
+
 REDACTED_TARGET="$(redact_url "$TARGET_URL")"
 START_EPOCH="$(date -u +%s)"
 STARTED_AT="$(utc_timestamp_iso)"
 
 log_info "Restoring Storage buckets and objects into $REDACTED_TARGET (started $STARTED_AT)..."
+rc=0
 RESULT="$(
   TARGET_SUPABASE_SECRET_KEY="$SECRET_KEY" \
     "$NODE_CMD" "$SCRIPT_DIR/lib/storage-helper.mjs" restore-storage \
       --backup-dir "$BACKUP_DIR" \
       --target-url "$TARGET_URL"
-)" || {
-  log_error "Storage restoration failed against $REDACTED_TARGET"
+)" || rc=$?
+
+if [ "$rc" -ne 0 ]; then
+  log_error "Storage restoration failed against $REDACTED_TARGET (exit=$rc)"
+  if [ "$rc" -eq "$EXIT_VERIFY" ] || [ "$rc" -eq "$EXIT_USAGE" ]; then
+    exit "$rc"
+  fi
   exit "$EXIT_EXEC"
-}
+fi
 
 END_EPOCH="$(date -u +%s)"
 COMPLETED_AT="$(utc_timestamp_iso)"

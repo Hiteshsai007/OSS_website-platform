@@ -2,9 +2,9 @@
 # ==============================================================================
 # verify-backup.sh
 #
-# Verifies backup directory integrity: SHA256SUMS digests, JSON metadata,
-# PostgreSQL dump archive structure (pg_restore --list or plain SQL checks),
-# and Storage object manifests + binary checksums.
+# Verifies backup directory integrity: SHA256SUMS digests (including unterminated
+# final records and required sidecar presence), JSON metadata, PostgreSQL
+# dump archive structure, and Storage object manifests + binary checksums.
 #
 # Dependencies:
 #   - sha256sum (or shasum / openssl)
@@ -91,8 +91,10 @@ if [ ! -f "$SUMS_FILE" ] || [ ! -s "$SUMS_FILE" ]; then
   exit "$EXIT_VERIFY"
 fi
 
+declare -A VERIFIED_PATHS=()
 verified_files=0
-while IFS= read -r line; do
+while IFS= read -r line || [ -n "$line" ]; do
+  line="${line%$'\r'}"
   [ -n "$line" ] || continue
   expected_hash="$(printf '%s' "$line" | awk '{ print tolower($1) }')"
   rel_path="$(printf '%s' "$line" | sed -E 's/^[a-fA-F0-9]{64}[[:space:]]+\*?//')"
@@ -114,6 +116,7 @@ while IFS= read -r line; do
     log_error "SHA-256 checksum mismatch for $rel_path (expected $expected_hash, got $actual_hash)"
     exit "$EXIT_VERIFY"
   fi
+  VERIFIED_PATHS["$rel_path"]=1
   verified_files=$((verified_files + 1))
 done < "$SUMS_FILE"
 
@@ -123,9 +126,19 @@ if [ "$verified_files" -eq 0 ]; then
 fi
 
 if [ "$HAS_DB" -eq 1 ]; then
+  if [ -z "${VERIFIED_PATHS["metadata.json"]:-}" ]; then
+    log_error "Database sidecar 'metadata.json' is missing from verified SHA256SUMS entries."
+    exit "$EXIT_VERIFY"
+  fi
+
   DB_META="$("$NODE_CMD" "$SCRIPT_DIR/lib/storage-helper.mjs" inspect-db-metadata --file "$BACKUP_DIR/metadata.json")" || exit "$EXIT_VERIFY"
-  IFS=$'\t' read -r db_format artifact_name meta_sha meta_size <<< "$DB_META"
+  IFS=$'\t' read -r db_format artifact_name meta_sha meta_size _mig_cnt _started_at _table_csv <<< "$DB_META"
   artifact_path="$BACKUP_DIR/$artifact_name"
+
+  if [ -z "${VERIFIED_PATHS["$artifact_name"]:-}" ]; then
+    log_error "Database artifact '$artifact_name' is missing from verified SHA256SUMS entries."
+    exit "$EXIT_VERIFY"
+  fi
   if [ ! -f "$artifact_path" ] || [ ! -s "$artifact_path" ]; then
     log_error "Referenced database backup artifact is missing or empty: $artifact_name"
     exit "$EXIT_VERIFY"
@@ -134,10 +147,6 @@ if [ "$HAS_DB" -eq 1 ]; then
   actual_sha="$(sha256_file "$artifact_path")"
   if [ "$actual_size" != "$meta_size" ] || [ "$actual_sha" != "$meta_sha" ]; then
     log_error "Database artifact '$artifact_name' does not match metadata.json size/checksum."
-    exit "$EXIT_VERIFY"
-  fi
-  if ! grep -Fq -- "$artifact_name" "$SUMS_FILE"; then
-    log_error "Database artifact '$artifact_name' is missing from SHA256SUMS."
     exit "$EXIT_VERIFY"
   fi
 
@@ -162,7 +171,20 @@ if [ "$HAS_DB" -eq 1 ]; then
 fi
 
 if [ "$HAS_STORAGE" -eq 1 ]; then
+  if [ -z "${VERIFIED_PATHS["storage-manifest.json"]:-}" ]; then
+    log_error "Storage sidecar 'storage-manifest.json' is missing from verified SHA256SUMS entries."
+    exit "$EXIT_VERIFY"
+  fi
+
   STORAGE_INFO="$("$NODE_CMD" "$SCRIPT_DIR/lib/storage-helper.mjs" verify-storage-manifest --backup-dir "$BACKUP_DIR")" || exit "$EXIT_VERIFY"
+  while IFS= read -r rel_obj_path; do
+    [ -n "$rel_obj_path" ] || continue
+    if [ -z "${VERIFIED_PATHS["$rel_obj_path"]:-}" ]; then
+      log_error "Storage object '$rel_obj_path' is missing from verified SHA256SUMS entries."
+      exit "$EXIT_VERIFY"
+    fi
+  done < <("$NODE_CMD" "$SCRIPT_DIR/lib/storage-helper.mjs" verify-storage-manifest --backup-dir "$BACKUP_DIR" --list-relpaths)
+
   IFS=$'\t' read -r s_buckets s_objects s_bytes <<< "$STORAGE_INFO"
   log_ok "Storage backup verified ($s_buckets bucket(s), $s_objects object(s), $s_bytes bytes)"
 fi

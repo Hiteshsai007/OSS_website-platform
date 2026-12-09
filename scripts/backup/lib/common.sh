@@ -5,10 +5,12 @@
 # Dependencies:
 #   - bash 4+, awk, sed, grep
 #   - sha256sum (or shasum / openssl)
-#   - node (for JSON/HTTP helpers in scripts/backup/lib/storage-helper.mjs)
+#   - node (for URI/JSON/Storage helpers in scripts/backup/lib/storage-helper.mjs)
 #
 # Security guarantees:
-#   - Never echo raw secrets, tokens, or database passwords.
+#   - Never echo raw secrets, tokens, query parameters, or database passwords.
+#   - Keep database passwords out of child process argv via ephemeral PGPASSFILE.
+#   - Validate effective libpq connection targets before any DB operation.
 #   - Fail closed on production targets unless explicitly isolated.
 # ==============================================================================
 
@@ -25,6 +27,9 @@ readonly EXIT_EXISTS=4
 readonly EXIT_VERIFY=5
 # shellcheck disable=SC2034
 readonly EXIT_EXEC=6
+
+# Directory containing scripts/backup/lib/
+COMMON_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 log_info()  { printf '[INFO]  %s\n' "$*"; }
 log_ok()    { printf '[OK]    %s\n' "$*"; }
@@ -48,9 +53,7 @@ is_placeholder_value() {
 
 redact_url() {
   local raw="${1:-}"
-  printf '%s' "$raw" | sed -E \
-    -e 's#^([a-zA-Z0-9+.-]+://[^:/@]+):[^@]*@#\1:***@#' \
-    -e 's#([?&](password|apikey|token|secret)=)[^&#]*#\1***#gI'
+  printf '%s' "$raw" | sed -E 's#^([a-zA-Z0-9+.-]+://)([^/@]*@)?([^/?#]*)(/[^?#]*)?.*$#\1\3\4#'
 }
 
 resolve_node_bin() {
@@ -101,22 +104,32 @@ sha256_file() {
   fi
 }
 
+inspect_pg_uri() {
+  local url="${1:-}"
+  local pgpass_out="${2:-}"
+  local skip_env_check="${3:-0}"
+  local node_cmd
+  node_cmd="$(resolve_node_bin)" || return "$EXIT_USAGE"
+
+  local helper_args=("$COMMON_LIB_DIR/storage-helper.mjs" inspect-pg-uri --url "$url")
+  if [ -n "$pgpass_out" ]; then
+    helper_args+=(--pgpass-out "$pgpass_out")
+  fi
+  if [ "$skip_env_check" -eq 1 ]; then
+    helper_args+=(--skip-env-check)
+  fi
+
+  if ! "$node_cmd" "${helper_args[@]}"; then
+    return "$EXIT_USAGE"
+  fi
+}
+
 validate_pg_url() {
   local url="${1:-}"
   if is_placeholder_value "$url"; then
     return 1
   fi
-  if printf '%s' "$url" | grep -Eq '[[:space:]]'; then
-    return 1
-  fi
-  if ! printf '%s' "$url" | grep -Eq '^postgres(ql)?://'; then
-    return 1
-  fi
-  local authority="${url#*://}"
-  authority="${authority%%/*}"
-  authority="${authority%%\?*}"
-  local hostport="${authority##*@}"
-  [ -n "$hostport" ]
+  inspect_pg_uri "$url" "" 0 >/dev/null 2>&1
 }
 
 validate_http_url() {
@@ -127,9 +140,12 @@ validate_http_url() {
   if printf '%s' "$url" | grep -Eq '[[:space:]]'; then
     return 1
   fi
-  if ! printf '%s' "$url" | grep -Eq '^https?://[^/[:space:]]+'; then
+  if ! printf '%s' "$url" | grep -Eq '^https?://[^/?#[:space:]]+(/.*)?$'; then
     return 1
   fi
+  case "$url" in
+    *@*|*\?*|*\#*) return 1 ;;
+  esac
   return 0
 }
 
@@ -191,10 +207,11 @@ is_production_label() {
   esac
 }
 
-assert_non_production_target() {
+assert_non_production_host_and_path() {
   local target_env="${1:-}"
-  local target_url="${2:-}"
-  local allow_remote="${3:-0}"
+  local target_host="${2:-}"
+  local target_path="${3:-}"
+  local allow_remote="${4:-0}"
 
   if [ -z "$target_env" ]; then
     log_error "TARGET_ENV (--env) is required and must explicitly name a non-production environment."
@@ -208,10 +225,6 @@ assert_non_production_target() {
     log_error "Refusing operation: TARGET_ENV='$target_env' is a protected production identifier."
     return "$EXIT_PROD_GUARD"
   fi
-
-  local target_host target_path
-  target_host="$(extract_url_host "$target_url")"
-  target_path="$(extract_url_path "$target_url")"
 
   if [ -z "$target_host" ]; then
     log_error "Could not parse hostname from target URL."
@@ -237,16 +250,29 @@ assert_non_production_target() {
     fi
   fi
 
-  local prod_url prod_host
-  for prod_url in "${PRODUCTION_DATABASE_URL:-}" "${PRODUCTION_SUPABASE_URL:-}"; do
-    if [ -n "$prod_url" ] && ! is_placeholder_value "$prod_url"; then
-      prod_host="$(extract_url_host "$prod_url")"
-      if [ -n "$prod_host" ] && [ "$target_host" = "$prod_host" ]; then
-        log_error "Refusing operation: target host '$target_host' matches configured production URL."
-        return "$EXIT_PROD_GUARD"
-      fi
+  local prod_db_url="${PRODUCTION_DATABASE_URL:-}"
+  if [ -n "$prod_db_url" ] && ! is_placeholder_value "$prod_db_url"; then
+    local prod_pg_info prod_db_host _p_path _p_disp _p_nopw _p_hpw
+    if prod_pg_info="$(inspect_pg_uri "$prod_db_url" "" 1 2>/dev/null)"; then
+      IFS=$'\t' read -r prod_db_host _p_path _p_disp _p_nopw _p_hpw <<< "$prod_pg_info"
+    else
+      prod_db_host="$(extract_url_host "$prod_db_url")"
     fi
-  done
+    if [ -n "$prod_db_host" ] && [ "$target_host" = "$prod_db_host" ]; then
+      log_error "Refusing operation: target host '$target_host' matches PRODUCTION_DATABASE_URL."
+      return "$EXIT_PROD_GUARD"
+    fi
+  fi
+
+  local prod_sb_url="${PRODUCTION_SUPABASE_URL:-}"
+  if [ -n "$prod_sb_url" ] && ! is_placeholder_value "$prod_sb_url"; then
+    local prod_sb_host
+    prod_sb_host="$(extract_url_host "$prod_sb_url")"
+    if [ -n "$prod_sb_host" ] && [ "$target_host" = "$prod_sb_host" ]; then
+      log_error "Refusing operation: target host '$target_host' matches PRODUCTION_SUPABASE_URL."
+      return "$EXIT_PROD_GUARD"
+    fi
+  fi
 
   if ! is_loopback_host "$target_host" && [ "$allow_remote" -ne 1 ]; then
     log_error "Refusing non-loopback target '$target_host' without explicit --allow-remote-nonprod (TARGET_ENV='$target_env')."
@@ -254,6 +280,66 @@ assert_non_production_target() {
   fi
 
   return 0
+}
+
+assert_non_production_target() {
+  local target_env="${1:-}"
+  local target_url="${2:-}"
+  local allow_remote="${3:-0}"
+
+  if printf '%s' "$target_url" | grep -Eqi '^postgres(ql)?://'; then
+    local pg_info eff_host eff_path _disp _nopw _hpw
+    pg_info="$(inspect_pg_uri "$target_url" "" 0)" || return "$EXIT_USAGE"
+    IFS=$'\t' read -r eff_host eff_path _disp _nopw _hpw <<< "$pg_info"
+    assert_non_production_host_and_path "$target_env" "$eff_host" "$eff_path" "$allow_remote"
+    return $?
+  fi
+
+  local target_host target_path
+  target_host="$(extract_url_host "$target_url")"
+  target_path="$(extract_url_path "$target_url")"
+  assert_non_production_host_and_path "$target_env" "$target_host" "$target_path" "$allow_remote"
+}
+
+same_supabase_origin() {
+  local a="${1:-}"
+  local b="${2:-}"
+  local node_cmd
+  node_cmd="$(resolve_node_bin)" || return 1
+  "$node_cmd" "$COMMON_LIB_DIR/storage-helper.mjs" compare-origins --a "$a" --b "$b" >/dev/null 2>&1
+}
+
+resolve_target_storage_key() {
+  local target_url="${1:-}"
+  local manifest_origin="${2:-}"
+  local env_target_key="${TARGET_SUPABASE_SECRET_KEY:-}"
+  local env_source_url="${SUPABASE_URL:-}"
+  local env_source_key="${SUPABASE_SECRET_KEY:-}"
+
+  if ! is_placeholder_value "$env_target_key"; then
+    printf '%s\n' "$env_target_key"
+    return 0
+  fi
+
+  if [ -n "$env_source_url" ] && ! is_placeholder_value "$env_source_url"; then
+    if ! same_supabase_origin "$target_url" "$env_source_url"; then
+      log_error "TARGET_SUPABASE_SECRET_KEY is required when targeting a different project than SUPABASE_URL."
+      return "$EXIT_USAGE"
+    fi
+  fi
+
+  if [ -n "$manifest_origin" ] && ! is_placeholder_value "$manifest_origin"; then
+    if ! same_supabase_origin "$target_url" "$manifest_origin"; then
+      log_error "TARGET_SUPABASE_SECRET_KEY is required when restoring into a different project than the backup manifest origin."
+      return "$EXIT_USAGE"
+    fi
+  fi
+
+  if is_placeholder_value "$env_source_key"; then
+    log_error "TARGET_SUPABASE_SECRET_KEY (or same-origin SUPABASE_SECRET_KEY) must be configured."
+    return "$EXIT_USAGE"
+  fi
+  printf '%s\n' "$env_source_key"
 }
 
 require_restore_confirmation() {
@@ -313,4 +399,16 @@ resolve_backup_output_dir() {
     return "$EXIT_EXISTS"
   fi
   printf '%s\n' "$candidate"
+}
+
+claim_exclusive_backup_dir() {
+  local target_dir="$1"
+  local parent_dir
+  parent_dir="$(dirname "$target_dir")"
+  mkdir -p "$parent_dir"
+  if ! mkdir "$target_dir" 2>/dev/null; then
+    log_error "Backup destination already exists and will not be overwritten: $target_dir"
+    return "$EXIT_EXISTS"
+  fi
+  chmod 700 "$target_dir" 2>/dev/null || true
 }

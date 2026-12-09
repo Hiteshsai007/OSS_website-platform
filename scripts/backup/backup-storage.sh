@@ -3,8 +3,8 @@
 # backup-storage.sh
 #
 # Exports all objects from private/public Supabase Storage buckets while
-# preserving <bucket>/<object_path>, recording SHA-256 checksums, and writing
-# storage-manifest.json + SHA256SUMS without overwriting existing backups.
+# preserving <bucket>/<object_path>, recording SHA-256 checksums, claiming
+# TARGET_DIR exclusively, and writing storage-manifest.json + SHA256SUMS.
 #
 # Dependencies:
 #   - node (scripts/backup/lib/storage-helper.mjs)
@@ -89,12 +89,12 @@ fi
 
 NODE_CMD="$(resolve_node_bin)"
 TARGET_DIR="$(resolve_backup_output_dir "$OUTPUT_DIR" "$OUTPUT_ROOT" "storage-${TARGET_ENV}")"
-CREATED_AT="$(utc_timestamp_iso)"
+BACKUP_STARTED_AT="$(utc_timestamp_iso)"
 BACKUP_ID="$(basename "$TARGET_DIR")"
 REDACTED_URL="$(redact_url "$SUPABASE_URL_VAL")"
 
-mkdir -p "$TARGET_DIR"
-chmod 700 "$TARGET_DIR" 2>/dev/null || true
+# Claim TARGET_DIR exclusively before registering the cleanup trap.
+claim_exclusive_backup_dir "$TARGET_DIR"
 BACKUP_COMPLETED=0
 
 cleanup_partial() {
@@ -113,7 +113,8 @@ SUMMARY="$(
       --target-env "$TARGET_ENV" \
       --buckets "$BUCKETS" \
       --output-dir "$TARGET_DIR" \
-      --created-at "$CREATED_AT" \
+      --backup-started-at "$BACKUP_STARTED_AT" \
+      --created-at "$(utc_timestamp_iso)" \
       --backup-id "$BACKUP_ID"
 )" || {
   log_error "Storage backup failed."

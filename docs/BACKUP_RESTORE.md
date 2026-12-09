@@ -88,7 +88,7 @@ Key architectural constraints from Supabase documentation:
   - **Hourly off-site Storage delta sync & PITR WAL:** 7 to 14 days minimum.
   - **Daily encrypted full database + Storage snapshots:** 30 days.
   - **Monthly pre-release / milestone archive:** 6 months (excluding expired PII purged under [Data Retention Policy](./DATA_RETENTION.md) so legally deleted user data is not resurrected unintentionally).
-- **Data deletion / DPDP reconciliation note:** Before re-opening production after restoring an older snapshot, replay pending `data_retention_storage_deletions` / privacy deletion audit events recorded since the backup timestamp so completed erasure requests remain honored.
+- **Data deletion / DPDP reconciliation note:** During total source-project loss, in-database deletion tables (`data_retention_storage_deletions`, audit rows) after `T_backup_timestamp` are lost with the source instance. Maintain an independent, append-only external erasure journal (for example, WORM archival export emitted on each `/admin/privacy` completion and `/api/cron/data-retention` run). Before authorizing cutover after restoring an older snapshot, replay all post-backup erasure entries from that external journal; if no independent journal exists for the outage window, automated erasure reconciliation cannot be completed and cutover **must remain blocked** until Data Protection / Governance review clears affected records.
 - **Encryption:**
   - *In transit:* All PostgreSQL connections must enforce TLS (`?sslmode=require` or `verify-full` for remote hosts); Storage API calls use HTTPS.
   - *At rest:* Hosted Supabase encrypts disks at rest; independent off-site backup bundles produced by `scripts/backup/` must be encrypted (for example with `age` or `gpg --symmetric --cipher-algo AES256`) before uploading outside trusted local admin hardware, using `umask 077` / `chmod 700` locally.
@@ -103,13 +103,21 @@ Key architectural constraints from Supabase documentation:
 1. **Repository Automation (recommended for repeatable logical backups & drills):**
    `scripts/backup/backup-database.sh` wraps `pg_dump`, prevents silent overwrites, redacts credentials from logs and metadata, writes `metadata.json` (`created_at_utc`, target environment, redacted host, format, size, SHA-256), and generates `SHA256SUMS`.
 2. **Supabase CLI (linked remote project or Free tier manual export):**
+   Supabase CLI exports schema only by default, so export roles, schema, and
+   application data separately and restore in exact dependency order
+   (`roles.sql` -> `schema.sql` -> `data.sql` on an empty target DB):
    ```bash
    supabase db dump --remote "$SUPABASE_DB_URL" -f roles.sql --role-only
-   supabase db dump --remote "$SUPABASE_DB_URL" -f backup.sql
+   supabase db dump --remote "$SUPABASE_DB_URL" -f schema.sql
+   supabase db dump --remote "$SUPABASE_DB_URL" -f data.sql --data-only
+   # Restore order into empty recovery DB:
+   psql "$TARGET_DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f roles.sql
+   psql "$TARGET_DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f schema.sql
+   psql "$TARGET_DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f data.sql
    ```
-3. **Native PostgreSQL 17 CLI (`pg_dump`):**
+3. **Native PostgreSQL 17 CLI (`pg_dump` preserving object ACLs):**
    ```bash
-   pg_dump -Fc --no-owner --no-acl "$SOURCE_DATABASE_URL" -f platform.dump
+   pg_dump -Fc --no-owner "$SOURCE_DATABASE_URL" -f platform.dump
    ```
 
 ### 3.2 Reproducible Database Backup Steps
@@ -160,13 +168,15 @@ bash scripts/backup/verify-backup.sh --backup-dir /secure/oss-backups/db/db-loca
 
 ### 4.2 Preparing an Isolated Recovery Environment
 
-For a local isolated recovery target:
+For a local drill on an explicitly **disposable** local stack (destroys existing
+local data volumes/state — never run against shared or staging data):
 
 ```bash
-pnpm run db:stop || true
-pnpm run db:start
-# Local PostgreSQL 17 now listens on 127.0.0.1:54322
+pnpm run db:reset
+# Recreates clean local PostgreSQL 17 schemas on 127.0.0.1:54322
 ```
+
+(Note: `pnpm run db:stop` / `pnpm run db:start` preserve prior local volume data and do not wipe existing tables.)
 
 For a hosted/staging recovery test, provision a fresh isolated recovery database or Supabase Branch and supply `--allow-remote-nonprod` alongside non-production guard variables:
 
@@ -180,10 +190,11 @@ export TARGET_DATABASE_URL="postgresql://postgres:<staging-password>@db.<staging
 ### 4.3 Executing Database Restoration
 
 ```bash
+export TARGET_DATABASE_URL="postgresql://postgres:<local-password>@127.0.0.1:54322/postgres"
+
 bash scripts/backup/restore-database.sh \
   --env local \
   --backup-dir /secure/oss-backups/db/db-local-20261209T120000Z \
-  --target-db-url "postgresql://postgres:<local-password>@127.0.0.1:54322/postgres" \
   --confirm RESTORE \
   --non-interactive
 ```
@@ -191,20 +202,22 @@ bash scripts/backup/restore-database.sh \
 Safety guards built into `restore-database.sh`:
 
 1. Re-runs `verify-backup.sh` automatically before touching the target database.
-2. Refuses any environment named `prod`, `production`, or `live`, any host/ref matching `PRODUCTION_DATABASE_URL`, `PRODUCTION_SUPABASE_URL`, or `PRODUCTION_PROJECT_REF`, or any hostname carrying production labels (exit code `3`).
-3. Refuses remote (non-loopback) targets unless `--allow-remote-nonprod` is explicitly passed.
-4. Requires explicit `--confirm RESTORE` (plus interactive confirmation unless `--non-interactive` is specified).
-5. Records UTC start time, completion time, and elapsed RTO duration in seconds.
+2. Resolves effective `libpq` destination settings and refuses `hostaddr` overrides, `service` overrides, multi-host authorities/lists, conflicting `PGHOST`/`PGDATABASE` overrides, production environment names (`prod`/`production`/`live`), or matching `PRODUCTION_*` URLs/refs (exit code `3`).
+3. Writes database credentials to a restrictive temporary `0600` `PGPASSFILE` cleaned up on exit so passwords never appear in child-process CLI arguments.
+4. Refuses remote (non-loopback) targets unless `--allow-remote-nonprod` is explicitly passed.
+5. Requires explicit `--confirm RESTORE` (plus interactive confirmation unless `--non-interactive` is specified).
+6. Preserves object-level `GRANT`/`REVOKE` ACLs (custom and plain `--clean --if-exists` dumps) and runs `pg_restore` / `psql` inside `--single-transaction` so a mid-restore error rolls back cleanly instead of leaving partial DDL/DML changes on the target. Ensure required Supabase roles exist beforehand (`--role-only` dump when restoring onto a fresh non-Supabase Postgres instance).
 
 ### 4.4 Post-Restoration Database Checks
 
-After restoration completes, verify schema, migrations, and invariants:
+After restoration completes, verify schema, migrations, effective privileges, and baseline row counts:
 
 ```bash
-# 1. Automated domain, FK, migration & RLS check
+# 1. Automated domain, migration count, FK, RLS, ACL & baseline row-count check
 bash scripts/backup/verify-restoration.sh \
   --env local \
-  --db-url "postgresql://postgres:<local-password>@127.0.0.1:54322/postgres"
+  --db-url "$TARGET_DATABASE_URL" \
+  --backup-dir /secure/oss-backups/db/db-local-20261209T120000Z
 
 # 2. Full pgTAP RLS and privilege test suite (on disposable local/recovery DB)
 pnpm run db:test
@@ -265,8 +278,8 @@ bash scripts/backup/restore-storage.sh \
 Restoration behavior:
 
 1. Validates every file on disk against `storage-manifest.json` and `SHA256SUMS` before uploading.
-2. Enforces non-production target protection and explicit `--confirm RESTORE`.
-3. Ensures each target bucket exists with **`public: false`** and configured MIME/size limits.
+2. Enforces non-production target protection, requires an explicit `TARGET_SUPABASE_SECRET_KEY` when targeting a different project than the source, and requires `--confirm RESTORE`.
+3. Checks every target bucket BEFORE uploading and aborts if any existing bucket is `public = true`; creates missing buckets strictly with `public = false` and configured MIME/size limits.
 4. Uploads each file to `<target>/storage/v1/object/<bucket>/<original_path>`, preserving user-UUID/cycle-UUID, repo/issue-UUID, and `events/<event>/<album>` paths verbatim so database pointers (`resume_path`, `issue_attachments.storage_path`, `event_gallery_photos.storage_path`) resolve immediately.
 
 ### 5.3 Handling Private Buckets and Access Policies
@@ -319,8 +332,8 @@ Follow **PRD Section 32.3** sequentially during an active data-loss or corruptio
 3. **Isolated recovery environment preparation:** Bring up an isolated recovery PostgreSQL instance + Storage project (never overwrite the live target in place until validated).
 4. **Database restoration:** Execute `restore-database.sh` (or Supabase Dashboard PITR restore into a clone/recovery branch), recording `T_restore_started` and `T_db_restored`.
 5. **Storage restoration:** Execute `restore-storage.sh` (or `aws s3 sync`) to restore missing/corrupted objects across `recruitment-resumes`, `issue-attachments`, and `event-gallery-media`; verify bucket `public = false`.
-6. **Application & data integrity validation:** Run `verify-restoration.sh`, smoke tests (`/`, `/api/health/sync`, `/projects`, `/events`, `/dashboard`, signed URL download), and replay any DPDP erasure queue entries post-dating `T_backup_timestamp`.
-7. **Recovery approval:** Incident Commander reviews validation outputs from Database + Application Verification operators before authorizing traffic cutover.
+4. **Application & data integrity validation:** Run `verify-restoration.sh` (with `--backup-dir` and `--storage-dir ... --verify-checksums`), run smoke tests (`/`, `/api/health/sync`, `/projects`, `/events`, `/dashboard`, signed URL download), and replay post-`T_backup_timestamp` DPDP erasure entries from the independent external deletion journal. If no external erasure journal covers the post-backup window, halt here — cutover cannot be approved until governance reconciliation completes.
+5. **Recovery approval:** Incident Commander reviews validation outputs from Database + Application Verification operators and confirms DPDP erasure reconciliation before authorizing traffic cutover.
 8. **Service restoration & monitoring:** Switch application environment pointers / promote recovery project, run `POST /api/cron/reconcile?force=1`, record `T_service_restored`, and monitor `/api/health/sync`, Sentry/logs, and webhook error counts for 2 hours.
 9. **Postmortem:** Complete an incident record using the format in [DR Exercise Template](./disaster-recovery/EXERCISE_TEMPLATE.md), capturing root cause, actual RPO, actual RTO, failures encountered, and preventive GitHub issues.
 

@@ -253,6 +253,7 @@ test-report.xml
 # ==============================================================================
 backups/
 .backups/
+database.sql
 *.dump
 *.dump.gz
 *.sql.gz

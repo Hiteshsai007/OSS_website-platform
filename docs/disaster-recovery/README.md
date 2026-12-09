@@ -55,17 +55,23 @@ bash scripts/backup/run-recovery-exercise.sh \
 ### Manual Step-by-Step Walkthrough
 
 1. **Create database and Storage backups:**
-   Record `T_backup_start` (UTC) and run `scripts/backup/backup-database.sh` and
-   `scripts/backup/backup-storage.sh` into a fresh drill directory.
+   Record the recoverable snapshot boundary `T_snapshot_boundary` (conservatively
+   `T_backup_start` in UTC before `pg_dump` or Storage exports begin) and run
+   `scripts/backup/backup-database.sh` and `scripts/backup/backup-storage.sh`
+   into a fresh drill directory. Record `T_backup_completed` separately when both
+   complete.
 2. **Verify backup integrity:**
    Run `scripts/backup/verify-backup.sh --backup-dir <db-backup-dir>` and
    `scripts/backup/verify-backup.sh --backup-dir <storage-backup-dir>`. Confirm
    `SHA256SUMS`, `metadata.json`, `pg_restore --list`, and `storage-manifest.json`
    all return exit code `0`.
 3. **Prepare isolated recovery environment:**
-   For local drills, simulate disaster cleanly by resetting or recreating an
-   empty/clean isolated database (`pnpm run db:stop && pnpm run db:start` or a
-   fresh recovery schema/container), recording `T_recovery_start`.
+   For local drills on an explicitly **disposable** local stack only (never a
+   shared or staging database with unbacked-up data), reset or recreate a clean
+   target database (`pnpm run db:reset`, which **destroys existing local data**
+   and replays baseline migrations, or provision a fresh disposable PostgreSQL
+   container/schema), recording `T_recovery_start`. Note: `db:stop` / `db:start`
+   alone preserve prior volume data and do not wipe state.
 4. **Restore database:**
    Run `scripts/backup/restore-database.sh` with `--env local` (or `staging`) and
    `--confirm RESTORE`. Verify exit code `0`.
@@ -90,7 +96,9 @@ bash scripts/backup/run-recovery-exercise.sh \
    Capture `T_recovery_complete` (UTC) immediately after step 8 sign-off and
    compute total elapsed minutes/seconds (`T_recovery_complete - T_recovery_start`).
 10. **Calculate achieved RPO and RTO & file exercise record:**
-    - `Achieved RPO = T_simulated_failure - T_backup_completed`
+    - `Achieved RPO = T_simulated_failure - T_snapshot_boundary` (where `T_snapshot_boundary`
+      is the database transaction snapshot / conservative `T_backup_start`, NOT
+      `T_backup_completed`; Storage RPO is bounded separately by the Storage sync window)
     - `Achieved RTO = T_recovery_complete - T_recovery_start`
     - Copy [Exercise Record Template](./EXERCISE_TEMPLATE.md) into a dated file
       (for example `docs/disaster-recovery/YYYY-MM-DD-exercise.md`), fill in exact

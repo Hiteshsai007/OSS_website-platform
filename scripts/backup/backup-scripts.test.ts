@@ -82,12 +82,18 @@ interface ShimOptions {
   coreTableCount?: number;
   invalidFkCount?: number;
   missingRlsCount?: number;
+  leakedPrivCount?: number;
+  rowCountsCsv?: string;
   logFile?: string;
 }
+
+const DEFAULT_ROW_COUNTS =
+  "profiles=12,memberships=8,projects=4,events=3,event_registrations=15,certificates=5,recruitment_applications=6,issues=20,audit_logs=40";
 
 function createMockToolchain(binDir: string, options: ShimOptions = {}) {
   mkdirSync(binDir, { recursive: true });
   const logFile = options.logFile ? toShellPath(options.logFile) : toShellPath(path.join(binDir, "calls.log"));
+  const rowCountsCsv = options.rowCountsCsv ?? DEFAULT_ROW_COUNTS;
 
   const pgDumpPath = path.join(binDir, "pg_dump");
   writeFileSync(
@@ -182,13 +188,16 @@ case "$cmd_sql" in
     printf '${options.coreTableCount ?? 9}\\n'
     ;;
   *"public.profiles"*)
-    printf 'profiles=12,memberships=8,projects=4,events=3,audit_logs=40\\n'
+    printf '${rowCountsCsv}\\n'
     ;;
   *"pg_constraint"*)
     printf '${options.invalidFkCount ?? 0}\\n'
     ;;
   *"relrowsecurity"*)
     printf '${options.missingRlsCount ?? 0}\\n'
+    ;;
+  *"has_function_privilege"*)
+    printf '${options.leakedPrivCount ?? 0}\\n'
     ;;
   *)
     printf 'OK\\n'
@@ -209,6 +218,35 @@ interface ScriptResult {
   combined: string;
 }
 
+const INHERITED_CONFIG_ENV_KEYS = [
+  "TARGET_ENV",
+  "DATABASE_URL",
+  "SOURCE_DATABASE_URL",
+  "TARGET_DATABASE_URL",
+  "PGHOST",
+  "PGHOSTADDR",
+  "PGPORT",
+  "PGDATABASE",
+  "PGUSER",
+  "PGPASSWORD",
+  "PGPASSFILE",
+  "PGSERVICE",
+  "SUPABASE_URL",
+  "TARGET_SUPABASE_URL",
+  "SUPABASE_SECRET_KEY",
+  "TARGET_SUPABASE_SECRET_KEY",
+  "STORAGE_BUCKETS",
+  "STORAGE_LIST_PAGE_SIZE",
+  "PRODUCTION_DATABASE_URL",
+  "PRODUCTION_SUPABASE_URL",
+  "PRODUCTION_PROJECT_REF",
+  "ALLOW_REMOTE_NONPROD",
+  "PG_DUMP_BIN",
+  "PG_RESTORE_BIN",
+  "PSQL_BIN",
+  "CURL_BIN",
+];
+
 function runScript(
   scriptName: string,
   args: string[],
@@ -217,6 +255,9 @@ function runScript(
 ): Promise<ScriptResult> {
   const scriptPath = toShellPath(path.join(BACKUP_SCRIPTS_DIR, scriptName));
   const mergedEnv: NodeJS.ProcessEnv = { ...process.env };
+  for (const key of INHERITED_CONFIG_ENV_KEYS) {
+    delete mergedEnv[key];
+  }
   for (const [k, v] of Object.entries(envOverrides)) {
     if (v === undefined) {
       delete mergedEnv[k];
@@ -270,6 +311,8 @@ interface MockServerState {
   healthStatus: number;
   rootStatus: number;
   forceDownload404ForPath?: string;
+  onListCall?: (info: { bucketId: string; prefix: string; offset: number; limit: number; state: MockServerState }) => void;
+  onObjectGet?: (info: { key: string; state: MockServerState }) => void;
 }
 
 async function startMockSupabaseServer(state: MockServerState): Promise<string> {
@@ -341,7 +384,14 @@ async function startMockSupabaseServer(state: MockServerState): Promise<string> 
           res.end(JSON.stringify({ error: "Bucket not found" }));
           return;
         }
-        const { prefix = "" } = JSON.parse(rawBody.toString("utf8")) as { prefix?: string };
+        const { prefix = "", limit = 100, offset = 0 } = JSON.parse(rawBody.toString("utf8")) as {
+          prefix?: string;
+          limit?: number;
+          offset?: number;
+        };
+        if (state.onListCall) {
+          state.onListCall({ bucketId, prefix, offset, limit, state });
+        }
         const normPrefix = prefix ? (prefix.endsWith("/") ? prefix : `${prefix}/`) : "";
         const entries = new Map<string, { name: string; id: string | null; metadata?: { mimetype: string; size: number } }>();
 
@@ -365,9 +415,12 @@ async function startMockSupabaseServer(state: MockServerState): Promise<string> 
           }
         }
 
+        const sorted = Array.from(entries.values()).sort((a, b) => a.name.localeCompare(b.name));
+        const page = sorted.slice(offset, offset + limit);
+
         res.statusCode = 200;
         res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify(Array.from(entries.values())));
+        res.end(JSON.stringify(page));
         return;
       }
 
@@ -388,6 +441,9 @@ async function startMockSupabaseServer(state: MockServerState): Promise<string> 
         const key = `${bucketId}/${objectPath}`;
 
         if (method === "GET") {
+          if (state.onObjectGet) {
+            state.onObjectGet({ key, state });
+          }
           if (state.forceDownload404ForPath === key) {
             res.statusCode = 404;
             res.end("simulated missing object");
@@ -511,7 +567,7 @@ describe("scripts/backup disaster recovery automation", () => {
   );
 
   it(
-    "refuses to overwrite an existing backup destination and never leaks secrets",
+    "refuses to overwrite an existing backup destination and never leaks secrets or query strings",
     async () => {
       const dir = createTempDir();
       const shims = createMockToolchain(path.join(dir, "bin"));
@@ -521,7 +577,8 @@ describe("scripts/backup disaster recovery automation", () => {
         PG_RESTORE_BIN: toShellPath(shims.pgRestorePath),
         PSQL_BIN: toShellPath(shims.psqlPath),
       };
-      const pgUrl = `postgresql://postgres:${TEST_DB_CREDENTIAL}@127.0.0.1:54322/postgres`;
+      const encodedSecretParam = "customleaktoken";
+      const pgUrl = `postgresql://postgres:${TEST_DB_CREDENTIAL}@127.0.0.1:54322/postgres?pw%61ssword=${encodedSecretParam}&sslmode=prefer`;
 
       const first = await runScript(
         "backup-database.sh",
@@ -530,7 +587,18 @@ describe("scripts/backup disaster recovery automation", () => {
       );
       expect(first.status).toBe(0);
       expect(first.combined).not.toContain(TEST_DB_CREDENTIAL);
-      expect(readFileSync(path.join(dbOut, "metadata.json"), "utf8")).not.toContain(TEST_DB_CREDENTIAL);
+      expect(first.combined).not.toContain(encodedSecretParam);
+      const metadataRaw = readFileSync(path.join(dbOut, "metadata.json"), "utf8");
+      expect(metadataRaw).not.toContain(TEST_DB_CREDENTIAL);
+      expect(metadataRaw).not.toContain(encodedSecretParam);
+      expect(metadataRaw).not.toContain("?");
+      const metadataParsed = JSON.parse(metadataRaw) as Record<string, unknown>;
+      expect(metadataParsed.target_redacted).toBe("postgresql://127.0.0.1:54322/postgres");
+      expect(metadataParsed.schema_migrations_count).toBe(73);
+
+      const callsLog = readFileSync(shims.logFile, "utf8");
+      expect(callsLog).not.toContain(TEST_DB_CREDENTIAL);
+      expect(callsLog).not.toContain("--no-acl");
 
       const second = await runScript(
         "backup-database.sh",
@@ -598,7 +666,32 @@ describe("scripts/backup disaster recovery automation", () => {
         writeFileSync(path.join(missingArtifactDir, file), readFileSync(path.join(dbOut, file)));
       }
 
-      const [checksumFail, restoreBlocked, corruptVerify, missingArtifact, nonexistentDir] = await Promise.all([
+      // Also verify unterminated SHA256SUMS lines are checked (not skipped) and missing sidecar entry fails.
+      const unterminatedValidDir = path.join(dir, "unterminated-valid");
+      mkdirSync(unterminatedValidDir, { recursive: true });
+      for (const file of ["database.dump", "metadata.json"]) {
+        writeFileSync(path.join(unterminatedValidDir, file), readFileSync(path.join(dbOut, file)));
+      }
+      const origSums = readFileSync(path.join(dbOut, "SHA256SUMS"), "utf8").trimEnd();
+      writeFileSync(path.join(unterminatedValidDir, "SHA256SUMS"), origSums, "utf8");
+
+      const missingMetaSumDir = path.join(dir, "missing-meta-sum");
+      mkdirSync(missingMetaSumDir, { recursive: true });
+      for (const file of ["database.dump", "metadata.json"]) {
+        writeFileSync(path.join(missingMetaSumDir, file), readFileSync(path.join(dbOut, file)));
+      }
+      const onlyDumpLine = origSums.split("\n")[0] ?? "";
+      writeFileSync(path.join(missingMetaSumDir, "SHA256SUMS"), `${onlyDumpLine}\n`, "utf8");
+
+      const [
+        checksumFail,
+        restoreBlocked,
+        corruptVerify,
+        missingArtifact,
+        nonexistentDir,
+        unterminatedValidRes,
+        missingMetaSumRes,
+      ] = await Promise.all([
         runScript("verify-backup.sh", ["--backup-dir", toShellPath(tamperedDir)], env),
         runScript(
           "restore-database.sh",
@@ -618,6 +711,8 @@ describe("scripts/backup disaster recovery automation", () => {
         runScript("verify-backup.sh", ["--backup-dir", toShellPath(corruptCustomDir)], env),
         runScript("verify-backup.sh", ["--backup-dir", toShellPath(missingArtifactDir)], env),
         runScript("verify-backup.sh", ["--backup-dir", toShellPath(path.join(dir, "nonexistent"))], env),
+        runScript("verify-backup.sh", ["--backup-dir", toShellPath(unterminatedValidDir)], env),
+        runScript("verify-backup.sh", ["--backup-dir", toShellPath(missingMetaSumDir)], env),
       ]);
 
       expect(checksumFail.status).toBe(5);
@@ -627,6 +722,8 @@ describe("scripts/backup disaster recovery automation", () => {
       expect(corruptVerify.stderr).toMatch(/corrupt/i);
       expect(missingArtifact.status).toBe(5);
       expect(nonexistentDir.status).toBe(5);
+      expect(unterminatedValidRes.status).toBe(0);
+      expect(missingMetaSumRes.status).toBe(5);
     },
     60000,
   );
@@ -1008,34 +1105,56 @@ describe("scripts/backup disaster recovery automation", () => {
       };
 
       const workDir = path.join(dir, "drill-work");
-      const drillRes = await runScript(
-        "run-recovery-exercise.sh",
-        [
-          "--env",
-          "local",
-          "--source-db-url",
-          pgUrl,
-          "--target-db-url",
-          pgUrl,
-          "--source-supabase-url",
-          mockUrl,
-          "--target-supabase-url",
-          mockUrl,
-          "--app-url",
-          mockUrl,
-          "--expected-min-migrations",
-          "70",
-          "--work-dir",
-          toShellPath(workDir),
-          "--confirm",
-          "RESTORE",
-          "--non-interactive",
-        ],
-        env,
-        45000,
-      );
+      const [drillRes, dbOnlyDrillRes] = await Promise.all([
+        runScript(
+          "run-recovery-exercise.sh",
+          [
+            "--env",
+            "local",
+            "--source-db-url",
+            pgUrl,
+            "--target-db-url",
+            pgUrl,
+            "--source-supabase-url",
+            mockUrl,
+            "--target-supabase-url",
+            mockUrl,
+            "--app-url",
+            mockUrl,
+            "--expected-min-migrations",
+            "70",
+            "--work-dir",
+            toShellPath(workDir),
+            "--confirm",
+            "RESTORE",
+            "--non-interactive",
+          ],
+          env,
+          60000,
+        ),
+        runScript(
+          "run-recovery-exercise.sh",
+          [
+            "--env",
+            "local",
+            "--source-db-url",
+            pgUrl,
+            "--target-db-url",
+            pgUrl,
+            "--skip-storage",
+            "--work-dir",
+            toShellPath(path.join(dir, "drill-db-only")),
+            "--confirm",
+            "RESTORE",
+            "--non-interactive",
+          ],
+          { ...env, SUPABASE_URL: "http://127.0.0.1:1" },
+          60000,
+        ),
+      ]);
       expect(drillRes.status).toBe(0);
       expect(drillRes.stdout).toMatch(/Exercise drill-local-.* succeeded/);
+      expect(dbOnlyDrillRes.status).toBe(0);
 
       state.healthStatus = 503;
       expect(
@@ -1047,6 +1166,365 @@ describe("scripts/backup disaster recovery automation", () => {
           )
         ).status,
       ).toBe(6);
+    },
+    90000,
+  );
+
+  it(
+    "enforces libpq host guards, single-transaction/ACL restore, DB baseline checks, public bucket rejection, and key isolation",
+    async () => {
+      const dir = createTempDir();
+      const shims = createMockToolchain(path.join(dir, "bin"));
+      const plainOut = path.join(dir, "db-plain");
+      const pgUrl = `postgresql://postgres:${TEST_DB_CREDENTIAL}@127.0.0.1:54322/postgres`;
+      const baseEnv = {
+        PG_DUMP_BIN: toShellPath(shims.pgDumpPath),
+        PG_RESTORE_BIN: toShellPath(shims.pgRestorePath),
+        PSQL_BIN: toShellPath(shims.psqlPath),
+      };
+
+      const plainBackupRes = await runScript(
+        "backup-database.sh",
+        ["--env", "local", "--db-url", pgUrl, "--format", "plain", "--output-dir", toShellPath(plainOut)],
+        baseEnv,
+      );
+      expect(plainBackupRes.status).toBe(0);
+
+      const plainRestoreRes = await runScript(
+        "restore-database.sh",
+        [
+          "--env",
+          "local",
+          "--backup-dir",
+          toShellPath(plainOut),
+          "--target-db-url",
+          pgUrl,
+          "--confirm",
+          "RESTORE",
+          "--non-interactive",
+        ],
+        baseEnv,
+      );
+      expect(plainRestoreRes.status).toBe(0);
+
+      const calls = readFileSync(shims.logFile, "utf8");
+      expect(calls).not.toContain(TEST_DB_CREDENTIAL);
+      expect(calls).toContain("--clean --if-exists --no-owner");
+      expect(calls).toContain("--single-transaction");
+      expect(calls).not.toContain("--no-privileges");
+
+      // libpq bypass guards & verification prerequisite checks
+      const [
+        hostOverrideRes,
+        hostaddrOverrideRes,
+        multiHostRes,
+        pgHostEnvRes,
+        missingStorageVerifyDirRes,
+        badPrivRes,
+        rowRegressionRes,
+      ] = await Promise.all([
+        runScript(
+          "restore-database.sh",
+          [
+            "--env",
+            "local",
+            "--backup-dir",
+            toShellPath(plainOut),
+            "--target-db-url",
+            `postgresql://postgres:${TEST_DB_CREDENTIAL}@127.0.0.1:54322/postgres?host=db.prod.example`,
+            "--confirm",
+            "RESTORE",
+            "--non-interactive",
+          ],
+          baseEnv,
+        ),
+        runScript(
+          "restore-database.sh",
+          [
+            "--env",
+            "local",
+            "--backup-dir",
+            toShellPath(plainOut),
+            "--target-db-url",
+            `postgresql://postgres:${TEST_DB_CREDENTIAL}@127.0.0.1:54322/postgres?hostaddr=198.51.100.1`,
+            "--confirm",
+            "RESTORE",
+            "--non-interactive",
+          ],
+          baseEnv,
+        ),
+        runScript(
+          "restore-database.sh",
+          [
+            "--env",
+            "local",
+            "--backup-dir",
+            toShellPath(plainOut),
+            "--target-db-url",
+            `postgresql://postgres:${TEST_DB_CREDENTIAL}@127.0.0.1,db.staging.example:5432/postgres`,
+            "--confirm",
+            "RESTORE",
+            "--non-interactive",
+          ],
+          baseEnv,
+        ),
+        runScript(
+          "restore-database.sh",
+          [
+            "--env",
+            "local",
+            "--backup-dir",
+            toShellPath(plainOut),
+            "--target-db-url",
+            pgUrl,
+            "--confirm",
+            "RESTORE",
+            "--non-interactive",
+          ],
+          { ...baseEnv, PGHOST: "db.prod.example" },
+        ),
+        runScript(
+          "verify-restoration.sh",
+          ["--env", "local", "--db-url", pgUrl, "--verify-checksums"],
+          baseEnv,
+        ),
+        runScript(
+          "verify-restoration.sh",
+          ["--env", "local", "--db-url", pgUrl],
+          {
+            ...baseEnv,
+            PSQL_BIN: toShellPath(createMockToolchain(path.join(dir, "priv-bin"), { leakedPrivCount: 1 }).psqlPath),
+          },
+        ),
+        runScript(
+          "verify-restoration.sh",
+          ["--env", "local", "--db-url", pgUrl, "--backup-dir", toShellPath(plainOut)],
+          {
+            ...baseEnv,
+            PSQL_BIN: toShellPath(
+              createMockToolchain(path.join(dir, "reg-bin"), {
+                rowCountsCsv:
+                  "profiles=2,memberships=8,projects=4,events=3,event_registrations=15,certificates=5,recruitment_applications=6,issues=20,audit_logs=40",
+              }).psqlPath,
+            ),
+          },
+        ),
+      ]);
+
+      expect(hostOverrideRes.status).toBe(2);
+      expect(hostaddrOverrideRes.status).toBe(2);
+      expect(multiHostRes.status).toBe(2);
+      expect(pgHostEnvRes.status).toBe(2);
+      expect(missingStorageVerifyDirRes.status).toBe(2);
+      expect(badPrivRes.status).toBe(5);
+      expect(rowRegressionRes.status).toBe(5);
+
+      // Storage public target bucket preflight rejection + cross-project key isolation + extra objects check
+      const storageState: MockServerState = {
+        buckets: new Map([
+          ["recruitment-resumes", { id: "recruitment-resumes", name: "recruitment-resumes", public: false }],
+        ]),
+        objects: new Map([
+          [
+            "recruitment-resumes/u1/c1/r.pdf",
+            { bucket: "recruitment-resumes", path: "u1/c1/r.pdf", body: Buffer.from("pdf"), mime: "application/pdf" },
+          ],
+        ]),
+        healthStatus: 200,
+        rootStatus: 200,
+      };
+      const storageUrl = await startMockSupabaseServer(storageState);
+      const storageBackupDir = path.join(dir, "st-backup");
+
+      expect(
+        (
+          await runScript(
+            "backup-storage.sh",
+            [
+              "--env",
+              "local",
+              "--supabase-url",
+              storageUrl,
+              "--buckets",
+              "recruitment-resumes",
+              "--output-dir",
+              toShellPath(storageBackupDir),
+            ],
+            { ...baseEnv, SUPABASE_SECRET_KEY: TEST_STORAGE_CREDENTIAL },
+          )
+        ).status,
+      ).toBe(0);
+
+      // Cross-project restore without TARGET_SUPABASE_SECRET_KEY must fail with exit 2
+      const crossKeyRes = await runScript(
+        "restore-storage.sh",
+        [
+          "--env",
+          "local",
+          "--backup-dir",
+          toShellPath(storageBackupDir),
+          "--target-url",
+          "http://127.0.0.1:59999",
+          "--confirm",
+          "RESTORE",
+          "--non-interactive",
+        ],
+        { ...baseEnv, SUPABASE_SECRET_KEY: TEST_STORAGE_CREDENTIAL, SUPABASE_URL: storageUrl },
+      );
+      expect(crossKeyRes.status).toBe(2);
+
+      // Target bucket flipped to public=true BEFORE restore must be rejected with exit 5 before uploads
+      storageState.objects.clear();
+      storageState.buckets.get("recruitment-resumes")!.public = true;
+      const publicTargetRes = await runScript(
+        "restore-storage.sh",
+        [
+          "--env",
+          "local",
+          "--backup-dir",
+          toShellPath(storageBackupDir),
+          "--target-url",
+          storageUrl,
+          "--confirm",
+          "RESTORE",
+          "--non-interactive",
+        ],
+        { ...baseEnv, TARGET_SUPABASE_SECRET_KEY: TEST_STORAGE_CREDENTIAL },
+      );
+      expect(publicTargetRes.status).toBe(5);
+      expect(storageState.objects.size).toBe(0);
+
+      // Restore to private bucket, then add an unexpected extra file and verify failure (exit 5)
+      storageState.buckets.get("recruitment-resumes")!.public = false;
+      expect(
+        (
+          await runScript(
+            "restore-storage.sh",
+            [
+              "--env",
+              "local",
+              "--backup-dir",
+              toShellPath(storageBackupDir),
+              "--target-url",
+              storageUrl,
+              "--confirm",
+              "RESTORE",
+              "--non-interactive",
+            ],
+            { ...baseEnv, TARGET_SUPABASE_SECRET_KEY: TEST_STORAGE_CREDENTIAL },
+          )
+        ).status,
+      ).toBe(0);
+
+      storageState.objects.set("recruitment-resumes/u1/c1/stale-extra.pdf", {
+        bucket: "recruitment-resumes",
+        path: "u1/c1/stale-extra.pdf",
+        body: Buffer.from("stale"),
+        mime: "application/pdf",
+      });
+      const extraObjectRes = await runScript(
+        "verify-restoration.sh",
+        [
+          "--env",
+          "local",
+          "--supabase-url",
+          storageUrl,
+          "--storage-dir",
+          toShellPath(storageBackupDir),
+          "--verify-checksums",
+        ],
+        { ...baseEnv, TARGET_SUPABASE_SECRET_KEY: TEST_STORAGE_CREDENTIAL },
+      );
+      expect(extraObjectRes.status).toBe(5);
+      expect(extraObjectRes.stderr).toMatch(/extra object/i);
+    },
+    90000,
+  );
+
+  it(
+    "prevents Storage pagination skips when an earlier key is deleted between pages",
+    async () => {
+      const dir = createTempDir();
+      let deletedBetweenPages = false;
+      let restoreOnDownload = true;
+      const keys = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"];
+      const makeObjects = () =>
+        new Map(
+          keys.map((name) => [
+            `issue-attachments/${name}`,
+            { bucket: "issue-attachments", path: name, body: Buffer.from(`content-${name}`), mime: "text/plain" },
+          ]),
+        );
+
+      const state: MockServerState = {
+        buckets: new Map([["issue-attachments", { id: "issue-attachments", name: "issue-attachments", public: false }]]),
+        objects: makeObjects(),
+        healthStatus: 200,
+        rootStatus: 200,
+        onListCall: ({ bucketId, offset, state: srv }) => {
+          if (bucketId === "issue-attachments" && offset > 0 && !deletedBetweenPages) {
+            deletedBetweenPages = true;
+            // Delete a.txt between page 1 and page 2 so surviving keys shift left past offset=3.
+            srv.objects.delete("issue-attachments/a.txt");
+          }
+        },
+        onObjectGet: ({ key, state: srv }) => {
+          if (restoreOnDownload && key === "issue-attachments/a.txt" && !srv.objects.has(key)) {
+            srv.objects.set(key, {
+              bucket: "issue-attachments",
+              path: "a.txt",
+              body: Buffer.from("content-a.txt"),
+              mime: "text/plain",
+            });
+          }
+        },
+      };
+      const url = await startMockSupabaseServer(state);
+
+      // Case 1: a.txt deleted mid-pagination then recreated before download -> rewind captures ALL 5 keys including d.txt/e.txt.
+      const storageCompleteDir = path.join(dir, "paged-complete");
+      const completeRes = await runScript(
+        "backup-storage.sh",
+        [
+          "--env",
+          "local",
+          "--supabase-url",
+          url,
+          "--buckets",
+          "issue-attachments",
+          "--output-dir",
+          toShellPath(storageCompleteDir),
+        ],
+        { SUPABASE_SECRET_KEY: TEST_STORAGE_CREDENTIAL, STORAGE_LIST_PAGE_SIZE: "3" },
+      );
+      expect(deletedBetweenPages).toBe(true);
+      expect(completeRes.status).toBe(0);
+      const manifest = JSON.parse(readFileSync(path.join(storageCompleteDir, "storage-manifest.json"), "utf8")) as {
+        object_count: number;
+        objects: Array<{ path: string }>;
+      };
+      expect(manifest.object_count).toBe(5);
+      expect(manifest.objects.map((o) => o.path).sort()).toEqual(["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"]);
+
+      // Case 2: if deleted object remains absent when downloaded, backup fails explicitly rather than silently truncating.
+      deletedBetweenPages = false;
+      restoreOnDownload = false;
+      state.objects = makeObjects();
+      const backupFailRes = await runScript(
+        "backup-storage.sh",
+        [
+          "--env",
+          "local",
+          "--supabase-url",
+          url,
+          "--buckets",
+          "issue-attachments",
+          "--output-dir",
+          toShellPath(path.join(dir, "paged-fail")),
+        ],
+        { SUPABASE_SECRET_KEY: TEST_STORAGE_CREDENTIAL, STORAGE_LIST_PAGE_SIZE: "3" },
+      );
+      expect(backupFailRes.status).toBe(6);
     },
     60000,
   );

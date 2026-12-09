@@ -4,8 +4,9 @@
 #
 # Executes an end-to-end disaster recovery exercise against an isolated
 # non-production environment: backup DB + Storage, verify integrity, restore
-# DB + Storage, run verification + optional HTTP smoke checks, and print real
-# measured RPO/RTO metrics ready for docs/disaster-recovery/EXERCISE_TEMPLATE.md.
+# DB + Storage, run baseline/RLS/ACL/Storage/smoke verification, and record
+# conservative RPO (measured from snapshot boundary/backup start) and RTO
+# durations into EXERCISE_SUMMARY.md.
 #
 # Never alters or targets production environments.
 # ==============================================================================
@@ -43,7 +44,7 @@ Options:
   --app-url URL                  Optional app base URL for smoke tests (/ and /api/health/sync).
   --expected-min-migrations N    Minimum migrations expected after restore (default: 1).
   --allow-remote-nonprod         Required if either source/target host is non-loopback.
-  --skip-storage                 Skip Storage backup/restore steps during DB-only drills.
+  --skip-storage                 Skip Storage backup/restore/verify steps during DB-only drills.
   --confirm RESTORE              Explicit confirmation token required for restore steps.
   --non-interactive              Pass --non-interactive to restore commands.
   -h, --help                     Show this help message.
@@ -110,23 +111,27 @@ if [ "$INCLUDE_STORAGE" -eq 1 ]; then
     exit "$EXIT_USAGE"
   fi
   assert_non_production_target "$TARGET_ENV" "$TARGET_SUPABASE_URL_VAL" "$ALLOW_REMOTE_NONPROD"
+  if is_placeholder_value "${SUPABASE_SECRET_KEY:-}"; then
+    log_error "SUPABASE_SECRET_KEY is required when Storage steps are enabled."
+    exit "$EXIT_USAGE"
+  fi
+  SUPABASE_URL="$SOURCE_SUPABASE_URL" resolve_target_storage_key "$TARGET_SUPABASE_URL_VAL" "$SOURCE_SUPABASE_URL" >/dev/null || exit "$EXIT_USAGE"
 fi
 
 require_restore_confirmation "$CONFIRM_TOKEN" "$NON_INTERACTIVE" "$TARGET_ENV" "recovery exercise"
 
 DRILL_ID="drill-${TARGET_ENV}-$(utc_timestamp_compact)"
 DRILL_DIR="${WORK_DIR%/}/$DRILL_ID"
-if [ -e "$DRILL_DIR" ]; then
-  log_error "Drill output directory already exists: $DRILL_DIR"
-  exit "$EXIT_EXISTS"
-fi
-mkdir -p "$DRILL_DIR"
-chmod 700 "$DRILL_DIR" 2>/dev/null || true
+claim_exclusive_backup_dir "$DRILL_DIR"
 
 DB_BACKUP_DIR="$DRILL_DIR/database"
 STORAGE_BACKUP_DIR="$DRILL_DIR/storage"
 
 log_info "=== Disaster Recovery Exercise: $DRILL_ID (env=$TARGET_ENV) ==="
+
+# Measure RPO conservatively from the earliest snapshot / backup start boundary.
+SNAPSHOT_BOUNDARY_ISO="$(utc_timestamp_iso)"
+SNAPSHOT_BOUNDARY_EPOCH="$(date -u +%s)"
 
 bash "$SCRIPT_DIR/backup-database.sh" \
   --env "$TARGET_ENV" \
@@ -149,11 +154,10 @@ if [ "$INCLUDE_STORAGE" -eq 1 ]; then
 fi
 
 BACKUP_DONE_ISO="$(utc_timestamp_iso)"
-BACKUP_DONE_EPOCH="$(date -u +%s)"
 
 RESTORE_START_ISO="$(utc_timestamp_iso)"
 RESTORE_START_EPOCH="$(date -u +%s)"
-MEASURED_RPO_SEC=$((RESTORE_START_EPOCH - BACKUP_DONE_EPOCH))
+MEASURED_RPO_SEC=$((RESTORE_START_EPOCH - SNAPSHOT_BOUNDARY_EPOCH))
 
 remote_args=()
 [ "$ALLOW_REMOTE_NONPROD" -eq 1 ] && remote_args+=(--allow-remote-nonprod)
@@ -170,7 +174,7 @@ bash "$SCRIPT_DIR/restore-database.sh" \
   ${noninteractive_args[@]+"${noninteractive_args[@]}"}
 
 if [ "$INCLUDE_STORAGE" -eq 1 ]; then
-  bash "$SCRIPT_DIR/restore-storage.sh" \
+  SUPABASE_URL="$SOURCE_SUPABASE_URL" bash "$SCRIPT_DIR/restore-storage.sh" \
     --env "$TARGET_ENV" \
     --backup-dir "$STORAGE_BACKUP_DIR" \
     --target-url "$TARGET_SUPABASE_URL_VAL" \
@@ -182,17 +186,20 @@ fi
 verify_args=(
   --env "$TARGET_ENV"
   --db-url "$TARGET_DB_URL"
+  --backup-dir "$DB_BACKUP_DIR"
   --expected-min-migrations "$EXPECTED_MIN_MIGRATIONS"
 )
 if [ "$INCLUDE_STORAGE" -eq 1 ]; then
   verify_args+=(--supabase-url "$TARGET_SUPABASE_URL_VAL" --storage-dir "$STORAGE_BACKUP_DIR")
   [ "$VERIFY_CHECKSUMS" -eq 1 ] && verify_args+=(--verify-checksums)
+else
+  verify_args+=(--no-storage)
 fi
 if [ -n "$APP_URL" ]; then
   verify_args+=(--app-url "$APP_URL")
 fi
 
-bash "$SCRIPT_DIR/verify-restoration.sh" "${verify_args[@]}"
+SUPABASE_URL="$SOURCE_SUPABASE_URL" bash "$SCRIPT_DIR/verify-restoration.sh" "${verify_args[@]}"
 
 RESTORE_END_ISO="$(utc_timestamp_iso)"
 RESTORE_END_EPOCH="$(date -u +%s)"
@@ -202,10 +209,11 @@ MEASURED_RTO_SEC=$((RESTORE_END_EPOCH - RESTORE_START_EPOCH))
   printf '# Disaster Recovery Exercise Summary\n\n'
   printf -- '- Drill ID: %s\n' "$DRILL_ID"
   printf -- '- Target Environment: %s\n' "$TARGET_ENV"
-  printf -- '- Backup Completed (UTC): %s\n' "$BACKUP_DONE_ISO"
+  printf -- '- Recoverable Snapshot Boundary / Backup Started (UTC): %s\n' "$SNAPSHOT_BOUNDARY_ISO"
+  printf -- '- Backup & Verification Completed (UTC): %s\n' "$BACKUP_DONE_ISO"
   printf -- '- Recovery Started (UTC): %s\n' "$RESTORE_START_ISO"
   printf -- '- Recovery Verified (UTC): %s\n' "$RESTORE_END_ISO"
-  printf -- '- Measured RPO (seconds from backup completion to recovery start): %s\n' "$MEASURED_RPO_SEC"
+  printf -- '- Measured RPO (seconds from snapshot boundary to recovery start; hosted PRD RPO remains unverified): %s\n' "$MEASURED_RPO_SEC"
   printf -- '- Measured RTO (seconds from recovery start to verification pass): %s\n' "$MEASURED_RTO_SEC"
 } > "$DRILL_DIR/EXERCISE_SUMMARY.md"
 
