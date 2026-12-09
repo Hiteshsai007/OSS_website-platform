@@ -16,6 +16,23 @@ export class GitHubSyncWriteError extends Error {
   }
 }
 
+export type GitHubIssueStatus = {
+  id?: number;
+  name: string;
+  category?: string;
+} | null | undefined;
+
+export function mapGitHubIssueStatus(status: GitHubIssueStatus): {
+  github_status: string | null;
+  github_status_category: string | null;
+} {
+  const name = status?.name.trim();
+  return {
+    github_status: name || null,
+    github_status_category: name ? status?.category?.trim() || null : null,
+  };
+}
+
 export const githubIssueResponseSchema = z.object({
   id: z.number().int().positive(),
   node_id: z.string().optional(),
@@ -25,6 +42,14 @@ export const githubIssueResponseSchema = z.object({
   html_url: z.string().url(),
   state: z.enum(["open", "closed"]),
   state_reason: z.string().nullable().optional(),
+  status: z
+    .object({
+      id: z.number().int().optional(),
+      name: z.string(),
+      category: z.string().optional(),
+    })
+    .nullable()
+    .optional(),
   locked: z.boolean().optional(),
   user: z.object({ login: z.string() }).nullable().optional(),
   assignees: z.array(z.object({ login: z.string() })).optional(),

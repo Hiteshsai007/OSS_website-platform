@@ -4,6 +4,7 @@ import {
   fetchPublicGitHubRepoSnapshot,
   parseGitHubRepositoryUrl,
 } from "@/lib/github/public-issues";
+import { mapGitHubIssueStatus } from "@/lib/github/issue-sync-client";
 import { getIssueDetailByNumber, type IssueDetailPayload } from "@/lib/issues/issue-detail-service";
 import {
   getRepositoryWorkspaceContext,
@@ -309,7 +310,14 @@ export async function searchRepositoryIssuesWithCounts(
   );
 
   const rawSnapshot = workspace.repository.is_private
-    ? { ok: true, complete: true, repo: null, issues: [], rateLimited: false }
+    ? {
+        ok: true,
+        complete: true,
+        repo: null,
+        issues: [],
+        fetchedAt: workspace.repository.github_last_synced_at ?? "",
+        rateLimited: false,
+      }
     : await fetchPublicGitHubRepoSnapshot(workspace.repository.full_name);
 
   // Reject live public fallback if GitHub now serves a different repository ID at this full_name.
@@ -319,7 +327,7 @@ export async function searchRepositoryIssuesWithCounts(
     rawSnapshot.repo.id !== workspace.repository.github_repository_id;
 
   const snapshot = repoIdMismatch
-    ? { ok: false, complete: false, repo: null, issues: [], rateLimited: false }
+    ? { ok: false, complete: false, repo: null, issues: [], fetchedAt: rawSnapshot.fetchedAt, rateLimited: false }
     : rawSnapshot;
 
   // Build lookups from existing workspace DB labels & milestones so live GitHub issues
@@ -360,6 +368,7 @@ export async function searchRepositoryIssuesWithCounts(
         ? (workspaceMilestonesByNumber.get(gh.milestone.number) ??
             workspaceMilestonesByTitle.get(gh.milestone.title.toLowerCase()))
         : undefined;
+      const githubStatus = mapGitHubIssueStatus(gh.status);
 
       return {
         id: `gh-issue:${gh.number}`,
@@ -371,8 +380,10 @@ export async function searchRepositoryIssuesWithCounts(
         title: gh.title,
         body: gh.body ?? "",
         issue_type: inferredType,
-        status_id: gh.state,
+        status_id: null,
         status_key: gh.state === "closed" ? "closed" : "open",
+        ...githubStatus,
+        github_status_checked_at: snapshot.fetchedAt,
         github_state: gh.state,
         severity: "medium",
         priority: "P2",

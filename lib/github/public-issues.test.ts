@@ -59,6 +59,7 @@ describe("public GitHub issue reader & URL parser", () => {
               body: "Details",
               html_url: "https://github.com/TestOrg/DemoRepo/issues/7",
               state: "open",
+              status: { id: 3, name: "Todo", category: "planned" },
               comments: 3,
               user: { login: "alice" },
               labels: [{ id: 1, name: "bug", color: "d73a4a" }],
@@ -87,6 +88,7 @@ describe("public GitHub issue reader & URL parser", () => {
     expect(snapshot.issues[0]).toMatchObject({
       number: 7,
       title: "Fix startup crash",
+      status: { id: 3, name: "Todo", category: "planned" },
       comments: 3,
     });
     expect(snapshot.labels).toHaveLength(1);

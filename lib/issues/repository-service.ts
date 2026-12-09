@@ -37,6 +37,9 @@ export type IssueSummaryRow = {
   issue_type: string;
   status_id: string | null;
   status_key: string;
+  github_status?: string | null;
+  github_status_category?: string | null;
+  github_status_checked_at?: string | null;
   github_state: "open" | "closed";
   severity: string;
   priority: string;
@@ -389,7 +392,7 @@ export async function getRepositoryWorkspaceContext(
 }
 
 const ISSUE_SUMMARY_COLUMNS =
-  "id, project_id, repository_id, issue_number, github_issue_id, github_html_url, title, body, issue_type, status_id, status_key, github_state, severity, priority, resolution, component_id, affected_version_id, target_version_id, milestone_id, parent_issue_id, epic_issue_id, reporter_user_id, reporter_github_login, assignee_user_id, assignee_github_logins, story_points, due_date, is_locked, is_confidential, sync_state, sync_error, github_created_at, github_updated_at, created_at, updated_at, closed_at";
+  "id, project_id, repository_id, issue_number, github_issue_id, github_html_url, title, body, issue_type, status_id, status_key, github_status, github_status_category, github_status_checked_at, github_state, severity, priority, resolution, component_id, affected_version_id, target_version_id, milestone_id, parent_issue_id, epic_issue_id, reporter_user_id, reporter_github_login, assignee_user_id, assignee_github_logins, story_points, due_date, is_locked, is_confidential, sync_state, sync_error, github_created_at, github_updated_at, created_at, updated_at, closed_at";
 
 function normalizeIssueDates<
   T extends {
