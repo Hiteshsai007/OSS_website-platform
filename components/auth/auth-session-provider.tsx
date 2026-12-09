@@ -15,8 +15,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export interface AuthSessionAccount {
-  /** Server-checked has_permission('admin.access'); never an authorization grant. */
+  /**
+   * Server-checked database decision that this account may be offered the
+   * Admin entry point. True while an eligible role still needs MFA step-up.
+   * Never an authorization grant; every admin surface re-checks permissions.
+   */
   canAccessAdmin?: boolean;
+  /** The session is eligible but must complete MFA step-up before /admin renders. */
+  canStepUpToAdmin?: boolean;
   user: {
     id: string;
     email: string | null;
@@ -145,7 +151,11 @@ function useAuthSessionState(options?: { syncRouter?: boolean }): AuthSessionCon
   const loadSession = useCallback(async () => {
     const generation = ++generationRef.current;
     // Hide privileged navigation while its database decision is refreshed.
-    setAccount((current) => current?.canAccessAdmin ? { ...current, canAccessAdmin: false } : current);
+    setAccount((current) =>
+      current?.canAccessAdmin
+        ? { ...current, canAccessAdmin: false, canStepUpToAdmin: false }
+        : current,
+    );
 
     const result = await fetchAuthSessionAccount();
     if (!mountedRef.current || generation !== generationRef.current) return;
@@ -344,7 +354,11 @@ function useStandaloneFallbackSession(enabled: boolean): AuthSessionContextValue
   const loadSession = useCallback(async () => {
     if (!enabled) return;
     const generation = ++generationRef.current;
-    setAccount((current) => current?.canAccessAdmin ? { ...current, canAccessAdmin: false } : current);
+    setAccount((current) =>
+      current?.canAccessAdmin
+        ? { ...current, canAccessAdmin: false, canStepUpToAdmin: false }
+        : current,
+    );
 
     const result = await fetchAuthSessionAccount();
     if (!mountedRef.current || generation !== generationRef.current) return;

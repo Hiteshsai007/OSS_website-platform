@@ -53,6 +53,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and production migrations run the same binary.
 
 ### Fixed
+- Eligible core-team accounts could not find the Admin area. The header asked
+  `has_permission('admin.access')`, which by design fails closed until the
+  session is AAL2, so the link was hidden from every President, Vice President,
+  Secretary, Joint Secretary and Tech Lead who had not yet completed the MFA
+  step-up. A new read-only database helper, `admin_entry_available()`, reports
+  whether the session is already authorized **or** is role-bound and can still
+  step up, and the header links those sessions straight to
+  `/dashboard/security/mfa?next=%2Fadmin`. Authorization is unchanged: `/admin`,
+  every admin page, action, RPC and RLS policy still enforce `has_permission`
+  and the per-domain guards, so role scope, GitHub-session binding and MFA are
+  all preserved. The entry point is now also present in the account menu.
 - `protect-main.yml` raised a false incident on every push to `main`: it ran `git`
   commands without ever cloning the repository, and interpolated the commit
   subject into a `github-script` body.
