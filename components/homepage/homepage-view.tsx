@@ -31,7 +31,7 @@ import { CoreTeamSection } from "@/components/team/core-team-section";
 import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
-import { HeroGridIsland } from "@/components/motion/hero-grid-island";
+import { GridScanIsland } from "@/components/motion/grid-scan-island";
 import { Reveal } from "@/components/motion/reveal";
 import { SpotlightCard } from "@/components/motion/spotlight-card";
 import { Badge, StatusBadge } from "@/components/ui/badge";
@@ -811,7 +811,7 @@ export function HomepageView({
       <main className="flex-1" id="main" tabIndex={-1}>
         <DevSetupBanner issue={setupIssue} />
         <section className="relative overflow-hidden border-b border-border bg-surface/40">
-          <HeroGridIsland />
+          <GridScanIsland />
           {content.hero_image_url ? (
             <div className="pointer-events-none absolute inset-y-0 right-0 w-1/2 opacity-15 [mask-image:linear-gradient(to_right,transparent,black)]">
               <Image
