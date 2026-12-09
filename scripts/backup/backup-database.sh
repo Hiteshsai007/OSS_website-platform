@@ -9,9 +9,9 @@
 #
 # Dependencies:
 #   - pg_dump (PostgreSQL client matching target major version 17)
+#   - pg_restore (optional; extracts snapshot-consistent row baselines from custom archives)
 #   - sha256sum (or shasum / openssl)
 #   - node (scripts/backup/lib/storage-helper.mjs)
-#   - psql (optional; records baseline migration & domain table row counts)
 # ==============================================================================
 set -euo pipefail
 
@@ -20,7 +20,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$SCRIPT_DIR/lib/common.sh"
 
 PG_DUMP_BIN="${PG_DUMP_BIN:-pg_dump}"
-PSQL_BIN="${PSQL_BIN:-psql}"
+PG_RESTORE_BIN="${PG_RESTORE_BIN:-pg_restore}"
 
 TARGET_ENV="${TARGET_ENV:-}"
 DB_URL="${SOURCE_DATABASE_URL:-${DATABASE_URL:-}}"
@@ -95,6 +95,7 @@ cleanup_pgpass() {
     rm -f "$TEMP_PGPASS"
   fi
 }
+trap cleanup_pgpass EXIT
 
 if is_placeholder_value "$DB_URL"; then
   log_error "Invalid or placeholder PostgreSQL connection URI."
@@ -105,14 +106,12 @@ TEMP_PGPASS="$(mktemp "${TMPDIR:-/tmp}/oss-pgpass.XXXXXX")"
 chmod 600 "$TEMP_PGPASS" 2>/dev/null || true
 
 PG_INFO="$(inspect_pg_uri "$DB_URL" "$TEMP_PGPASS" 0)" || {
-  cleanup_pgpass
   log_error "Invalid or unsafe PostgreSQL connection URI."
   exit "$EXIT_USAGE"
 }
 IFS=$'\t' read -r _eff_host _eff_path DISPLAY_TARGET PASSWORDLESS_DB_URL HAS_PW <<< "$PG_INFO"
 
 TARGET_DIR="$(resolve_backup_output_dir "$OUTPUT_DIR" "$OUTPUT_ROOT" "db-${TARGET_ENV}")" || {
-  cleanup_pgpass
   exit "$EXIT_EXISTS"
 }
 
@@ -129,7 +128,6 @@ GIT_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
 
 # Claim destination exclusively BEFORE installing cleanup trap that touches TARGET_DIR.
 claim_exclusive_backup_dir "$TARGET_DIR" || {
-  cleanup_pgpass
   exit "$EXIT_EXISTS"
 }
 
@@ -176,26 +174,22 @@ chmod 600 "$ARTIFACT_PATH" 2>/dev/null || true
 
 MIGRATIONS_COUNT=""
 TABLE_COUNTS_CSV=""
-if command -v "$PSQL_BIN" >/dev/null 2>&1; then
-  MIGRATIONS_COUNT="$("$PSQL_BIN" "$PASSWORDLESS_DB_URL" -v ON_ERROR_STOP=1 -tAc \
-    "SELECT count(*) FROM supabase_migrations.schema_migrations;" 2>/dev/null | tr -d '[:space:]' || true)"
-  if ! printf '%s' "$MIGRATIONS_COUNT" | grep -Eq '^[0-9]+$'; then
-    MIGRATIONS_COUNT=""
+archive_meta=""
+if [ "$FORMAT" = "plain" ]; then
+  archive_meta="$("$NODE_CMD" "$SCRIPT_DIR/lib/storage-helper.mjs" inspect-db-archive \
+    --file "$ARTIFACT_PATH" --format plain 2>/dev/null || true)"
+elif command -v "$PG_RESTORE_BIN" >/dev/null 2>&1; then
+  if archive_meta="$("$PG_RESTORE_BIN" --data-only "$ARTIFACT_PATH" 2>/dev/null | \
+    "$NODE_CMD" "$SCRIPT_DIR/lib/storage-helper.mjs" inspect-db-archive --format stream 2>/dev/null)"; then
+    :
+  else
+    archive_meta=""
   fi
-  table_counts_sql=$(cat <<'SQL'
-SELECT
-  'profiles=' || (SELECT count(*) FROM public.profiles) ||
-  ',memberships=' || (SELECT count(*) FROM public.memberships) ||
-  ',projects=' || (SELECT count(*) FROM public.projects) ||
-  ',events=' || (SELECT count(*) FROM public.events) ||
-  ',event_registrations=' || (SELECT count(*) FROM public.event_registrations) ||
-  ',certificates=' || (SELECT count(*) FROM public.certificates) ||
-  ',recruitment_applications=' || (SELECT count(*) FROM public.recruitment_applications) ||
-  ',issues=' || (SELECT count(*) FROM public.issues) ||
-  ',audit_logs=' || (SELECT count(*) FROM public.audit_logs);
-SQL
-)
-  TABLE_COUNTS_CSV="$("$PSQL_BIN" "$PASSWORDLESS_DB_URL" -v ON_ERROR_STOP=1 -tAc "$table_counts_sql" 2>/dev/null | tr -d '[:space:]' || true)"
+fi
+if [ -n "$archive_meta" ]; then
+  IFS=$'\t' read -r MIGRATIONS_COUNT TABLE_COUNTS_CSV <<< "$archive_meta"
+  [ "$MIGRATIONS_COUNT" != "-" ] || MIGRATIONS_COUNT=""
+  [ "$TABLE_COUNTS_CSV" != "-" ] || TABLE_COUNTS_CSV=""
 fi
 
 CREATED_AT="$(utc_timestamp_iso)"

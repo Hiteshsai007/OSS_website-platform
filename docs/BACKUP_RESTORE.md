@@ -116,9 +116,9 @@ Key architectural constraints from Supabase documentation:
    application data separately and restore in exact dependency order
    (`roles.sql` -> `schema.sql` -> `data.sql` on an empty target DB):
    ```bash
-   supabase db dump --remote "$SUPABASE_DB_URL" -f roles.sql --role-only
-   supabase db dump --remote "$SUPABASE_DB_URL" -f schema.sql
-   supabase db dump --remote "$SUPABASE_DB_URL" -f data.sql --data-only
+   supabase db dump --remote="$SUPABASE_DB_URL" -f roles.sql --role-only
+   supabase db dump --remote="$SUPABASE_DB_URL" -f schema.sql
+   supabase db dump --remote="$SUPABASE_DB_URL" -f data.sql --data-only
    # Restore order into empty recovery DB:
    psql "$TARGET_DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f roles.sql
    psql "$TARGET_DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f schema.sql
@@ -226,6 +226,7 @@ After restoration completes, verify schema, migrations, effective privileges, an
 bash scripts/backup/verify-restoration.sh \
   --env local \
   --db-url "$TARGET_DATABASE_URL" \
+  --no-storage \
   --backup-dir /secure/oss-backups/db/db-local-20261209T120000Z
 
 # 2. Full pgTAP RLS and privilege test suite (on disposable local/recovery DB)

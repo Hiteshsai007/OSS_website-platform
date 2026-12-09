@@ -114,7 +114,6 @@ SUMMARY="$(
       --buckets "$BUCKETS" \
       --output-dir "$TARGET_DIR" \
       --backup-started-at "$BACKUP_STARTED_AT" \
-      --created-at "$(utc_timestamp_iso)" \
       --backup-id "$BACKUP_ID"
 )" || {
   log_error "Storage backup failed."

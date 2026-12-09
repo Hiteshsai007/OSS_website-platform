@@ -15,6 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 
@@ -68,6 +69,12 @@ function assertValidHttpBaseUrl(rawUrl) {
   }
   const cleanPath = parsed.pathname.replace(/\/+$/, "");
   return `${parsed.origin}${cleanPath}`;
+}
+
+function buildStorageUrl(baseUrl, relativePath) {
+  const normalizedBase = baseUrl.replace(/\/+$/, "");
+  const cleanRelative = relativePath.replace(/^\/+/, "");
+  return new URL(cleanRelative, `${normalizedBase}/`).toString();
 }
 
 function normalizeObjectPath(rawPath) {
@@ -150,6 +157,30 @@ function parsePgConnectionUri(rawUrl, checkEnvOverrides = true) {
     throw new Error("Refusing multi-host PostgreSQL URI authority; specify a single explicit host.");
   }
 
+  // Extract explicit authority port BEFORE new URL('http://...') strips :80 as HTTP's default.
+  let rawPort = "";
+  if (hostSection.startsWith("[")) {
+    const closeIdx = hostSection.indexOf("]");
+    if (closeIdx === -1) {
+      throw new Error("Malformed IPv6 PostgreSQL URI host.");
+    }
+    const afterBracket = hostSection.slice(closeIdx + 1);
+    if (afterBracket) {
+      if (!/^:\d+$/.test(afterBracket)) {
+        throw new Error("Invalid port in PostgreSQL URI.");
+      }
+      rawPort = afterBracket.slice(1);
+    }
+  } else if (hostSection.includes(":")) {
+    const portCandidate = hostSection.slice(hostSection.lastIndexOf(":") + 1);
+    if (portCandidate !== "") {
+      if (!/^\d+$/.test(portCandidate)) {
+        throw new Error("Invalid port in PostgreSQL URI.");
+      }
+      rawPort = portCandidate;
+    }
+  }
+
   let parsed;
   try {
     parsed = new URL(`http://${rest}`);
@@ -158,9 +189,15 @@ function parsePgConnectionUri(rawUrl, checkEnvOverrides = true) {
   }
 
   const authorityHost = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  const port = parsed.port || "";
+  let effectivePort = rawPort || parsed.port || "";
+  if (effectivePort) {
+    const portNum = Number(effectivePort);
+    if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+      throw new Error(`Invalid PostgreSQL port '${effectivePort}'.`);
+    }
+  }
   const dbPath = parsed.pathname || "";
-  const dbName = dbPath.replace(/^\/+/, "");
+  let effectiveDbName = dbPath.replace(/^\/+/, "");
   const decodedUser = parsed.username ? decodeURIComponent(parsed.username) : "";
   let effectivePassword = parsed.password ? decodeURIComponent(parsed.password) : "";
 
@@ -179,14 +216,28 @@ function parsePgConnectionUri(rawUrl, checkEnvOverrides = true) {
       }
       continue;
     }
-    if (lowerKey === "password") {
-      if (val && !effectivePassword) {
-        effectivePassword = val;
+    if (lowerKey === "port") {
+      if (!val || !/^\d+$/.test(val) || Number(val) < 1 || Number(val) > 65535) {
+        throw new Error("Invalid PostgreSQL 'port' query parameter.");
       }
+      effectivePort = val;
+      continue;
+    }
+    if (lowerKey === "dbname") {
+      if (!val || /[\s\r\n]/.test(val)) {
+        throw new Error("Invalid PostgreSQL 'dbname' query parameter.");
+      }
+      effectiveDbName = val;
+      continue;
+    }
+    if (lowerKey === "password") {
+      effectivePassword = val;
       continue;
     }
     safeQueryEntries.push([key, val]);
   }
+
+  const effectiveDbPath = effectiveDbName ? `/${effectiveDbName}` : "";
 
   if (checkEnvOverrides) {
     const envHostAddr = (process.env.PGHOSTADDR || "").trim();
@@ -202,26 +253,27 @@ function parsePgConnectionUri(rawUrl, checkEnvOverrides = true) {
     if (envHost && envHost.toLowerCase() !== authorityHost) {
       throw new Error("Refusing PostgreSQL client execution with conflicting PGHOST environment override.");
     }
-    if (envDb && dbName && envDb !== dbName) {
+    if (envDb && effectiveDbName && envDb !== effectiveDbName) {
       throw new Error("Refusing PostgreSQL client execution with conflicting PGDATABASE environment override.");
     }
   }
 
   const formattedHost = authorityHost.includes(":") ? `[${authorityHost}]` : authorityHost;
-  const portSuffix = port ? `:${port}` : "";
+  const portSuffix = effectivePort ? `:${effectivePort}` : "";
   const userPrefix = parsed.username ? `${parsed.username}@` : "";
+  const encodedDbPath = effectiveDbName ? `/${encodeURIComponent(effectiveDbName)}` : "";
   const safeSearch =
     safeQueryEntries.length > 0 ? `?${new URLSearchParams(safeQueryEntries).toString()}` : "";
 
-  const passwordlessUri = `${scheme}://${userPrefix}${formattedHost}${portSuffix}${dbPath}${safeSearch}`;
-  const displayUri = `${scheme}://${formattedHost}${portSuffix}${dbPath}`;
+  const passwordlessUri = `${scheme}://${userPrefix}${formattedHost}${portSuffix}${encodedDbPath}${safeSearch}`;
+  const displayUri = `${scheme}://${formattedHost}${portSuffix}${encodedDbPath}`;
 
   let pgpassLine = "";
   if (effectivePassword) {
     pgpassLine = [
       escapePgPassField(authorityHost || "*"),
-      escapePgPassField(port || "*"),
-      escapePgPassField(dbName || "*"),
+      escapePgPassField(effectivePort || "*"),
+      escapePgPassField(effectiveDbName || "*"),
       escapePgPassField(decodedUser || "*"),
       escapePgPassField(effectivePassword),
     ].join(":");
@@ -229,9 +281,9 @@ function parsePgConnectionUri(rawUrl, checkEnvOverrides = true) {
 
   return {
     effectiveHost: authorityHost,
-    port,
-    dbName,
-    dbPath: dbPath.toLowerCase(),
+    port: effectivePort,
+    dbName: effectiveDbName,
+    dbPath: effectiveDbPath.toLowerCase(),
     hasPassword: Boolean(effectivePassword),
     pgpassLine,
     passwordlessUri,
@@ -286,8 +338,8 @@ async function listBucketObjects(baseUrl, secretKey, bucketId, prefix = "", seen
   let rewinds = 0;
 
   while (true) {
-    const listUrl = new URL(`/storage/v1/object/list/${encodeURIComponent(validBucket)}`, `${baseUrl}/`);
-    const { response, json, text } = await fetchJson(listUrl.toString(), {
+    const listUrl = buildStorageUrl(baseUrl, `storage/v1/object/list/${encodeURIComponent(validBucket)}`);
+    const { response, json, text } = await fetchJson(listUrl, {
       method: "POST",
       headers: authHeaders(secretKey, { "Content-Type": "application/json" }),
       body: JSON.stringify({
@@ -453,9 +505,81 @@ function cmdInspectDbMetadata(args) {
     }
   }
 
+  const outMig = migCount || "-";
+  const outStart = backupStart || "-";
+  const outCounts = countsCsv || "-";
   process.stdout.write(
-    `${format}\t${data.artifact_filename}\t${data.sha256.toLowerCase()}\t${data.size_bytes}\t${migCount}\t${backupStart}\t${countsCsv}\n`,
+    `${format}\t${data.artifact_filename}\t${data.sha256.toLowerCase()}\t${data.size_bytes}\t${outMig}\t${outStart}\t${outCounts}\n`,
   );
+}
+
+async function cmdInspectDbArchive(args) {
+  const filePath = getArg(args, "--file", "");
+  const format = getArg(args, "--format", "plain");
+  if (format !== "stream" && (!filePath || !existsSync(filePath))) {
+    process.stdout.write("-\t-\n");
+    return;
+  }
+
+  const TARGET_COPY_TABLES = new Set([
+    "supabase_migrations.schema_migrations",
+    ...CORE_TABLE_NAMES.map((tbl) => `public.${tbl}`),
+  ]);
+  const counts = {};
+  const closedTables = new Set();
+  let currentTable = null;
+  let aborted = false;
+
+  const consumeLines = async (stream) => {
+    const rl = createInterface({ input: stream, crlfDelay: Infinity });
+    for await (const line of rl) {
+      if (currentTable !== null) {
+        if (line === "\\.") {
+          closedTables.add(currentTable);
+          currentTable = null;
+        } else {
+          counts[currentTable] = (counts[currentTable] || 0) + 1;
+        }
+        continue;
+      }
+      const m = /^\s*COPY\s+(?:("?)([a-z_][a-z0-9_]*)\1\.)?("?)([a-z_][a-z0-9_]*)\3(?:\s*\([^)]*\))?\s+FROM\s+stdin;\s*$/i.exec(
+        line,
+      );
+      if (m) {
+        const schema = (m[2] || "public").toLowerCase();
+        const table = m[4].toLowerCase();
+        const key = `${schema}.${table}`;
+        if (TARGET_COPY_TABLES.has(key)) {
+          currentTable = key;
+          counts[key] = counts[key] || 0;
+        }
+      }
+    }
+  };
+
+  try {
+    if (format === "stream") {
+      await consumeLines(process.stdin);
+    } else {
+      await consumeLines(createReadStream(filePath, { encoding: "utf8" }));
+    }
+  } catch {
+    aborted = true;
+  }
+
+  if (aborted || currentTable !== null) {
+    process.stdout.write("-\t-\n");
+    return;
+  }
+
+  const migOut = closedTables.has("supabase_migrations.schema_migrations")
+    ? String(counts["supabase_migrations.schema_migrations"])
+    : "-";
+  const allCoreClosed = CORE_TABLE_NAMES.every((tbl) => closedTables.has(`public.${tbl}`));
+  const countsOut = allCoreClosed
+    ? CORE_TABLE_NAMES.map((tbl) => `${tbl}=${counts[`public.${tbl}`]}`).join(",")
+    : "-";
+  process.stdout.write(`${migOut}\t${countsOut}\n`);
 }
 
 async function cmdBackupStorage(args) {
@@ -465,7 +589,7 @@ async function cmdBackupStorage(args) {
   const outputDir = getArg(args, "--output-dir");
   const bucketsRaw = getArg(args, "--buckets", "");
   const backupStartedAt = getArg(args, "--backup-started-at", "") || new Date().toISOString().replace(/\.\d+Z$/, "Z");
-  const createdAt = getArg(args, "--created-at", backupStartedAt);
+  const createdAtOverride = getArg(args, "--created-at", "");
   const backupId = getArg(args, "--backup-id", path.basename(outputDir || "storage-backup"));
 
   if (!baseUrl || !secretKey || !outputDir || !bucketsRaw) {
@@ -481,7 +605,7 @@ async function cmdBackupStorage(args) {
   }
 
   const { response: bucketsRes, json: remoteBuckets, text: bucketsErr } = await fetchJson(
-    new URL("/storage/v1/bucket", `${baseUrl}/`).toString(),
+    buildStorageUrl(baseUrl, "storage/v1/bucket"),
     { headers: authHeaders(secretKey) },
   );
   if (!bucketsRes.ok || !Array.isArray(remoteBuckets)) {
@@ -507,11 +631,11 @@ async function cmdBackupStorage(args) {
 
     const objects = await listBucketObjects(baseUrl, secretKey, bucketId);
     for (const obj of objects) {
-      const downloadUrl = new URL(
-        `/storage/v1/object/${encodeURIComponent(bucketId)}/${encodeObjectPath(obj.path)}`,
-        `${baseUrl}/`,
+      const downloadUrl = buildStorageUrl(
+        baseUrl,
+        `storage/v1/object/${encodeURIComponent(bucketId)}/${encodeObjectPath(obj.path)}`,
       );
-      const res = await fetch(downloadUrl.toString(), { headers: authHeaders(secretKey) });
+      const res = await fetch(downloadUrl, { headers: authHeaders(secretKey) });
       if (!res.ok || !res.body) {
         fail(`Failed to download '${bucketId}/${obj.path}' (HTTP ${res.status}).`, 6);
       }
@@ -538,6 +662,7 @@ async function cmdBackupStorage(args) {
     }
   }
 
+  const createdAt = createdAtOverride || new Date().toISOString().replace(/\.\d+Z$/, "Z");
   const manifest = {
     schema_version: 2,
     backup_type: "storage",
@@ -591,16 +716,23 @@ function readAndValidateStorageManifest(backupDir) {
       : null,
   }));
 
-  const objects = rawManifest.objects.map((o) => ({
-    bucket: assertValidBucketId(o.bucket),
-    path: normalizeObjectPath(o.path),
-    size_bytes: Number(o.size_bytes),
-    sha256: String(o.sha256 || "").toLowerCase(),
-    mime_type:
-      typeof o.mime_type === "string" && /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(o.mime_type)
-        ? o.mime_type
-        : "application/octet-stream",
-  }));
+  const declaredBucketIds = new Set(buckets.map((b) => b.id));
+  const objects = rawManifest.objects.map((o) => {
+    const objBucket = assertValidBucketId(o.bucket);
+    if (!declaredBucketIds.has(objBucket)) {
+      fail(`Manifest object references undeclared bucket '${objBucket}'.`, 5);
+    }
+    return {
+      bucket: objBucket,
+      path: normalizeObjectPath(o.path),
+      size_bytes: Number(o.size_bytes),
+      sha256: String(o.sha256 || "").toLowerCase(),
+      mime_type:
+        typeof o.mime_type === "string" && /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(o.mime_type)
+          ? o.mime_type
+          : "application/octet-stream",
+    };
+  });
 
   return {
     supabase_url_redacted:
@@ -616,6 +748,7 @@ async function cmdVerifyStorageManifest(args) {
   if (!backupDir) fail("--backup-dir is required", 2);
   const manifest = readAndValidateStorageManifest(backupDir);
   const emitRelPaths = hasFlag(args, "--list-relpaths");
+  const emitAll = hasFlag(args, "--emit-all");
 
   const relPaths = [];
   for (const obj of manifest.objects) {
@@ -634,7 +767,12 @@ async function cmdVerifyStorageManifest(args) {
     }
     relPaths.push(rel);
   }
-  if (emitRelPaths) {
+  if (emitAll) {
+    process.stdout.write(`${manifest.buckets.length}\t${manifest.objects.length}\t${manifest.total_bytes}\n`);
+    for (const rel of relPaths) {
+      process.stdout.write(`${rel}\n`);
+    }
+  } else if (emitRelPaths) {
     for (const rel of relPaths) {
       process.stdout.write(`${rel}\n`);
     }
@@ -652,7 +790,7 @@ async function cmdRestoreStorage(args) {
   }
 
   const manifest = readAndValidateStorageManifest(backupDir);
-  const bucketsEndpoint = new URL("/storage/v1/bucket", `${baseUrl}/`).toString();
+  const bucketsEndpoint = buildStorageUrl(baseUrl, "storage/v1/bucket");
   const { response: bucketsRes, json: remoteBuckets } = await fetchJson(bucketsEndpoint, {
     headers: authHeaders(secretKey),
   });
@@ -661,18 +799,19 @@ async function cmdRestoreStorage(args) {
   }
   const remoteMap = new Map(remoteBuckets.map((b) => [b.id ?? b.name, b]));
 
-  // Preflight every target bucket privacy setting BEFORE uploading any files.
+  // Preflight EVERY existing bucket's privacy BEFORE creating missing buckets or uploading files.
   for (const bucket of manifest.buckets) {
     const existingBucket = remoteMap.get(bucket.id);
-    if (existingBucket) {
-      if (Boolean(existingBucket.public) !== false) {
-        fail(
-          `Refusing Storage restore: existing target bucket '${bucket.id}' is public (expected public=false).`,
-          5,
-        );
-      }
-      continue;
+    if (existingBucket && Boolean(existingBucket.public) !== false) {
+      fail(
+        `Refusing Storage restore: existing target bucket '${bucket.id}' is public (expected public=false).`,
+        5,
+      );
     }
+  }
+
+  for (const bucket of manifest.buckets) {
+    if (remoteMap.has(bucket.id)) continue;
 
     const createRes = await fetch(bucketsEndpoint, {
       method: "POST",
@@ -695,11 +834,11 @@ async function cmdRestoreStorage(args) {
   for (const obj of manifest.objects) {
     const localAbs = path.resolve(backupDir, "storage", obj.bucket, obj.path);
     const bodyStream = Readable.toWeb(createReadStream(localAbs));
-    const uploadUrl = new URL(
-      `/storage/v1/object/${encodeURIComponent(obj.bucket)}/${encodeObjectPath(obj.path)}`,
-      `${baseUrl}/`,
+    const uploadUrl = buildStorageUrl(
+      baseUrl,
+      `storage/v1/object/${encodeURIComponent(obj.bucket)}/${encodeObjectPath(obj.path)}`,
     );
-    const res = await fetch(uploadUrl.toString(), {
+    const res = await fetch(uploadUrl, {
       method: "POST",
       headers: authHeaders(secretKey, {
         "Content-Type": obj.mime_type,
@@ -735,7 +874,7 @@ async function cmdVerifyRestoredStorage(args) {
     fail("--verify-checksums requires --storage-dir manifest.", 2);
   }
 
-  const bucketsEndpoint = new URL("/storage/v1/bucket", `${baseUrl}/`).toString();
+  const bucketsEndpoint = buildStorageUrl(baseUrl, "storage/v1/bucket");
   const { response: bucketsRes, json: remoteBuckets } = await fetchJson(bucketsEndpoint, {
     headers: authHeaders(secretKey),
   });
@@ -787,11 +926,11 @@ async function cmdVerifyRestoredStorage(args) {
         fail(`Missing restored Storage object: ${key}`, 5);
       }
       if (verifyChecksums) {
-        const objUrl = new URL(
-          `/storage/v1/object/${encodeURIComponent(expected.bucket)}/${encodeObjectPath(expected.path)}`,
-          `${baseUrl}/`,
+        const objUrl = buildStorageUrl(
+          baseUrl,
+          `storage/v1/object/${encodeURIComponent(expected.bucket)}/${encodeObjectPath(expected.path)}`,
         );
-        const res = await fetch(objUrl.toString(), { headers: authHeaders(secretKey) });
+        const res = await fetch(objUrl, { headers: authHeaders(secretKey) });
         if (!res.ok) {
           fail(`Could not read back Storage object '${key}' for checksum verification (HTTP ${res.status}).`, 5);
         }
@@ -835,6 +974,9 @@ async function main() {
         break;
       case "inspect-db-metadata":
         cmdInspectDbMetadata(args);
+        break;
+      case "inspect-db-archive":
+        await cmdInspectDbArchive(args);
         break;
       case "backup-storage":
         await cmdBackupStorage(args);

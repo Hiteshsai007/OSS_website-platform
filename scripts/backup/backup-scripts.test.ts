@@ -90,10 +90,36 @@ interface ShimOptions {
 const DEFAULT_ROW_COUNTS =
   "profiles=12,memberships=8,projects=4,events=3,event_registrations=15,certificates=5,recruitment_applications=6,issues=20,audit_logs=40";
 
+function buildMockCopySections(migrationsCount: number, rowCountsCsv: string): string {
+  const sections: string[] = [];
+  sections.push("COPY supabase_migrations.schema_migrations (version) FROM stdin;");
+  for (let i = 1; i <= migrationsCount; i++) {
+    sections.push(`20261204${String(i).padStart(6, "0")}`);
+  }
+  sections.push("\\.");
+  for (const pair of rowCountsCsv.split(",")) {
+    const trimmed = pair.trim();
+    if (!trimmed) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq === -1) continue;
+    const tbl = trimmed.slice(0, eq).trim();
+    const count = Number(trimmed.slice(eq + 1).trim());
+    sections.push(`COPY public.${tbl} (id) FROM stdin;`);
+    for (let i = 1; i <= count; i++) {
+      sections.push(`row-${tbl}-${i}`);
+    }
+    sections.push("\\.");
+  }
+  return sections.join("\n");
+}
+
 function createMockToolchain(binDir: string, options: ShimOptions = {}) {
   mkdirSync(binDir, { recursive: true });
   const logFile = options.logFile ? toShellPath(options.logFile) : toShellPath(path.join(binDir, "calls.log"));
   const rowCountsCsv = options.rowCountsCsv ?? DEFAULT_ROW_COUNTS;
+  const migrationsCount = options.migrationsCount ?? 72;
+  const copyPayloadPath = toShellPath(path.join(binDir, "mock-copy-data.sql"));
+  writeFileSync(copyPayloadPath, `${buildMockCopySections(migrationsCount, rowCountsCsv)}\n`, "utf8");
 
   const pgDumpPath = path.join(binDir, "pg_dump");
   writeFileSync(
@@ -126,9 +152,15 @@ if [ "${options.emptyPgDump ? "1" : "0"}" = "1" ]; then
   exit 0
 fi
 if [ "$fmt" = "custom" ]; then
-  printf 'PGDMP-MOCK-ARCHIVE\\nCREATE TABLE public.profiles ();\\n' > "$out_file"
+  {
+    printf 'PGDMP-MOCK-ARCHIVE\\nCREATE TABLE public.profiles ();\\n'
+    cat "${copyPayloadPath}"
+  } > "$out_file"
 else
-  printf -- '-- Mock SQL Dump\\nSET client_encoding = '\''UTF8'\'';\\nCREATE TABLE public.profiles (id uuid primary key);\\n' > "$out_file"
+  {
+    printf -- '-- Mock SQL Dump\\nSET client_encoding = '\''UTF8'\'';\\nCREATE TABLE public.profiles (id uuid primary key);\\n'
+    cat "${copyPayloadPath}"
+  } > "$out_file"
 fi
 `,
     "utf8",
@@ -142,9 +174,11 @@ fi
 set -euo pipefail
 echo "pg_restore $*" >> "${logFile}"
 list_mode=0
+data_only=0
 for arg in "$@"; do
   case "$arg" in
     --list) list_mode=1 ;;
+    --data-only) data_only=1 ;;
   esac
 done
 if [ "$list_mode" -eq 1 ]; then
@@ -154,6 +188,15 @@ if [ "$list_mode" -eq 1 ]; then
     exit 1
   fi
   printf '1; 1234 TABLE public profiles postgres\\n'
+  exit 0
+fi
+if [ "$data_only" -eq 1 ]; then
+  target_file="\${@: -1}"
+  if ! grep -q "PGDMP-MOCK-ARCHIVE" "$target_file" 2>/dev/null; then
+    echo "pg_restore: error: input file does not appear to be a valid archive" >&2
+    exit 1
+  fi
+  grep -v -E '^(PGDMP-MOCK-ARCHIVE|CREATE TABLE )' "$target_file" || true
   exit 0
 fi
 if [ "${options.failPgRestore ? "1" : "0"}" = "1" ]; then
@@ -182,7 +225,7 @@ case "$cmd_sql" in
     printf '1\\n'
     ;;
   *"schema_migrations"*)
-    printf '${options.migrationsCount ?? 73}\\n'
+    printf '${migrationsCount}\\n'
     ;;
   *"pg_tables"*)
     printf '${options.coreTableCount ?? 9}\\n'
@@ -306,6 +349,7 @@ interface MockBucketRecord {
 }
 
 interface MockServerState {
+  basePath?: string;
   buckets: Map<string, MockBucketRecord>;
   objects: Map<string, { bucket: string; path: string; body: Buffer; mime: string }>;
   healthStatus: number;
@@ -316,8 +360,17 @@ interface MockServerState {
 }
 
 async function startMockSupabaseServer(state: MockServerState): Promise<string> {
+  const basePath = (state.basePath || "").replace(/\/+$/, "");
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-    const reqUrl = req.url ?? "/";
+    const rawReqUrl = req.url ?? "/";
+    if (basePath) {
+      if (rawReqUrl !== basePath && !rawReqUrl.startsWith(`${basePath}/`)) {
+        res.statusCode = 404;
+        res.end(JSON.stringify({ error: `Missing expected basePath ${basePath}: ${rawReqUrl}` }));
+        return;
+      }
+    }
+    const reqUrl = basePath ? rawReqUrl.slice(basePath.length) || "/" : rawReqUrl;
     const method = req.method ?? "GET";
 
     if (reqUrl === "/" && method === "GET") {
@@ -594,7 +647,7 @@ describe("scripts/backup disaster recovery automation", () => {
       expect(metadataRaw).not.toContain("?");
       const metadataParsed = JSON.parse(metadataRaw) as Record<string, unknown>;
       expect(metadataParsed.target_redacted).toBe("postgresql://127.0.0.1:54322/postgres");
-      expect(metadataParsed.schema_migrations_count).toBe(73);
+      expect(metadataParsed.schema_migrations_count).toBe(72);
 
       const callsLog = readFileSync(shims.logFile, "utf8");
       expect(callsLog).not.toContain(TEST_DB_CREDENTIAL);
@@ -1527,5 +1580,319 @@ describe("scripts/backup disaster recovery automation", () => {
       expect(backupFailRes.status).toBe(6);
     },
     60000,
+  );
+
+  it(
+    "preserves :80/query password/dbname in libpq URIs, derives baselines from dump snapshot, handles /tenant base paths, and enforces strict Storage validation",
+    async () => {
+      const dir = createTempDir();
+
+      // 1. inspect-pg-uri: preserve :80, apply query ?password= precedence, resolve ?dbname= consistently
+      const pgpassFile = path.join(dir, "test.pgpass");
+      const { execFileSync: execSyncLocal } = await import("node:child_process");
+      const helperScript = toShellPath(path.join(BACKUP_SCRIPTS_DIR, "lib/storage-helper.mjs"));
+      const uriOut = execSyncLocal(
+        process.execPath,
+        [
+          helperScript,
+          "inspect-pg-uri",
+          "--url",
+          "postgresql://postgres:stale-pw@127.0.0.1:80/staging?password=fresh-pw&dbname=recovery_db&sslmode=prefer",
+          "--pgpass-out",
+          pgpassFile,
+          "--skip-env-check",
+        ],
+        { encoding: "utf8" },
+      ).trim();
+      const [effHost, effPath, displayUri, passwordlessUri, hasPw] = uriOut.split("\t");
+      expect(effHost).toBe("127.0.0.1");
+      expect(effPath).toBe("/recovery_db");
+      expect(displayUri).toBe("postgresql://127.0.0.1:80/recovery_db");
+      expect(passwordlessUri).toBe("postgresql://postgres@127.0.0.1:80/recovery_db?sslmode=prefer");
+      expect(hasPw).toBe("1");
+      expect(readFileSync(pgpassFile, "utf8").trim()).toBe("127.0.0.1:80:recovery_db:postgres:fresh-pw");
+
+      // ?dbname=production must be blocked by production target guard even when URI path is /staging
+      const shims = createMockToolchain(path.join(dir, "bin"), {
+        migrationsCount: 72,
+        rowCountsCsv: DEFAULT_ROW_COUNTS,
+      });
+      const baseEnv = {
+        PG_DUMP_BIN: toShellPath(shims.pgDumpPath),
+        PG_RESTORE_BIN: toShellPath(shims.pgRestorePath),
+        PSQL_BIN: toShellPath(shims.psqlPath),
+      };
+      const dbDir = path.join(dir, "snap-db");
+      expect(
+        (
+          await runScript(
+            "backup-database.sh",
+            [
+              "--env",
+              "local",
+              "--db-url",
+              `postgresql://postgres:${TEST_DB_CREDENTIAL}@127.0.0.1:54322/postgres`,
+              "--output-dir",
+              toShellPath(dbDir),
+            ],
+            baseEnv,
+          )
+        ).status,
+      ).toBe(0);
+
+      const prodDbnameRes = await runScript(
+        "restore-database.sh",
+        [
+          "--env",
+          "local",
+          "--backup-dir",
+          toShellPath(dbDir),
+          "--target-db-url",
+          `postgresql://postgres:${TEST_DB_CREDENTIAL}@127.0.0.1:54322/staging?dbname=production`,
+          "--confirm",
+          "RESTORE",
+          "--non-interactive",
+        ],
+        baseEnv,
+      );
+      expect(prodDbnameRes.status).toBe(3);
+
+      // 2. Snapshot isolation: live psql returning DIFFERENT post-dump counts (99 / 999) must NOT overwrite archive counts (72 / 12)
+      const skewedPsqlShims = createMockToolchain(path.join(dir, "skew-bin"), {
+        migrationsCount: 99,
+        rowCountsCsv:
+          "profiles=999,memberships=8,projects=4,events=3,event_registrations=15,certificates=5,recruitment_applications=6,issues=20,audit_logs=40",
+      });
+      const snapOnlyDir = path.join(dir, "snap-isolated");
+      const snapRes = await runScript(
+        "backup-database.sh",
+        [
+          "--env",
+          "local",
+          "--db-url",
+          `postgresql://postgres:${TEST_DB_CREDENTIAL}@127.0.0.1:54322/postgres`,
+          "--output-dir",
+          toShellPath(snapOnlyDir),
+        ],
+        {
+          PG_DUMP_BIN: toShellPath(shims.pgDumpPath),
+          PG_RESTORE_BIN: toShellPath(shims.pgRestorePath),
+          PSQL_BIN: toShellPath(skewedPsqlShims.psqlPath),
+        },
+      );
+      expect(snapRes.status).toBe(0);
+      const snapMeta = JSON.parse(readFileSync(path.join(snapOnlyDir, "metadata.json"), "utf8")) as {
+        schema_migrations_count: number | null;
+        table_counts: Record<string, number> | null;
+      };
+      expect(snapMeta.schema_migrations_count).toBe(72);
+      expect(snapMeta.table_counts?.profiles).toBe(12);
+
+      // 3. inspect-db-metadata sentinel: null schema_migrations_count preserves table_counts column so verify-restoration still catches regression
+      const metaPath = path.join(snapOnlyDir, "metadata.json");
+      const rawMeta = JSON.parse(readFileSync(metaPath, "utf8")) as Record<string, unknown>;
+      rawMeta.schema_migrations_count = null;
+      writeFileSync(metaPath, `${JSON.stringify(rawMeta, null, 2)}\n`, "utf8");
+      const regWithNullMigRes = await runScript(
+        "verify-restoration.sh",
+        [
+          "--env",
+          "local",
+          "--db-url",
+          `postgresql://postgres:${TEST_DB_CREDENTIAL}@127.0.0.1:54322/postgres`,
+          "--no-storage",
+          "--backup-dir",
+          toShellPath(snapOnlyDir),
+        ],
+        {
+          PSQL_BIN: toShellPath(
+            createMockToolchain(path.join(dir, "reg-null-mig"), {
+              rowCountsCsv:
+                "profiles=1,memberships=8,projects=4,events=3,event_registrations=15,certificates=5,recruitment_applications=6,issues=20,audit_logs=40",
+            }).psqlPath,
+          ),
+        },
+      );
+      expect(regWithNullMigRes.status).toBe(5);
+      expect(regWithNullMigRes.stderr).toMatch(/row-count regression/i);
+
+      // 4. Storage reverse-proxy /tenant base path preserved across backup -> restore -> verify
+      const tenantState: MockServerState = {
+        basePath: "/tenant",
+        buckets: new Map([
+          ["issue-attachments", { id: "issue-attachments", name: "issue-attachments", public: false }],
+        ]),
+        objects: new Map([
+          [
+            "issue-attachments/repo/issue/file.txt",
+            {
+              bucket: "issue-attachments",
+              path: "repo/issue/file.txt",
+              body: Buffer.from("tenant-proxy-payload"),
+              mime: "text/plain",
+            },
+          ],
+        ]),
+        healthStatus: 200,
+        rootStatus: 200,
+      };
+      const tenantOrigin = await startMockSupabaseServer(tenantState);
+      const tenantBaseUrl = `${tenantOrigin}/tenant`;
+      const tenantBackupDir = path.join(dir, "tenant-storage");
+      expect(
+        (
+          await runScript(
+            "backup-storage.sh",
+            [
+              "--env",
+              "local",
+              "--supabase-url",
+              tenantBaseUrl,
+              "--buckets",
+              "issue-attachments",
+              "--output-dir",
+              toShellPath(tenantBackupDir),
+            ],
+            { SUPABASE_SECRET_KEY: TEST_STORAGE_CREDENTIAL },
+          )
+        ).status,
+      ).toBe(0);
+
+      // Backup manifest must record created_at_utc >= backup_started_at_utc
+      const tManifest = JSON.parse(readFileSync(path.join(tenantBackupDir, "storage-manifest.json"), "utf8")) as {
+        backup_started_at_utc: string;
+        created_at_utc: string;
+      };
+      expect(Date.parse(tManifest.created_at_utc)).toBeGreaterThanOrEqual(Date.parse(tManifest.backup_started_at_utc));
+
+      tenantState.objects.clear();
+      expect(
+        (
+          await runScript(
+            "restore-storage.sh",
+            [
+              "--env",
+              "local",
+              "--backup-dir",
+              toShellPath(tenantBackupDir),
+              "--target-url",
+              tenantBaseUrl,
+              "--confirm",
+              "RESTORE",
+              "--non-interactive",
+            ],
+            { TARGET_SUPABASE_SECRET_KEY: TEST_STORAGE_CREDENTIAL },
+          )
+        ).status,
+      ).toBe(0);
+
+      expect(
+        (
+          await runScript(
+            "verify-restoration.sh",
+            [
+              "--env",
+              "local",
+              "--supabase-url",
+              tenantBaseUrl,
+              "--storage-dir",
+              toShellPath(tenantBackupDir),
+              "--verify-checksums",
+            ],
+            { TARGET_SUPABASE_SECRET_KEY: TEST_STORAGE_CREDENTIAL },
+          )
+        ).status,
+      ).toBe(0);
+
+      // 5. Reject manifest objects referencing undeclared buckets & never create partial buckets when another bucket is public
+      const badBucketManifestPath = path.join(tenantBackupDir, "storage-manifest.json");
+      const origManifestRaw = readFileSync(badBucketManifestPath, "utf8");
+      const parsedM = JSON.parse(origManifestRaw) as {
+        buckets: Array<{ id: string }>;
+        objects: Array<{ bucket: string; path: string }>;
+      };
+      parsedM.objects[0].bucket = "undeclared-bucket";
+      writeFileSync(badBucketManifestPath, `${JSON.stringify(parsedM, null, 2)}\n`, "utf8");
+      const undeclaredRes = await runScript(
+        "verify-backup.sh",
+        ["--backup-dir", toShellPath(tenantBackupDir), "--require-type", "storage"],
+        {},
+      );
+      expect(undeclaredRes.status).toBe(5);
+      expect(undeclaredRes.stderr).toMatch(/undeclared bucket|mismatch/i);
+
+      // Restore valid manifest into a target where first bucket is missing & second bucket is public -> NO new bucket created
+      const twoBucketDir = path.join(dir, "two-bucket");
+      const obj1Rel = "storage/missing-bucket/doc.txt";
+      mkdirSync(path.join(twoBucketDir, "storage/missing-bucket"), { recursive: true });
+      mkdirSync(path.join(twoBucketDir, "storage/public-existing"), { recursive: true });
+      const b1 = Buffer.from("one");
+      const b2 = Buffer.from("two");
+      writeFileSync(path.join(twoBucketDir, obj1Rel), b1);
+      writeFileSync(path.join(twoBucketDir, "storage/public-existing/doc2.txt"), b2);
+      const manifest2 = {
+        schema_version: 2,
+        backup_type: "storage",
+        backup_id: "two-bucket",
+        backup_started_at_utc: "2026-12-09T12:00:00Z",
+        created_at_utc: "2026-12-09T12:00:01Z",
+        target_env: "local",
+        supabase_url_redacted: tenantBaseUrl,
+        bucket_count: 2,
+        object_count: 2,
+        total_bytes: 6,
+        buckets: [
+          { id: "missing-bucket", public: false, file_size_limit: null, allowed_mime_types: null },
+          { id: "public-existing", public: false, file_size_limit: null, allowed_mime_types: null },
+        ],
+        objects: [
+          { bucket: "missing-bucket", path: "doc.txt", relative_file: obj1Rel, size_bytes: 3, sha256: sha256Hex(b1), mime_type: "text/plain" },
+          {
+            bucket: "public-existing",
+            path: "doc2.txt",
+            relative_file: "storage/public-existing/doc2.txt",
+            size_bytes: 3,
+            sha256: sha256Hex(b2),
+            mime_type: "text/plain",
+          },
+        ],
+      };
+      const manifest2Text = `${JSON.stringify(manifest2, null, 2)}\n`;
+      writeFileSync(path.join(twoBucketDir, "storage-manifest.json"), manifest2Text, "utf8");
+      writeFileSync(
+        path.join(twoBucketDir, "SHA256SUMS"),
+        [
+          `${sha256Hex(manifest2Text)}  storage-manifest.json`,
+          `${sha256Hex(b1)}  storage/missing-bucket/doc.txt`,
+          `${sha256Hex(b2)}  storage/public-existing/doc2.txt`,
+        ].join("\n") + "\n",
+        "utf8",
+      );
+      const twoBucketState: MockServerState = {
+        buckets: new Map([["public-existing", { id: "public-existing", name: "public-existing", public: true }]]),
+        objects: new Map(),
+        healthStatus: 200,
+        rootStatus: 200,
+      };
+      const twoBucketUrl = await startMockSupabaseServer(twoBucketState);
+      const preflightOrderRes = await runScript(
+        "restore-storage.sh",
+        [
+          "--env",
+          "local",
+          "--backup-dir",
+          toShellPath(twoBucketDir),
+          "--target-url",
+          twoBucketUrl,
+          "--confirm",
+          "RESTORE",
+          "--non-interactive",
+        ],
+        { TARGET_SUPABASE_SECRET_KEY: TEST_STORAGE_CREDENTIAL },
+      );
+      expect(preflightOrderRes.status).toBe(5);
+      expect(twoBucketState.buckets.has("missing-bucket")).toBe(false);
+    },
+    90000,
   );
 });

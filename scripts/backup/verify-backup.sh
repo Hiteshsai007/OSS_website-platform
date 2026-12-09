@@ -176,14 +176,15 @@ if [ "$HAS_STORAGE" -eq 1 ]; then
     exit "$EXIT_VERIFY"
   fi
 
-  STORAGE_INFO="$("$NODE_CMD" "$SCRIPT_DIR/lib/storage-helper.mjs" verify-storage-manifest --backup-dir "$BACKUP_DIR")" || exit "$EXIT_VERIFY"
+  STORAGE_REPORT="$("$NODE_CMD" "$SCRIPT_DIR/lib/storage-helper.mjs" verify-storage-manifest --backup-dir "$BACKUP_DIR" --emit-all)" || exit "$EXIT_VERIFY"
+  STORAGE_INFO="${STORAGE_REPORT%%$'\n'*}"
   while IFS= read -r rel_obj_path; do
     [ -n "$rel_obj_path" ] || continue
     if [ -z "${VERIFIED_PATHS["$rel_obj_path"]:-}" ]; then
       log_error "Storage object '$rel_obj_path' is missing from verified SHA256SUMS entries."
       exit "$EXIT_VERIFY"
     fi
-  done < <("$NODE_CMD" "$SCRIPT_DIR/lib/storage-helper.mjs" verify-storage-manifest --backup-dir "$BACKUP_DIR" --list-relpaths)
+  done <<< "${STORAGE_REPORT#"$STORAGE_INFO"}"
 
   IFS=$'\t' read -r s_buckets s_objects s_bytes <<< "$STORAGE_INFO"
   log_ok "Storage backup verified ($s_buckets bucket(s), $s_objects object(s), $s_bytes bytes)"

@@ -151,6 +151,8 @@ if [ -n "$DB_URL" ]; then
   if [ -n "$BACKUP_DIR" ]; then
     DB_META="$("$NODE_CMD" "$SCRIPT_DIR/lib/storage-helper.mjs" inspect-db-metadata --file "$BACKUP_DIR/metadata.json")" || exit "$EXIT_VERIFY"
     IFS=$'\t' read -r _fmt _art _sha _sz baseline_mig _started baseline_table_csv <<< "$DB_META"
+    [ "$baseline_mig" != "-" ] || baseline_mig=""
+    [ "$baseline_table_csv" != "-" ] || baseline_table_csv=""
     if printf '%s' "$baseline_mig" | grep -Eq '^[0-9]+$' && [ "$baseline_mig" -gt "$EXPECTED_MIN_MIGRATIONS" ]; then
       EXPECTED_MIN_MIGRATIONS="$baseline_mig"
     fi
