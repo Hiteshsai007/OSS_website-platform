@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RelationshipType } from "@/lib/issues/schemas";
+import { classifyPublicSetupError, type PublicSetupIssue } from "@/lib/supabase/public-fallback";
 
 export type IssueDetailPayload = {
   issue: {
@@ -119,24 +120,57 @@ export type IssueDetailPayload = {
   isWatching: boolean;
 };
 
-export async function getIssueDetailByNumber(
+export type IssueDetailLookupResult =
+  | { ok: true; detail: IssueDetailPayload }
+  | {
+      ok: false;
+      reason: "missing_config" | "db_error" | "not_found";
+      setupIssue?: PublicSetupIssue | null;
+      message?: string;
+    };
+
+export async function getIssueDetailByNumberWithStatus(
   supabase: SupabaseClient | null,
   repositoryId: string,
   issueNumber: number,
   viewerUserId: string | null,
-): Promise<IssueDetailPayload | null> {
-  if (!supabase) return null;
-  const { data: issue } = await supabase
+  options?: { preferGitHub?: boolean },
+): Promise<IssueDetailLookupResult> {
+  if (!supabase) {
+    return {
+      ok: false,
+      reason: "missing_config",
+      setupIssue: "missing_env",
+      message: "Supabase client is not configured.",
+    };
+  }
+  let issueQuery = supabase
     .from("issues")
     .select(
       "id, project_id, repository_id, issue_number, github_issue_id, github_html_url, title, body, issue_type, status_id, status_key, github_state, state_reason, severity, priority, resolution, resolution_note, component_id, affected_version_id, target_version_id, milestone_id, parent_issue_id, epic_issue_id, reporter_user_id, reporter_github_login, assignee_user_id, assignee_github_logins, story_points, due_date, environment, reproduction_steps, expected_behavior, actual_behavior, is_locked, is_confidential, sync_state, sync_error, last_synced_at, created_at, updated_at, closed_at",
     )
     .eq("repository_id", repositoryId)
     .eq("issue_number", issueNumber)
-    .eq("is_archived", false)
-    .maybeSingle();
+    .eq("is_archived", false);
 
-  if (!issue) return null;
+  if (options?.preferGitHub) {
+    issueQuery = issueQuery.not("github_issue_id", "is", null);
+  }
+
+  const { data: issue, error: issueError } = await issueQuery.maybeSingle();
+
+  if (issueError) {
+    return {
+      ok: false,
+      reason: "db_error",
+      setupIssue: classifyPublicSetupError(issueError),
+      message: issueError.message,
+    };
+  }
+
+  if (!issue) {
+    return { ok: false, reason: "not_found" };
+  }
 
   const [
     labelLinksRes,
@@ -204,6 +238,28 @@ export async function getIssueDetailByNumber(
       : Promise.resolve({ data: null }),
   ]);
 
+  const secondaryResults = [
+    labelLinksRes,
+    commentsRes,
+    activityRes,
+    statusHistoryRes,
+    outgoingRelRes,
+    incomingRelRes,
+    subtasksRes,
+    attachmentsRes,
+    reactionsRes,
+    customValuesRes,
+  ];
+  const secondaryError = secondaryResults.find((res) => "error" in res && res.error)?.error;
+  if (secondaryError) {
+    return {
+      ok: false,
+      reason: "db_error",
+      setupIssue: classifyPublicSetupError(secondaryError),
+      message: secondaryError.message,
+    };
+  }
+
   const commentAuthorIds = [...new Set((commentsRes.data ?? []).map((c) => c.author_user_id).filter(Boolean))] as string[];
   const authorNameMap = new Map<string, string>();
   if (commentAuthorIds.length > 0) {
@@ -248,20 +304,40 @@ export async function getIssueDetailByNumber(
   }
 
   return {
-    issue: issue as IssueDetailPayload["issue"],
-    labels,
-    comments: (commentsRes.data ?? []).map((c) => ({
-      ...c,
-      author_display_name: c.author_user_id ? authorNameMap.get(c.author_user_id) ?? null : null,
-    })),
-    activity: (activityRes.data ?? []) as IssueDetailPayload["activity"],
-    statusHistory: (statusHistoryRes.data ?? []) as IssueDetailPayload["statusHistory"],
-    relationships,
-    subtasks: (subtasksRes.data ?? []) as IssueDetailPayload["subtasks"],
-    attachments: (attachmentsRes.data ?? []) as IssueDetailPayload["attachments"],
-    reactions: (reactionsRes.data ?? []) as IssueDetailPayload["reactions"],
-    customFieldValues,
-    watcherCount: typeof watchersCountRes.data === "number" ? watchersCountRes.data : 0,
-    isWatching: Boolean(viewerWatchRes?.data),
+    ok: true,
+    detail: {
+      issue: issue as IssueDetailPayload["issue"],
+      labels,
+      comments: (commentsRes.data ?? []).map((c) => ({
+        ...c,
+        author_display_name: c.author_user_id ? authorNameMap.get(c.author_user_id) ?? null : null,
+      })),
+      activity: (activityRes.data ?? []) as IssueDetailPayload["activity"],
+      statusHistory: (statusHistoryRes.data ?? []) as IssueDetailPayload["statusHistory"],
+      relationships,
+      subtasks: (subtasksRes.data ?? []) as IssueDetailPayload["subtasks"],
+      attachments: (attachmentsRes.data ?? []) as IssueDetailPayload["attachments"],
+      reactions: (reactionsRes.data ?? []) as IssueDetailPayload["reactions"],
+      customFieldValues,
+      watcherCount: typeof watchersCountRes.data === "number" ? watchersCountRes.data : 0,
+      isWatching: Boolean(viewerWatchRes?.data),
+    },
   };
+}
+
+export async function getIssueDetailByNumber(
+  supabase: SupabaseClient | null,
+  repositoryId: string,
+  issueNumber: number,
+  viewerUserId: string | null,
+  options?: { preferGitHub?: boolean },
+): Promise<IssueDetailPayload | null> {
+  const result = await getIssueDetailByNumberWithStatus(
+    supabase,
+    repositoryId,
+    issueNumber,
+    viewerUserId,
+    options,
+  );
+  return result.ok ? result.detail : null;
 }

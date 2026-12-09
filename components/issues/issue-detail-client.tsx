@@ -58,6 +58,18 @@ const emojiDisplayMap: Record<ReactionEmoji, string> = {
   eyes: "👀",
 };
 
+function safeGitHubUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" && (parsed.hostname === "github.com" || parsed.hostname === "www.github.com")
+      ? parsed.toString()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export function IssueDetailClient({
   workspace,
   detail,
@@ -75,6 +87,11 @@ export function IssueDetailClient({
   const baseHref = `/projects/${workspace.project.slug}/repositories/${workspace.repository.slug}`;
   const { issue } = detail;
   const isReadOnlyLive = Boolean(detail.readOnlyLive || workspace.repository.id.startsWith("live:"));
+  const safeIssueGitHubUrl =
+    safeGitHubUrl(issue.github_html_url) ??
+    (issue.github_issue_id !== null && workspace.repository.html_url
+      ? safeGitHubUrl(`${workspace.repository.html_url}/issues/${issue.issue_number}`)
+      : null);
 
   const canEditCore =
     !isReadOnlyLive &&
@@ -373,10 +390,10 @@ export function IssueDetailClient({
                 Edit
               </Button>
             )}
-            {issue.github_html_url && (
+            {safeIssueGitHubUrl && (
               <a
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-border px-3 text-sm font-semibold text-foreground hover:bg-surface-elevated"
-                href={issue.github_html_url}
+                href={safeIssueGitHubUrl}
                 rel="noopener noreferrer"
                 target="_blank"
               >
@@ -647,10 +664,10 @@ export function IssueDetailClient({
                   {detail.liveCommentsTotalCount ?? detail.comments.length} GitHub comments (pagination or public API
                   rate limit reached).
                 </span>
-                {issue.github_html_url && (
+                {safeIssueGitHubUrl && (
                   <a
                     className="font-medium text-accent-fg hover:underline"
-                    href={issue.github_html_url}
+                    href={safeIssueGitHubUrl}
                     rel="noopener noreferrer"
                     target="_blank"
                   >
@@ -785,10 +802,10 @@ export function IssueDetailClient({
                   : "No one assigned"}
               </p>
             </div>
-            {isReadOnlyLive && issue.github_html_url && (
+            {isReadOnlyLive && safeIssueGitHubUrl && (
               <a
                 className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 font-semibold text-foreground hover:bg-surface-elevated"
-                href={issue.github_html_url}
+                href={safeIssueGitHubUrl}
                 rel="noopener noreferrer"
                 target="_blank"
               >

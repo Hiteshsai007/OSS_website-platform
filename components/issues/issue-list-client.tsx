@@ -224,15 +224,25 @@ export function IssueListClient({
 
   return (
     <div className="space-y-3">
-      {/* Live sync notice for public external repos without persisted DB rows yet */}
-      {usingLiveFallback && (
+      {/* Live sync / partial results notice for public external repos */}
+      {(usingLiveFallback || livePartialResults) && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2 text-xs text-muted">
           <span>
-            Showing live public GitHub issues for{" "}
-            <strong className="text-foreground">{workspace.repository.full_name}</strong>.
-            {livePartialResults
-              ? " Showing partial results (GitHub pagination limit or public rate limit reached)."
-              : ""}
+            {usingLiveFallback ? (
+              <>
+                Showing live public GitHub issues for{" "}
+                <strong className="text-foreground">{workspace.repository.full_name}</strong>.
+                {livePartialResults
+                  ? " Showing partial results (GitHub pagination limit or public rate limit reached)."
+                  : ""}
+              </>
+            ) : (
+              <>
+                Showing partial results for{" "}
+                <strong className="text-foreground">{workspace.repository.full_name}</strong>{" "}
+                (live public GitHub issues could not be loaded or verified right now).
+              </>
+            )}
           </span>
           {workspace.repository.html_url && (
             <a

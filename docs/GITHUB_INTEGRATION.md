@@ -39,6 +39,34 @@ The public `GET /api/health/sync` endpoint returns only the latest successful sy
 
 Configure `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_WEBHOOK_SECRET`, `CRON_SECRET`, `NEXT_PUBLIC_SUPABASE_URL`, and the server-only `SUPABASE_SECRET_KEY`. The GitHub App credentials, repository permissions and installation must be provisioned by the organization before production use. Keep all app credentials and the cron secret server-side.
 
+## Repository issue tracker fallback & verification
+
+Repository issue detail routes (`/projects/[slug]/repositories/[repo]/issues/[number]` and
+`/projects/[slug]/issues/[number]`) first look up synchronized records in the `issues` table. Even
+when `?source=github` is present, `resolveIssueDetailWithStatus` returns a synchronized
+GitHub-backed database record (`github_issue_id IS NOT NULL`) if one exists; `?source=github` only
+skips local-only database rows (`github_issue_id IS NULL`) so an issue-number collision with a
+local-only record does not shadow an unsynchronized GitHub issue. When no matching GitHub-backed
+row exists in `issues` and the repository is explicitly public (`visibility = 'public'` and
+`is_private = false`), the route falls back read-only to the public GitHub REST API.
+
+- **Database & RLS prerequisites:** Workspace and issue resolution requires
+  `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` with applied migrations
+  (`pnpm setup:local` or `pnpm db:reset`). Public GitHub fallback also requires the server-only
+  `SUPABASE_SECRET_KEY` to enforce confidential, archived, and private-repository safeguards.
+  Missing configuration or database query errors render explicit operational diagnostics instead of
+  a 404 response.
+- **Private repositories:** Repositories marked `is_private = true` (or belonging to non-public
+  projects) never fall back to unauthenticated public GitHub endpoints. Issues in private
+  repositories must be synchronized via the GitHub App
+  (`POST /api/repositories/[repositoryId]/sync` or `GET /api/cron/reconcile`) and are visible only
+  to authorized project contributors and maintainers.
+- **Public GitHub rate limits:** Unauthenticated GitHub REST API requests share GitHub's 60
+  requests/hour per-IP quota. For local verification or high-traffic public fallback reads, you may
+  optionally configure a read-only server-side `GITHUB_PUBLIC_READ_TOKEN` (used strictly for
+  public read fallback, separate from GitHub App installation credentials). Rate-limit, network,
+  and upstream 5xx responses render clear retry/status feedback rather than a 404.
+
 ## Safety constraints
 
 The site must never perform GitHub write operations, including from administrative workflows. Assignment requests are recorded on the platform; maintainers assign issues manually in GitHub. No automated label synchronization or issue creation is permitted.
