@@ -128,6 +128,7 @@ Advisory checks (valuable, but not blocking while the project is greenfield):
 | `Scorecard Analysis` | always on `main` and weekly — it scores the repository, not a pull request |
 | `Release Drafter` | never a gate; it only writes a draft release |
 | `Deployment Smoke Test` | when a deployment publishes a URL |
+| `Backup Tooling Verification` | weekly on `schedule` or `workflow_dispatch` — validates `scripts/backup/` syntax, docs, secrets, and mocked DR restoration without production credentials (see [`BACKUP_RESTORE.md`](./BACKUP_RESTORE.md)) |
 
 `Workflow Security` is the first candidate for promotion: it runs on every pull
 request, always reports a conclusion, and a failure means the pipeline has

@@ -1,0 +1,96 @@
+# ==============================================================================
+# Backup & Disaster Recovery Tooling Verification
+#
+# Docs: docs/BACKUP_RESTORE.md · docs/disaster-recovery/README.md · docs/CI_CD.md
+#
+# Runs scheduled and manual non-destructive verification of backup/restore
+# tooling, checksum manifests, production-target safety guards, and runbook
+# documentation without requiring production credentials or uploading dump
+# artifacts. Scheduled production backup/restore drills stay disabled until
+# Issue #35 provisions club-owned hosted Supabase infrastructure.
+# ==============================================================================
+
+name: Backup Tooling Verification
+
+on:
+  schedule:
+    # Weekly verification of backup scripts, docs integrity, and restore guards.
+    - cron: '23 5 * * 0'
+  workflow_dispatch:
+
+concurrency:
+  group: backup-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  verify-backup-tooling:
+    name: Backup Tooling Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Parse backup shell scripts (bash -n)
+        run: |
+          failed=0
+          for script in scripts/backup/*.sh scripts/backup/lib/*.sh; do
+            [ -f "$script" ] || continue
+            if ! bash -n "$script"; then
+              echo "::error file=$script::Shell syntax error in $script."
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      - name: Lint backup shell scripts with shellcheck
+        run: |
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            echo "::notice::shellcheck is not installed on this runner; skipping."
+            exit 0
+          fi
+          shellcheck -S warning -x -f gcc scripts/backup/*.sh scripts/backup/lib/*.sh
+
+      - name: Verify backup docs and secret scan hygiene
+        run: |
+          bash scripts/checks/check-docs.sh
+          bash scripts/checks/check-secrets.sh --strict
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Resolve pnpm store path
+        id: store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Run backup & restoration verification test suite
+        run: pnpm exec vitest run scripts/backup/backup-scripts.test.ts
+
+      - name: Report hosted backup dependency status
+        run: |
+          echo "::notice::Backup tooling and mocked DR restoration verification passed. Hosted daily/PITR verification and live staging restore drills remain blocked on Issue #35 infrastructure cutover."
