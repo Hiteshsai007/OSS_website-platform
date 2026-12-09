@@ -169,26 +169,54 @@ function renderCertificate(
         width: contentWidth,
       });
 
-    // Certificate title & accent rule
-    const titleY = headerTopY + 46;
+    // Certificate title & accent rule — shrink title font if needed so up to
+    // 120-character titles never collide with the accent rule or recipient line.
+    const titleY = headerTopY + 42;
+    let titleFontSize = 30;
+    document.font("Helvetica-Bold");
+    while (titleFontSize > 18) {
+      document.fontSize(titleFontSize);
+      if (
+        document.heightOfString(certificate.template_snapshot.title, {
+          align: "center",
+          width: contentWidth,
+        }) <= 44
+      ) {
+        break;
+      }
+      titleFontSize -= 1;
+    }
+
+    document.fontSize(titleFontSize);
+    const renderedTitleHeight = Math.max(
+      32,
+      document.heightOfString(certificate.template_snapshot.title, {
+        align: "center",
+        width: contentWidth,
+      }),
+    );
+
     document
       .fillColor("#111827")
       .font("Helvetica-Bold")
-      .fontSize(30)
+      .fontSize(titleFontSize)
       .text(certificate.template_snapshot.title, 80, titleY, {
         align: "center",
         width: contentWidth,
       });
 
+    const ruleY = titleY + renderedTitleHeight + 8;
     document
       .lineWidth(1.5)
       .strokeColor(accent)
-      .moveTo(pageWidth / 2 - 72, titleY + 40)
-      .lineTo(pageWidth / 2 + 72, titleY + 40)
+      .moveTo(pageWidth / 2 - 72, ruleY)
+      .lineTo(pageWidth / 2 + 72, ruleY)
       .stroke();
 
-    // Recipient & event statement
-    const presentationY = titleY + 56;
+    // Recipient & event statement — dynamically fit font size and vertical
+    // spacing so full legal/display names (up to 100 chars) never clip or
+    // truncate with an ellipsis on a single A4 landscape page.
+    const presentationY = ruleY + 14;
     document
       .fillColor("#4b5563")
       .font("Helvetica")
@@ -198,25 +226,68 @@ function renderCertificate(
         width: contentWidth,
       });
 
+    const nameY = presentationY + 22;
+    const maxNameHeight = 68;
+    document.font("Helvetica-Bold");
+
+    let singleLineNameSize = 27;
+    while (singleLineNameSize > 18) {
+      document.fontSize(singleLineNameSize);
+      if (document.widthOfString(certificate.participant_name) <= contentWidth) {
+        break;
+      }
+      singleLineNameSize -= 1;
+    }
+
+    let nameFontSize = singleLineNameSize;
+    while (nameFontSize > 15) {
+      document.fontSize(nameFontSize);
+      if (
+        document.heightOfString(certificate.participant_name, {
+          align: "center",
+          width: contentWidth,
+        }) <= maxNameHeight
+      ) {
+        break;
+      }
+      nameFontSize -= 1;
+    }
+
+    document.fontSize(nameFontSize);
+    const renderedNameHeight = Math.max(
+      28,
+      document.heightOfString(certificate.participant_name, {
+        align: "center",
+        width: contentWidth,
+      }),
+    );
+
     document
       .fillColor("#111827")
       .font("Helvetica-Bold")
-      .fontSize(27)
-      .text(certificate.participant_name, 80, presentationY + 24, {
+      .fontSize(nameFontSize)
+      .text(certificate.participant_name, 80, nameY, {
         align: "center",
-        ellipsis: true,
-        height: 36,
         width: contentWidth,
       });
+
+    const eventStatement = `in recognition of participation in ${certificate.event_title}`;
+    const eventLineY = nameY + renderedNameHeight + 10;
+    document.font("Helvetica").fontSize(13);
+    const renderedEventHeight = Math.max(
+      18,
+      document.heightOfString(eventStatement, {
+        align: "center",
+        width: contentWidth,
+      }),
+    );
 
     document
       .fillColor("#374151")
       .font("Helvetica")
       .fontSize(13)
-      .text(`in recognition of participation in ${certificate.event_title}`, 80, presentationY + 68, {
+      .text(eventStatement, 80, eventLineY, {
         align: "center",
-        ellipsis: true,
-        height: 34,
         width: contentWidth,
       });
 
@@ -227,7 +298,7 @@ function renderCertificate(
       .text(
         `Event date: ${formatDate(certificate.event_starts_at)}   ·   Issued: ${formatDate(certificate.issued_at)}`,
         80,
-        presentationY + 104,
+        eventLineY + renderedEventHeight + 10,
         {
           align: "center",
           width: contentWidth,
@@ -273,24 +344,37 @@ function renderCertificate(
         });
     }
 
-    // Tamper-evident certificate number & verification metadata (bottom-center)
+    // Server-verifiable certificate number & verification metadata (bottom-center)
+    const centerBlockX = 302;
+    const centerBlockWidth = pageWidth - 468;
+    const certificateIdLabel = `Certificate ID: ${certificate.certificate_number}`;
+    let certIdFontSize = 8.5;
+    document.font("Helvetica-Bold");
+    while (certIdFontSize > 6.5) {
+      document.fontSize(certIdFontSize);
+      if (document.widthOfString(certificateIdLabel) <= centerBlockWidth) {
+        break;
+      }
+      certIdFontSize -= 0.5;
+    }
+
     document
       .fillColor("#374151")
       .font("Helvetica-Bold")
-      .fontSize(8.5)
-      .text(`Certificate ID: ${certificate.certificate_number}`, 310, footerBaseY + 44, {
+      .fontSize(certIdFontSize)
+      .text(certificateIdLabel, centerBlockX, footerBaseY + 44, {
         align: "center",
         lineBreak: false,
-        width: pageWidth - 620,
+        width: centerBlockWidth,
       });
     document
       .fillColor("#6b7280")
       .font("Helvetica")
       .fontSize(7.5)
-      .text("Digitally verifiable via QR or public verification URL", 310, footerBaseY + 58, {
+      .text("Digitally verifiable via QR or public verification URL", centerBlockX, footerBaseY + 58, {
         align: "center",
         lineBreak: false,
-        width: pageWidth - 620,
+        width: centerBlockWidth,
       });
 
     // QR verification block (bottom-right)

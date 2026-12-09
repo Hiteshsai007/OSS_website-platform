@@ -11,18 +11,22 @@ const plusJakartaSans = Plus_Jakarta_Sans({
   variable: "--font-sans-family",
   subsets: ["latin"],
   weight: ["400", "500", "600"],
+  display: "optional",
+  preload: false,
 });
 
 const bricolageGrotesque = Bricolage_Grotesque({
   variable: "--font-display-family",
   subsets: ["latin"],
   weight: ["600", "700"],
+  display: "optional",
 });
 
 const jetbrainsMono = JetBrains_Mono({
   variable: "--font-mono-family",
   subsets: ["latin"],
   weight: ["400", "500"],
+  display: "optional",
   preload: false,
 });
 

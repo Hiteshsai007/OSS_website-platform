@@ -686,8 +686,10 @@ enabled on the canonical repository: *Settings → Code security → Dependency 
 When it is off on the canonical repository (`fork == false`), the job fails with
 an explicit instruction naming the setting to enable. On contributor forks
 (where GitHub disables the dependency graph by default), `Dependency Review`
-falls back to blocking `pnpm audit --audit-level moderate` and manifest
-`AGPL-3.0` checks until the dependency graph is enabled on the fork. It is also
+falls back to `pnpm fetch --frozen-lockfile --ignore-scripts`, resolved package
+license verification via `pnpm licenses list --json` (blocking `AGPL-3.0*`),
+and blocking `pnpm audit --audit-level moderate` until the dependency graph is
+enabled on the fork. It is also
 a no-op until a `package.json` exists — there are no dependencies to review yet.
 
 Also turn on, in **Settings → Code security**:

@@ -70,6 +70,55 @@ describe("admin privacy actions", () => {
     expect(revalidatePathMock).toHaveBeenCalledWith("/admin/privacy");
   });
 
+  it("purges queued recruitment resume objects immediately during account deletion when storage is configured", async () => {
+    const rpcMock = vi
+      .fn()
+      .mockResolvedValueOnce({ error: null })
+      .mockResolvedValueOnce({
+        data: ["target-user-123/cycle-1/11111111-1111-4111-8111-111111111111.pdf"],
+        error: null,
+      })
+      .mockResolvedValueOnce({ data: 1, error: null });
+    const maybeSingleMock = vi.fn().mockResolvedValue({
+      data: { user_id: "target-user-123" },
+      error: null,
+    });
+    const eqMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const selectMock = vi.fn().mockReturnValue({ eq: eqMock });
+    const fromMock = vi.fn().mockReturnValue({ select: selectMock });
+    const updateUserByIdMock = vi.fn().mockResolvedValue({ data: { user: {} }, error: null });
+    const removeMock = vi.fn().mockResolvedValue({ error: null });
+
+    requireUsersManagerMock.mockResolvedValue({
+      rpc: rpcMock,
+      from: fromMock,
+    });
+    createSupabaseSecretClientMock.mockReturnValue({
+      auth: { admin: { updateUserById: updateUserByIdMock } },
+      storage: { from: vi.fn(() => ({ remove: removeMock })) },
+    });
+
+    const formData = new FormData();
+    formData.set("requestId", "11111111-1111-4111-8111-111111111111");
+    formData.set("action", "complete");
+    formData.set("resolutionNotes", "Completed erasure with storage cleanup.");
+
+    const result = await processAccountDeletionRequestAction({}, formData);
+
+    expect(result.error).toBeUndefined();
+    expect(result.success).toContain("anonymized");
+    expect(rpcMock).toHaveBeenNthCalledWith(2, "list_pending_retention_storage_deletions", {
+      p_bucket_id: "recruitment-resumes",
+    });
+    expect(removeMock).toHaveBeenCalledWith([
+      "target-user-123/cycle-1/11111111-1111-4111-8111-111111111111.pdf",
+    ]);
+    expect(rpcMock).toHaveBeenNthCalledWith(3, "mark_retention_storage_deleted", {
+      p_bucket_id: "recruitment-resumes",
+      p_object_paths: ["target-user-123/cycle-1/11111111-1111-4111-8111-111111111111.pdf"],
+    });
+  });
+
   it("surfaces a warning when Auth API ban sync returns an error", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const rpcMock = vi.fn().mockResolvedValue({ error: null });
