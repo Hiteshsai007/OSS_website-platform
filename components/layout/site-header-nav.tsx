@@ -4,7 +4,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, Menu, ShieldCheck, X } from "lucide-react";
-import { useAuthSession } from "@/components/auth/auth-session-provider";
+import {
+  useAuthSession,
+  type AuthSessionAccount,
+} from "@/components/auth/auth-session-provider";
 import { HeaderAuthActions } from "@/components/layout/header-auth-actions";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { cn } from "@/components/ui/cn";
@@ -27,16 +30,30 @@ export const moreNavLinks = [
   ["Contact", "/contact"],
 ] as const;
 
+/** The step-up target `/admin` itself redirects to, kept in one place. */
+const ADMIN_MFA_STEP_UP_HREF = "/dashboard/security/mfa?next=%2Fadmin";
+
 function isRouteActive(pathname: string, href: string): boolean {
   if (!pathname) return false;
   if (href === "/") return pathname === "/";
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+/**
+ * Where the Admin entry point should send this session. An eligible role that
+ * has not completed MFA step-up goes straight to enrollment and returns to
+ * /admin afterwards; every other session links to /admin, which re-checks the
+ * database permission and redirects if the role was revoked meanwhile.
+ */
+export function getAdminEntryHref(account: AuthSessionAccount | null): string {
+  return account?.canStepUpToAdmin === true ? ADMIN_MFA_STEP_UP_HREF : "/admin";
+}
+
 export function DesktopNavigation() {
   const pathname = usePathname() ?? "";
   const { status, account } = useAuthSession();
   const showAdmin = status === "authenticated" && account?.canAccessAdmin === true;
+  const adminHref = getAdminEntryHref(account);
   const [openForPathname, setOpenForPathname] = useState<string | null>(null);
   const moreOpen = openForPathname === pathname;
   const moreRef = useRef<HTMLDivElement>(null);
@@ -99,7 +116,7 @@ export function DesktopNavigation() {
         <Link
           aria-current={isRouteActive(pathname, "/admin") ? "page" : undefined}
           className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-accent-fg/40 bg-surface px-3 font-semibold text-accent-fg transition-colors hover:border-accent-fg hover:bg-surface-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          href="/admin"
+          href={adminHref}
         >
           <ShieldCheck aria-hidden="true" className="size-4" />
           Admin
@@ -163,6 +180,7 @@ export function MobileNavigation() {
   const pathname = usePathname() ?? "";
   const { status, account } = useAuthSession();
   const showAdmin = status === "authenticated" && account?.canAccessAdmin === true;
+  const adminHref = getAdminEntryHref(account);
   const [openForPathname, setOpenForPathname] = useState<string | null>(null);
   const open = openForPathname === pathname;
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -231,7 +249,7 @@ export function MobileNavigation() {
                     <Link
                       aria-current={isRouteActive(pathname, "/admin") ? "page" : undefined}
                       className="flex min-h-11 items-center gap-2 rounded-md border border-accent-fg/40 bg-surface px-3 text-sm font-semibold text-accent-fg transition-colors hover:border-accent-fg hover:bg-surface-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                      href="/admin"
+                      href={adminHref}
                       onClick={() => setOpenForPathname(null)}
                     >
                       <ShieldCheck aria-hidden="true" className="size-4" />

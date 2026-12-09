@@ -3,11 +3,12 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Bell, ChevronDown, LayoutDashboard, LogOut, Shield, UserRound } from "lucide-react";
+import { Bell, ChevronDown, LayoutDashboard, LogOut, Shield, ShieldCheck, UserRound } from "lucide-react";
 import {
   useAuthSession,
   type AuthSessionAccount,
 } from "@/components/auth/auth-session-provider";
+import { getAdminEntryHref } from "@/components/layout/site-header-nav";
 import { NotificationBell } from "@/components/layout/notification-bell";
 import { buttonClasses } from "@/components/ui/button";
 
@@ -184,6 +185,7 @@ export function HeaderAuthActions({
 
   const displayName = account.profile.displayName || account.user.email || "Member";
   const providerLabel = formatProviderLabel(account.identities.activeProvider);
+  const showAdminEntry = account.canAccessAdmin === true;
   const subDetail = account.identities.githubUsername
     ? `@${account.identities.githubUsername}`
     : (account.user.email ?? providerLabel);
@@ -298,6 +300,17 @@ export function HeaderAuthActions({
           </div>
 
           <div className="mt-1 space-y-0.5">
+            {showAdminEntry ? (
+              <Link
+                className="flex items-center gap-2.5 rounded px-3 py-2 text-sm font-semibold text-accent-fg transition-colors hover:bg-surface"
+                href={getAdminEntryHref(account)}
+                onClick={() => setMenuOpen(false)}
+                role="menuitem"
+              >
+                <ShieldCheck aria-hidden="true" className="size-4" />
+                <span>Admin</span>
+              </Link>
+            ) : null}
             <Link
               className="flex items-center gap-2.5 rounded px-3 py-2 text-sm text-foreground transition-colors hover:bg-surface"
               href="/dashboard"
