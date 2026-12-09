@@ -308,7 +308,7 @@ function runScript(
       mergedEnv[k] = v;
     }
   }
-  mergedEnv.NODE_BIN = process.execPath;
+  mergedEnv.NODE_BIN = envOverrides.NODE_BIN ?? process.execPath;
 
   return new Promise((resolve) => {
     const child = spawn(BASH_BIN, [scriptPath, ...args], {
@@ -1587,30 +1587,41 @@ describe("scripts/backup disaster recovery automation", () => {
     async () => {
       const dir = createTempDir();
 
-      // 1. inspect-pg-uri: preserve :80, apply query ?password= precedence, resolve ?dbname= consistently
+      // 1. inspect-pg-uri via --stdin: preserve :80, decode /recovery%2Ddb without double-encoding, keep '+' in ?password= and %20 in query params
       const pgpassFile = path.join(dir, "test.pgpass");
       const { execFileSync: execSyncLocal } = await import("node:child_process");
       const helperScript = toShellPath(path.join(BACKUP_SCRIPTS_DIR, "lib/storage-helper.mjs"));
       const uriOut = execSyncLocal(
         process.execPath,
-        [
-          helperScript,
-          "inspect-pg-uri",
-          "--url",
-          "postgresql://postgres:stale-pw@127.0.0.1:80/staging?password=fresh-pw&dbname=recovery_db&sslmode=prefer",
-          "--pgpass-out",
-          pgpassFile,
-          "--skip-env-check",
-        ],
-        { encoding: "utf8" },
+        [helperScript, "inspect-pg-uri", "--stdin", "--pgpass-out", pgpassFile, "--skip-env-check"],
+        {
+          encoding: "utf8",
+          input:
+            "postgresql://postgres:stale-pw@127.0.0.1:80/recovery%2Ddb?password=a+b&options=-c%20statement_timeout%3D5000+1&sslmode=prefer",
+        },
       ).trim();
       const [effHost, effPath, displayUri, passwordlessUri, hasPw] = uriOut.split("\t");
       expect(effHost).toBe("127.0.0.1");
-      expect(effPath).toBe("/recovery_db");
-      expect(displayUri).toBe("postgresql://127.0.0.1:80/recovery_db");
-      expect(passwordlessUri).toBe("postgresql://postgres@127.0.0.1:80/recovery_db?sslmode=prefer");
+      expect(effPath).toBe("/recovery-db");
+      expect(displayUri).toBe("postgresql://127.0.0.1:80/recovery-db");
+      expect(passwordlessUri).toBe(
+        "postgresql://postgres@127.0.0.1:80/recovery-db?options=-c%20statement_timeout%3D5000+1&sslmode=prefer",
+      );
       expect(hasPw).toBe("1");
-      expect(readFileSync(pgpassFile, "utf8").trim()).toBe("127.0.0.1:80:recovery_db:postgres:fresh-pw");
+      expect(readFileSync(pgpassFile, "utf8").trim()).toBe("127.0.0.1:80:recovery-db:postgres:a+b");
+
+      // Also verify ?dbname= override updates path cleanly without double-encoding & without URLSearchParams mangling
+      const dbnameUriOut = execSyncLocal(
+        process.execPath,
+        [helperScript, "inspect-pg-uri", "--stdin", "--pgpass-out", pgpassFile, "--skip-env-check"],
+        {
+          encoding: "utf8",
+          input: "postgresql://postgres:pw@127.0.0.1:5432/staging?dbname=recovery%2Dclone&sslmode=require",
+        },
+      ).trim();
+      expect(dbnameUriOut.split("\t")[1]).toBe("/recovery-clone");
+      expect(dbnameUriOut.split("\t")[3]).toBe("postgresql://postgres@127.0.0.1:5432/recovery-clone?sslmode=require");
+      expect(readFileSync(pgpassFile, "utf8").trim()).toBe("127.0.0.1:5432:recovery-clone:postgres:pw");
 
       // ?dbname=production must be blocked by production target guard even when URI path is /staging
       const shims = createMockToolchain(path.join(dir, "bin"), {
@@ -1656,6 +1667,46 @@ describe("scripts/backup disaster recovery automation", () => {
         baseEnv,
       );
       expect(prodDbnameRes.status).toBe(3);
+
+      // 1b. Never pass DB or PRODUCTION_DATABASE_URL credentials via node argv (stdin-only inspection)
+      const spyLog = toShellPath(path.join(dir, "node-argv.log"));
+      const nodeSpyPath = path.join(dir, "node-spy.sh");
+      const realNodeShell = toShellPath(process.execPath);
+      writeFileSync(
+        nodeSpyPath,
+        `#!/usr/bin/env bash
+set -euo pipefail
+echo "$*" >> "${spyLog}"
+exec "${realNodeShell}" "$@"
+`,
+        "utf8",
+      );
+      chmodSync(nodeSpyPath, 0o755);
+      const prodSecret = "super-secret-prod-pass-xyz";
+      const argvSafetyRes = await runScript(
+        "restore-database.sh",
+        [
+          "--env",
+          "local",
+          "--backup-dir",
+          toShellPath(dbDir),
+          "--target-db-url",
+          `postgresql://postgres:${TEST_DB_CREDENTIAL}@127.0.0.1:54322/postgres`,
+          "--confirm",
+          "RESTORE",
+          "--non-interactive",
+        ],
+        {
+          ...baseEnv,
+          NODE_BIN: toShellPath(nodeSpyPath),
+          PRODUCTION_DATABASE_URL: `postgresql://postgres:${prodSecret}@db.myclub.supabase.co:5432/postgres`,
+        },
+      );
+      expect(argvSafetyRes.status).toBe(0);
+      const spyArgs = readFileSync(spyLog, "utf8");
+      expect(spyArgs).not.toContain(prodSecret);
+      expect(spyArgs).not.toContain(TEST_DB_CREDENTIAL);
+      expect(spyArgs).toContain("--stdin");
 
       // 2. Snapshot isolation: live psql returning DIFFERENT post-dump counts (99 / 999) must NOT overwrite archive counts (72 / 12)
       const skewedPsqlShims = createMockToolchain(path.join(dir, "skew-bin"), {

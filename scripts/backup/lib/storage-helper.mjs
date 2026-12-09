@@ -146,7 +146,15 @@ function parsePgConnectionUri(rawUrl, checkEnvOverrides = true) {
   }
   const scheme = schemeMatch[1].toLowerCase();
   const rest = schemeMatch[2];
-  const authorityPart = rest.split(/[/?#]/, 1)[0];
+  const hashIdx = rest.indexOf("#");
+  if (hashIdx !== -1 && hashIdx + 1 < rest.length) {
+    throw new Error("PostgreSQL URI must not contain a fragment identifier.");
+  }
+  const restNoHash = hashIdx === -1 ? rest : rest.slice(0, hashIdx);
+  const qIdx = restNoHash.indexOf("?");
+  const restAuthorityAndPath = qIdx === -1 ? restNoHash : restNoHash.slice(0, qIdx);
+  const rawQuery = qIdx === -1 ? "" : restNoHash.slice(qIdx + 1);
+  const authorityPart = restAuthorityAndPath.split("/", 1)[0];
   const hostSection = authorityPart.includes("@")
     ? authorityPart.slice(authorityPart.lastIndexOf("@") + 1)
     : authorityPart;
@@ -183,7 +191,7 @@ function parsePgConnectionUri(rawUrl, checkEnvOverrides = true) {
 
   let parsed;
   try {
-    parsed = new URL(`http://${rest}`);
+    parsed = new URL(`http://${restAuthorityAndPath}`);
   } catch {
     throw new Error("Could not parse PostgreSQL connection URI.");
   }
@@ -197,44 +205,68 @@ function parsePgConnectionUri(rawUrl, checkEnvOverrides = true) {
     }
   }
   const dbPath = parsed.pathname || "";
-  let effectiveDbName = dbPath.replace(/^\/+/, "");
+  const rawDbPathSegment = dbPath.replace(/^\/+/, "");
+  let decodedPathDbName = "";
+  if (rawDbPathSegment) {
+    try {
+      decodedPathDbName = decodeURIComponent(rawDbPathSegment);
+    } catch {
+      throw new Error("Malformed percent-encoding in PostgreSQL database name.");
+    }
+  }
+  let effectiveDbName = decodedPathDbName;
   const decodedUser = parsed.username ? decodeURIComponent(parsed.username) : "";
   let effectivePassword = parsed.password ? decodeURIComponent(parsed.password) : "";
 
-  const safeQueryEntries = [];
-  for (const [key, val] of parsed.searchParams.entries()) {
-    const lowerKey = key.toLowerCase();
-    if (lowerKey === "hostaddr") {
-      throw new Error("Refusing PostgreSQL URI with 'hostaddr' override.");
-    }
-    if (lowerKey === "service") {
-      throw new Error("Refusing PostgreSQL URI with 'service' override.");
-    }
-    if (lowerKey === "host") {
-      if (!val || val.includes(",") || val.startsWith("/") || val.toLowerCase() !== authorityHost) {
-        throw new Error("Refusing PostgreSQL URI with overriding or multi-host 'host' parameter.");
+  const safeRawQueryParts = [];
+  if (rawQuery) {
+    for (const pair of rawQuery.split("&")) {
+      if (!pair) continue;
+      const eqIdx = pair.indexOf("=");
+      const rawKey = eqIdx === -1 ? pair : pair.slice(0, eqIdx);
+      const rawVal = eqIdx === -1 ? "" : pair.slice(eqIdx + 1);
+      let key;
+      let val;
+      try {
+        // libpq treats query params per RFC 3986 percent-encoding, NOT form-urlencoded ('+' stays '+').
+        key = decodeURIComponent(rawKey);
+        val = decodeURIComponent(rawVal);
+      } catch {
+        throw new Error("Malformed percent-encoding in PostgreSQL URI query parameter.");
       }
-      continue;
-    }
-    if (lowerKey === "port") {
-      if (!val || !/^\d+$/.test(val) || Number(val) < 1 || Number(val) > 65535) {
-        throw new Error("Invalid PostgreSQL 'port' query parameter.");
+      const lowerKey = key.toLowerCase();
+      if (lowerKey === "hostaddr") {
+        throw new Error("Refusing PostgreSQL URI with 'hostaddr' override.");
       }
-      effectivePort = val;
-      continue;
-    }
-    if (lowerKey === "dbname") {
-      if (!val || /[\s\r\n]/.test(val)) {
-        throw new Error("Invalid PostgreSQL 'dbname' query parameter.");
+      if (lowerKey === "service") {
+        throw new Error("Refusing PostgreSQL URI with 'service' override.");
       }
-      effectiveDbName = val;
-      continue;
+      if (lowerKey === "host") {
+        if (!val || val.includes(",") || val.startsWith("/") || val.toLowerCase() !== authorityHost) {
+          throw new Error("Refusing PostgreSQL URI with overriding or multi-host 'host' parameter.");
+        }
+        continue;
+      }
+      if (lowerKey === "port") {
+        if (!val || !/^\d+$/.test(val) || Number(val) < 1 || Number(val) > 65535) {
+          throw new Error("Invalid PostgreSQL 'port' query parameter.");
+        }
+        effectivePort = val;
+        continue;
+      }
+      if (lowerKey === "dbname") {
+        if (!val || /[\s\r\n]/.test(val)) {
+          throw new Error("Invalid PostgreSQL 'dbname' query parameter.");
+        }
+        effectiveDbName = val;
+        continue;
+      }
+      if (lowerKey === "password") {
+        effectivePassword = val;
+        continue;
+      }
+      safeRawQueryParts.push(pair);
     }
-    if (lowerKey === "password") {
-      effectivePassword = val;
-      continue;
-    }
-    safeQueryEntries.push([key, val]);
   }
 
   const effectiveDbPath = effectiveDbName ? `/${effectiveDbName}` : "";
@@ -253,7 +285,7 @@ function parsePgConnectionUri(rawUrl, checkEnvOverrides = true) {
     if (envHost && envHost.toLowerCase() !== authorityHost) {
       throw new Error("Refusing PostgreSQL client execution with conflicting PGHOST environment override.");
     }
-    if (envDb && effectiveDbName && envDb !== effectiveDbName) {
+    if (envDb && envDb !== effectiveDbName) {
       throw new Error("Refusing PostgreSQL client execution with conflicting PGDATABASE environment override.");
     }
   }
@@ -262,8 +294,7 @@ function parsePgConnectionUri(rawUrl, checkEnvOverrides = true) {
   const portSuffix = effectivePort ? `:${effectivePort}` : "";
   const userPrefix = parsed.username ? `${parsed.username}@` : "";
   const encodedDbPath = effectiveDbName ? `/${encodeURIComponent(effectiveDbName)}` : "";
-  const safeSearch =
-    safeQueryEntries.length > 0 ? `?${new URLSearchParams(safeQueryEntries).toString()}` : "";
+  const safeSearch = safeRawQueryParts.length > 0 ? `?${safeRawQueryParts.join("&")}` : "";
 
   const passwordlessUri = `${scheme}://${userPrefix}${formattedHost}${portSuffix}${encodedDbPath}${safeSearch}`;
   const displayUri = `${scheme}://${formattedHost}${portSuffix}${encodedDbPath}`;
@@ -292,7 +323,7 @@ function parsePgConnectionUri(rawUrl, checkEnvOverrides = true) {
 }
 
 function cmdInspectPgUri(args) {
-  const url = getArg(args, "--url", "");
+  const url = hasFlag(args, "--stdin") ? readFileSync(0, "utf8").replace(/\r?\n$/, "") : getArg(args, "--url", "");
   const pgpassOut = getArg(args, "--pgpass-out", "");
   const skipEnvCheck = hasFlag(args, "--skip-env-check");
   const info = parsePgConnectionUri(url, !skipEnvCheck);

@@ -111,7 +111,7 @@ inspect_pg_uri() {
   local node_cmd
   node_cmd="$(resolve_node_bin)" || return "$EXIT_USAGE"
 
-  local helper_args=("$COMMON_LIB_DIR/storage-helper.mjs" inspect-pg-uri --url "$url")
+  local helper_args=("$COMMON_LIB_DIR/storage-helper.mjs" inspect-pg-uri --stdin)
   if [ -n "$pgpass_out" ]; then
     helper_args+=(--pgpass-out "$pgpass_out")
   fi
@@ -119,7 +119,7 @@ inspect_pg_uri() {
     helper_args+=(--skip-env-check)
   fi
 
-  if ! "$node_cmd" "${helper_args[@]}"; then
+  if ! printf '%s' "$url" | "$node_cmd" "${helper_args[@]}"; then
     return "$EXIT_USAGE"
   fi
 }

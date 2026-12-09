@@ -200,7 +200,8 @@ SELECT
 SQL
 )
   row_summary="$("$PSQL_BIN" "$PASSWORDLESS_DB_URL" -v ON_ERROR_STOP=1 -tAc "$row_counts_sql" 2>/dev/null | tr -d '[:space:]' || true)"
-  if [ -z "$row_summary" ] || ! printf '%s' "$row_summary" | grep -Eq '^profiles=[0-9]+'; then
+  if [ -z "$row_summary" ] || ! printf '%s' "$row_summary" | grep -Eq \
+    '^profiles=[0-9]+,memberships=[0-9]+,projects=[0-9]+,events=[0-9]+,event_registrations=[0-9]+,certificates=[0-9]+,recruitment_applications=[0-9]+,issues=[0-9]+,audit_logs=[0-9]+$'; then
     log_error "Core domain row-count query failed or returned unreadable results."
     exit "$EXIT_VERIFY"
   fi
