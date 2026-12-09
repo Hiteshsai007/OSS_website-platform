@@ -21,8 +21,10 @@ starts doing real work with no change to the workflow.
 
 Two jobs are deliberately conditional, and both are safe as required checks:
 
-- `PR Conventions` and `Dependency Review` only run on `pull_request`, because
-  there is no pull-request title or dependency diff on a push to `main`.
+- `PR Conventions` only runs on `pull_request`, because there is no pull-request
+  title on a push to `main`. `Dependency Review` runs `actions/dependency-review-action`
+  on `pull_request` and `pnpm audit` across `pull_request`, `push`, `schedule`,
+  and `workflow_dispatch` so the status check never appears as skipped.
 - `Verify` and `Accessibility` sit behind `Repository Hygiene`, so a failing
   hygiene gate skips them instead of spending a runner on a build that cannot
   merge. GitHub treats a skipped required check as satisfied, so this never
@@ -680,10 +682,15 @@ None of these are required for the gate to work; they upgrade specific checks.
 | Repository variable | `SITE_URL` | target of the manual `smoke.yml` run and the post-migration reconcile |
 
 The `Dependency Review` check additionally needs the **dependency graph** to be
-enabled: *Settings → Code security → Dependency graph*. When it is off, the
-action fails with an opaque "not supported on this repository" error, so the job
-checks first and reports exactly what to enable. It is also a no-op until a
-`package.json` exists — there are no dependencies to review yet.
+enabled on the canonical repository: *Settings → Code security → Dependency graph*.
+When it is off on the canonical repository (`fork == false`), the job fails with
+an explicit instruction naming the setting to enable. On contributor forks
+(where GitHub disables the dependency graph by default), `Dependency Review`
+falls back to `pnpm fetch --frozen-lockfile --ignore-scripts`, resolved package
+license verification via `pnpm licenses list --json` (blocking `AGPL-3.0*`),
+and blocking `pnpm audit --audit-level moderate` until the dependency graph is
+enabled on the fork. It is also
+a no-op until a `package.json` exists — there are no dependencies to review yet.
 
 Also turn on, in **Settings → Code security**:
 

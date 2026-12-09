@@ -14,6 +14,7 @@ import {
   certificateHistorySchema,
   certificateSchema,
   certificateTemplateSchema,
+  hasApprovedSignatoryDetails,
 } from "@/lib/certificate-schema";
 import { z } from "zod";
 
@@ -235,6 +236,9 @@ function getCertificateEligibilityReason({
   template: z.infer<typeof certificateTemplateSchema> | null;
 }): string | null {
   if (!template) return "a certificate template has not been configured";
+  if (!hasApprovedSignatoryDetails(template)) {
+    return "the certificate template is missing approved signatory details";
+  }
   if (eventStatus === "cancelled") return "the event was cancelled";
   if (Date.parse(eventEndsAt) > Date.now()) return "the event has not ended";
   if (

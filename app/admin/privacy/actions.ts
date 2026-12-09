@@ -79,9 +79,10 @@ export async function processAccountDeletionRequestAction(
   }
 
   let authSyncWarning = "";
-  if (parsed.data.action === "complete" && targetUserId) {
+  let storageSyncWarning = "";
+  if (parsed.data.action === "complete") {
     const secretClient = createSupabaseSecretClient();
-    if (secretClient?.auth?.admin?.updateUserById) {
+    if (targetUserId && secretClient?.auth?.admin?.updateUserById) {
       const { error: banError } = await secretClient.auth.admin.updateUserById(targetUserId, {
         ban_duration: "876000h",
       });
@@ -91,13 +92,50 @@ export async function processAccountDeletionRequestAction(
           " Database sessions were revoked, but the Auth API ban sync reported an error—check server logs.";
       }
     }
+
+    if (secretClient?.storage) {
+      const { data: queuedPaths, error: listError } = await supabase.rpc(
+        "list_pending_retention_storage_deletions",
+        { p_bucket_id: "recruitment-resumes" },
+      );
+      if (listError) {
+        console.error("Failed to list queued resume deletions after account deletion:", listError);
+        storageSyncWarning =
+          " Recruitment records were anonymized, and queued resume files remain scheduled for retention cleanup.";
+      } else {
+        const pendingResumePaths = Array.isArray(queuedPaths)
+          ? queuedPaths.filter((item): item is string => typeof item === "string" && item.length > 0)
+          : [];
+        if (pendingResumePaths.length > 0) {
+          const { error: storageError } = await secretClient.storage
+            .from("recruitment-resumes")
+            .remove(pendingResumePaths);
+          if (storageError) {
+            console.error(
+              "Failed to remove queued recruitment resumes after account deletion:",
+              storageError,
+            );
+            storageSyncWarning =
+              " Recruitment records were anonymized, and queued resume files remain scheduled for retry.";
+          } else {
+            const { error: ackError } = await supabase.rpc("mark_retention_storage_deleted", {
+              p_bucket_id: "recruitment-resumes",
+              p_object_paths: pendingResumePaths,
+            });
+            if (ackError) {
+              console.error("Failed to acknowledge deleted recruitment resumes:", ackError);
+            }
+          }
+        }
+      }
+    }
   }
 
   revalidatePrivacyPaths();
   return {
     success:
       parsed.data.action === "complete"
-        ? `Account anonymized, sessions revoked, and marked deleted. Institutional records (certificates, audit logs, and shared histories) were preserved.${authSyncWarning}`
+        ? `Account anonymized, sessions revoked, and marked deleted. Institutional records (certificates, audit logs, and shared histories) were preserved.${authSyncWarning}${storageSyncWarning}`
         : "Account deletion request cancelled and account restored to active status.",
   };
 }

@@ -1,12 +1,34 @@
+import fs from "node:fs";
+import path from "node:path";
 import PDFDocument from "pdfkit";
 import QRCode from "qrcode";
 import { z } from "zod";
-import { certificateSchema } from "@/lib/certificate-schema";
+import {
+  OFFICIAL_CERTIFICATE_SUBTITLE,
+  certificateSchema,
+} from "@/lib/certificate-schema";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
 };
+
+let cachedBrandLogoDataUrl: string | null | undefined;
+
+function loadApprovedBrandLogoDataUrl(): string | null {
+  if (cachedBrandLogoDataUrl !== undefined) {
+    return cachedBrandLogoDataUrl;
+  }
+  try {
+    const logoPath = path.join(process.cwd(), "public", "assets", "brand", "logo.png");
+    cachedBrandLogoDataUrl = fs.existsSync(logoPath)
+      ? `data:image/png;base64,${fs.readFileSync(logoPath).toString("base64")}`
+      : null;
+  } catch {
+    cachedBrandLogoDataUrl = null;
+  }
+  return cachedBrandLogoDataUrl;
+}
 
 export async function GET(_request: Request, { params }: RouteContext) {
   const { id } = await params;
@@ -61,13 +83,18 @@ export async function GET(_request: Request, { params }: RouteContext) {
   }
 
   const verificationUrl = new URL(`/certificates/${certificate.id}`, parsedSiteUrl.origin).toString();
-  const qrCode = await QRCode.toBuffer(verificationUrl, {
+  const qrCodeDataUrl = await QRCode.toDataURL(verificationUrl, {
     errorCorrectionLevel: "H",
     margin: 1,
-    type: "png",
+    type: "image/png",
     width: 180,
   });
-  const pdf = await renderCertificate(certificate, qrCode, verificationUrl);
+  const pdf = await renderCertificate(
+    certificate,
+    qrCodeDataUrl,
+    verificationUrl,
+    loadApprovedBrandLogoDataUrl(),
+  );
 
   return new Response(new Uint8Array(pdf), {
     headers: {
@@ -81,13 +108,14 @@ export async function GET(_request: Request, { params }: RouteContext) {
 
 function renderCertificate(
   certificate: z.infer<typeof certificateSchema>,
-  qrCode: Buffer,
+  qrCodeDataUrl: string,
   verificationUrl: string,
+  brandLogoDataUrl: string | null,
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const document = new PDFDocument({
       layout: "landscape",
-      margin: 48,
+      margin: 24,
       size: "A4",
     });
     const chunks: Buffer[] = [];
@@ -99,44 +127,269 @@ function renderCertificate(
     const accent = certificate.template_snapshot.accent_color;
     const pageWidth = document.page.width;
     const pageHeight = document.page.height;
+    const contentWidth = pageWidth - 160;
 
-    document.lineWidth(2).strokeColor(accent).roundedRect(28, 28, pageWidth - 56, pageHeight - 56, 16).stroke();
-    document.fillColor(accent).font("Helvetica-Bold").fontSize(16)
-      .text(certificate.template_snapshot.issuer_name, 70, 76, { align: "center" });
-    document.fillColor("#1f2937").fontSize(32)
-      .text(certificate.template_snapshot.title, 70, 132, { align: "center" });
-    document.fillColor("#4b5563").font("Helvetica").fontSize(14)
-      .text("This certificate is presented to", 70, 206, { align: "center" });
-    document.fillColor("#111827").font("Helvetica-Bold").fontSize(29)
-      .text(certificate.participant_name, 90, 240, { align: "center", width: pageWidth - 180 });
-    document.fillColor("#4b5563").font("Helvetica").fontSize(14)
-      .text(`For participation in ${certificate.event_title}`, 90, 294, {
-        align: "center",
-        width: pageWidth - 180,
-      });
-    document.fontSize(11)
-      .text(`Event date: ${formatDate(certificate.event_starts_at)}`, 90, 330, {
-        align: "center",
-        width: pageWidth - 180,
-      });
+    // Approved dual-border certificate frame (A4 Landscape: 841.89 x 595.28 pt)
+    document
+      .lineWidth(2.2)
+      .strokeColor(accent)
+      .roundedRect(26, 26, pageWidth - 52, pageHeight - 52, 14)
+      .stroke();
+    document
+      .lineWidth(0.75)
+      .strokeColor("#d1d5db")
+      .roundedRect(36, 36, pageWidth - 72, pageHeight - 72, 10)
+      .stroke();
 
-    if (certificate.template_snapshot.signatory_name) {
-      document.moveTo(100, pageHeight - 112).lineTo(300, pageHeight - 112).strokeColor(accent).stroke();
-      document.fillColor("#111827").font("Helvetica-Bold").fontSize(11)
-        .text(certificate.template_snapshot.signatory_name, 100, pageHeight - 102, { width: 200 });
-      if (certificate.template_snapshot.signatory_title) {
-        document.fillColor("#4b5563").font("Helvetica").fontSize(9)
-          .text(certificate.template_snapshot.signatory_title, 100, pageHeight - 84, { width: 200 });
-      }
+    // Brand emblem + institutional lockup
+    let headerTopY = 58;
+    if (brandLogoDataUrl) {
+      document.image(brandLogoDataUrl, (pageWidth - 46) / 2, 50, {
+        fit: [46, 46],
+        align: "center",
+      });
+      headerTopY = 104;
     }
 
-    document.image(qrCode, pageWidth - 150, pageHeight - 154, { width: 88 });
-    document.fillColor("#4b5563").font("Helvetica").fontSize(8)
-      .text(`Certificate ${certificate.certificate_number}`, 70, pageHeight - 66);
-    document.text(verificationUrl, pageWidth - 270, pageHeight - 52, {
-      align: "right",
-      width: 210,
-    });
+    document
+      .fillColor(accent)
+      .font("Helvetica-Bold")
+      .fontSize(15)
+      .text(certificate.template_snapshot.issuer_name, 80, headerTopY, {
+        align: "center",
+        width: contentWidth,
+      });
+
+    document
+      .fillColor("#6b7280")
+      .font("Helvetica")
+      .fontSize(10)
+      .text(OFFICIAL_CERTIFICATE_SUBTITLE, 80, headerTopY + 20, {
+        align: "center",
+        width: contentWidth,
+      });
+
+    // Certificate title & accent rule — shrink title font if needed so up to
+    // 120-character titles never collide with the accent rule or recipient line.
+    const titleY = headerTopY + 42;
+    let titleFontSize = 30;
+    document.font("Helvetica-Bold");
+    while (titleFontSize > 18) {
+      document.fontSize(titleFontSize);
+      if (
+        document.heightOfString(certificate.template_snapshot.title, {
+          align: "center",
+          width: contentWidth,
+        }) <= 44
+      ) {
+        break;
+      }
+      titleFontSize -= 1;
+    }
+
+    document.fontSize(titleFontSize);
+    const renderedTitleHeight = Math.max(
+      32,
+      document.heightOfString(certificate.template_snapshot.title, {
+        align: "center",
+        width: contentWidth,
+      }),
+    );
+
+    document
+      .fillColor("#111827")
+      .font("Helvetica-Bold")
+      .fontSize(titleFontSize)
+      .text(certificate.template_snapshot.title, 80, titleY, {
+        align: "center",
+        width: contentWidth,
+      });
+
+    const ruleY = titleY + renderedTitleHeight + 8;
+    document
+      .lineWidth(1.5)
+      .strokeColor(accent)
+      .moveTo(pageWidth / 2 - 72, ruleY)
+      .lineTo(pageWidth / 2 + 72, ruleY)
+      .stroke();
+
+    // Recipient & event statement — dynamically fit font size and vertical
+    // spacing so full legal/display names (up to 100 chars) never clip or
+    // truncate with an ellipsis on a single A4 landscape page.
+    const presentationY = ruleY + 14;
+    document
+      .fillColor("#4b5563")
+      .font("Helvetica")
+      .fontSize(13)
+      .text("This certificate is proudly presented to", 80, presentationY, {
+        align: "center",
+        width: contentWidth,
+      });
+
+    const nameY = presentationY + 22;
+    const maxNameHeight = 68;
+    document.font("Helvetica-Bold");
+
+    let singleLineNameSize = 27;
+    while (singleLineNameSize > 18) {
+      document.fontSize(singleLineNameSize);
+      if (document.widthOfString(certificate.participant_name) <= contentWidth) {
+        break;
+      }
+      singleLineNameSize -= 1;
+    }
+
+    let nameFontSize = singleLineNameSize;
+    while (nameFontSize > 15) {
+      document.fontSize(nameFontSize);
+      if (
+        document.heightOfString(certificate.participant_name, {
+          align: "center",
+          width: contentWidth,
+        }) <= maxNameHeight
+      ) {
+        break;
+      }
+      nameFontSize -= 1;
+    }
+
+    document.fontSize(nameFontSize);
+    const renderedNameHeight = Math.max(
+      28,
+      document.heightOfString(certificate.participant_name, {
+        align: "center",
+        width: contentWidth,
+      }),
+    );
+
+    document
+      .fillColor("#111827")
+      .font("Helvetica-Bold")
+      .fontSize(nameFontSize)
+      .text(certificate.participant_name, 80, nameY, {
+        align: "center",
+        width: contentWidth,
+      });
+
+    const eventStatement = `in recognition of participation in ${certificate.event_title}`;
+    const eventLineY = nameY + renderedNameHeight + 10;
+    document.font("Helvetica").fontSize(13);
+    const renderedEventHeight = Math.max(
+      18,
+      document.heightOfString(eventStatement, {
+        align: "center",
+        width: contentWidth,
+      }),
+    );
+
+    document
+      .fillColor("#374151")
+      .font("Helvetica")
+      .fontSize(13)
+      .text(eventStatement, 80, eventLineY, {
+        align: "center",
+        width: contentWidth,
+      });
+
+    document
+      .fillColor("#6b7280")
+      .font("Helvetica")
+      .fontSize(10.5)
+      .text(
+        `Event date: ${formatDate(certificate.event_starts_at)}   ·   Issued: ${formatDate(certificate.issued_at)}`,
+        80,
+        eventLineY + renderedEventHeight + 10,
+        {
+          align: "center",
+          width: contentWidth,
+        },
+      );
+
+    // Official signatory block (bottom-left)
+    const footerBaseY = pageHeight - 122;
+    if (certificate.template_snapshot.signatory_name) {
+      document
+        .lineWidth(1)
+        .strokeColor(accent)
+        .moveTo(76, footerBaseY + 26)
+        .lineTo(296, footerBaseY + 26)
+        .stroke();
+      document
+        .fillColor("#111827")
+        .font("Helvetica-Bold")
+        .fontSize(11)
+        .text(certificate.template_snapshot.signatory_name, 76, footerBaseY + 33, {
+          ellipsis: true,
+          height: 16,
+          width: 220,
+        });
+      if (certificate.template_snapshot.signatory_title) {
+        document
+          .fillColor("#4b5563")
+          .font("Helvetica")
+          .fontSize(9)
+          .text(certificate.template_snapshot.signatory_title, 76, footerBaseY + 49, {
+            ellipsis: true,
+            height: 14,
+            width: 220,
+          });
+      }
+      document
+        .fillColor("#6b7280")
+        .font("Helvetica")
+        .fontSize(7.5)
+        .text("Authorized Club Signatory", 76, footerBaseY + 64, {
+          lineBreak: false,
+          width: 220,
+        });
+    }
+
+    // Server-verifiable certificate number & verification metadata (bottom-center)
+    const centerBlockX = 302;
+    const centerBlockWidth = pageWidth - 468;
+    const certificateIdLabel = `Certificate ID: ${certificate.certificate_number}`;
+    let certIdFontSize = 8.5;
+    document.font("Helvetica-Bold");
+    while (certIdFontSize > 6.5) {
+      document.fontSize(certIdFontSize);
+      if (document.widthOfString(certificateIdLabel) <= centerBlockWidth) {
+        break;
+      }
+      certIdFontSize -= 0.5;
+    }
+
+    document
+      .fillColor("#374151")
+      .font("Helvetica-Bold")
+      .fontSize(certIdFontSize)
+      .text(certificateIdLabel, centerBlockX, footerBaseY + 44, {
+        align: "center",
+        lineBreak: false,
+        width: centerBlockWidth,
+      });
+    document
+      .fillColor("#6b7280")
+      .font("Helvetica")
+      .fontSize(7.5)
+      .text("Digitally verifiable via QR or public verification URL", centerBlockX, footerBaseY + 58, {
+        align: "center",
+        lineBreak: false,
+        width: centerBlockWidth,
+      });
+
+    // QR verification block (bottom-right)
+    document.image(qrCodeDataUrl, pageWidth - 154, pageHeight - 154, { width: 82 });
+    document
+      .fillColor("#4b5563")
+      .font("Helvetica")
+      .fontSize(7)
+      .text(verificationUrl, pageWidth - 286, pageHeight - 66, {
+        align: "right",
+        ellipsis: true,
+        height: 18,
+        width: 214,
+      });
+
     document.end();
   });
 }

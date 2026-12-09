@@ -5,7 +5,10 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { eventEditorSchema } from "@/lib/event-schema";
 import { requireEventManager } from "@/lib/auth/require-event-manager";
-import { certificateTemplateInputSchema } from "@/lib/certificate-schema";
+import {
+  certificateTemplateInputSchema,
+  hasApprovedSignatoryDetails,
+} from "@/lib/certificate-schema";
 
 export type EventActionState = {
   error?: string;
@@ -257,6 +260,33 @@ export async function issueEventCertificateAction(
   }
 
   const supabase = await requireEventManager();
+  const { data: templateRow, error: templateError } = await supabase
+    .from("certificate_templates")
+    .select("signatory_name, signatory_title")
+    .eq("event_id", eventId)
+    .maybeSingle();
+
+  if (templateError) {
+    if (templateError.code === "42501") {
+      return { error: "You do not have permission to issue event certificates." };
+    }
+    throw new Error(`Unable to verify certificate template: ${templateError.message}`);
+  }
+  if (!templateRow) {
+    return { error: "Configure a certificate template before issuing certificates." };
+  }
+  if (
+    !hasApprovedSignatoryDetails({
+      signatory_name: typeof templateRow.signatory_name === "string" ? templateRow.signatory_name : "",
+      signatory_title: typeof templateRow.signatory_title === "string" ? templateRow.signatory_title : "",
+    })
+  ) {
+    return {
+      error:
+        "Configure an approved signatory name and title on the certificate template before issuing certificates.",
+    };
+  }
+
   const { data, error } = await supabase.rpc("issue_event_certificate", {
     target_event_id: eventId,
     target_registration_id: registrationId,
