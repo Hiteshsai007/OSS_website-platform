@@ -30,7 +30,10 @@ export function SectionHeader({
     <div className={cn("flex flex-wrap items-end justify-between gap-4", className)}>
       <div className="max-w-2xl">
         {eyebrow ? (
-          <p className="font-mono text-xs font-medium uppercase tracking-[0.18em] text-accent-fg">
+          <p
+            className="font-mono text-xs font-medium uppercase tracking-[0.18em] text-accent-fg"
+            data-reveal="up"
+          >
             {eyebrow}
           </p>
         ) : null}
@@ -40,12 +43,16 @@ export function SectionHeader({
             eyebrow ? "mt-2" : "",
             as === "h2" ? "text-2xl sm:text-3xl" : "text-lg sm:text-xl",
           )}
+          data-split=""
           id={id}
         >
           {title}
         </Heading>
         {description ? (
-          <p className="mt-2 max-w-[65ch] text-sm leading-6 text-muted">
+          <p
+            className="mt-2 max-w-[65ch] text-sm leading-6 text-muted"
+            data-reveal="up"
+          >
             {description}
           </p>
         ) : null}

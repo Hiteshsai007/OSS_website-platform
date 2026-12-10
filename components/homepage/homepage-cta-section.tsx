@@ -38,7 +38,7 @@ export function HomepageCtaSection({
           <p className="font-mono text-xs font-medium uppercase tracking-wider text-muted">
             Open contribution
           </p>
-          <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
+          <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl" data-split="">
             {content.cta_heading}
           </h2>
           <p className="mt-2 max-w-[65ch] text-sm leading-6 text-muted">

@@ -32,7 +32,7 @@ import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { GridScanIsland } from "@/components/motion/grid-scan-island";
-import { Reveal } from "@/components/motion/reveal";
+import { MotionSection } from "@/components/motion/motion-section";
 import { SpotlightCard } from "@/components/motion/spotlight-card";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
@@ -141,15 +141,17 @@ function PublicInfoSection({
   linkLabel: string;
 }) {
   return (
-    <Reveal>
+    <MotionSection>
       <section className="mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-10">
         <Card className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div className="max-w-3xl">
-            <p className="font-mono text-xs font-medium uppercase tracking-wider text-muted">
+            <p className="font-mono text-xs font-medium uppercase tracking-wider text-muted" data-reveal="up">
               {label}
             </p>
-            <h2 className="mt-1.5 text-xl font-semibold tracking-tight sm:text-2xl">{heading}</h2>
-            <p className="mt-1.5 max-w-[65ch] text-sm leading-6 text-muted">{description}</p>
+            <h2 className="mt-1.5 text-xl font-semibold tracking-tight sm:text-2xl" data-split="">
+              {heading}
+            </h2>
+            <p className="mt-1.5 max-w-[65ch] text-sm leading-6 text-muted" data-reveal="up">{description}</p>
           </div>
           <Link
             className={buttonClasses({
@@ -164,7 +166,7 @@ function PublicInfoSection({
           </Link>
         </Card>
       </section>
-    </Reveal>
+    </MotionSection>
   );
 }
 
@@ -190,7 +192,7 @@ export function HomepageView({
 
   const sections: Record<(typeof homepageSectionKeys)[number], ReactNode> = {
     featured_projects: (
-      <Reveal>
+      <MotionSection>
         <section aria-labelledby="featured-projects-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
           <SectionHeader
             actionHref={content.projects_link_href}
@@ -202,54 +204,62 @@ export function HomepageView({
           {featuredProjects.length > 0 ? (
             <div className="mt-8 grid gap-4 md:grid-cols-3">
               {featuredProjects.map((project, index) => (
-                <SpotlightCard featured={index === 0} key={project.id}>
-                  <article className="flex h-full flex-col p-5 sm:p-6">
-                    <div className="flex items-center justify-between gap-3">
-                      <Badge>{projectCategoryLabel(project.category)}</Badge>
-                      {project.featured ? (
-                        <span className="inline-flex items-center gap-1 font-mono text-xs font-medium text-accent-fg">
-                          <Star aria-label="Featured project" className="size-3.5" />
-                          Featured
-                        </span>
-                      ) : (
-                        <StatusBadge tone={project.status === "active" ? "success" : "neutral"}>
-                          {projectStatusLabel(project.status)}
-                        </StatusBadge>
-                      )}
-                    </div>
-                    <h3 className="mt-4 text-lg font-semibold tracking-tight">
-                      <Link className="transition-colors hover:text-accent-fg" href={`/projects/${project.slug}`}>
-                        {project.title}
-                      </Link>
-                    </h3>
-                    <p className="mt-2 flex-1 text-sm leading-6 text-muted">{project.summary}</p>
-                    <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
-                      {project.repository_url ? (
-                        <Link
-                          className="text-xs font-semibold text-accent-fg hover:underline"
-                          href={`/projects/${project.slug}/issues`}
-                        >
-                          Issues
-                        </Link>
-                      ) : (
-                        <StatusBadge tone={project.status === "active" ? "success" : "neutral"}>
-                          {projectStatusLabel(project.status)}
-                        </StatusBadge>
-                      )}
-                      <Link
-                        className={buttonClasses({
-                          variant: "outline",
-                          size: "sm",
-                          className: "min-w-[6.75rem] justify-between",
-                        })}
-                        href={`/projects/${project.slug}`}
-                      >
-                        <span>Details</span>
-                        <ArrowRight aria-hidden="true" className="size-3.5 text-accent-fg" />
-                      </Link>
-                    </div>
-                  </article>
-                </SpotlightCard>
+                <div
+                  className="h-full"
+                  data-reveal={index === 0 ? "left" : "up"}
+                  key={project.id}
+                >
+                  <div className="h-full" data-float="">
+                    <SpotlightCard featured={index === 0}>
+                      <article className="flex h-full flex-col p-5 sm:p-6">
+                        <div className="flex items-center justify-between gap-3">
+                          <Badge>{projectCategoryLabel(project.category)}</Badge>
+                          {project.featured ? (
+                            <span className="inline-flex items-center gap-1 font-mono text-xs font-medium text-accent-fg">
+                              <Star aria-label="Featured project" className="size-3.5" />
+                              Featured
+                            </span>
+                          ) : (
+                            <StatusBadge tone={project.status === "active" ? "success" : "neutral"}>
+                              {projectStatusLabel(project.status)}
+                            </StatusBadge>
+                          )}
+                        </div>
+                        <h3 className="mt-4 text-lg font-semibold tracking-tight">
+                          <Link className="transition-colors hover:text-accent-fg" href={`/projects/${project.slug}`}>
+                            {project.title}
+                          </Link>
+                        </h3>
+                        <p className="mt-2 flex-1 text-sm leading-6 text-muted">{project.summary}</p>
+                        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
+                          {project.repository_url ? (
+                            <Link
+                              className="text-xs font-semibold text-accent-fg hover:underline"
+                              href={`/projects/${project.slug}/issues`}
+                            >
+                              Issues
+                            </Link>
+                          ) : (
+                            <StatusBadge tone={project.status === "active" ? "success" : "neutral"}>
+                              {projectStatusLabel(project.status)}
+                            </StatusBadge>
+                          )}
+                          <Link
+                            className={buttonClasses({
+                              variant: "outline",
+                              size: "sm",
+                              className: "min-w-[6.75rem] justify-between",
+                            })}
+                            href={`/projects/${project.slug}`}
+                          >
+                            <span>Details</span>
+                            <ArrowRight aria-hidden="true" className="size-3.5 text-accent-fg" />
+                          </Link>
+                        </div>
+                      </article>
+                    </SpotlightCard>
+                  </div>
+                </div>
               ))}
             </div>
           ) : (
@@ -263,13 +273,13 @@ export function HomepageView({
             />
           )}
         </section>
-      </Reveal>
+      </MotionSection>
     ),
     github_activity: (
-      <Reveal>
+      <MotionSection>
         <section className="border-y border-border bg-surface">
           <div className="mx-auto grid max-w-6xl gap-10 px-5 py-16 sm:px-8 md:grid-cols-[1fr_1.2fr] md:py-20">
-            <div>
+            <div data-parallax="0.05">
               <SectionHeader
                 actionHref={content.activity_link_href}
                 actionLabel={content.activity_link_label}
@@ -283,6 +293,7 @@ export function HomepageView({
               <ul
                 aria-labelledby="github-activity-heading"
                 className="divide-y divide-border rounded-md border border-border bg-background"
+                data-reveal="up"
               >
                 {githubActivity.map((item) => (
                   <li
@@ -326,10 +337,10 @@ export function HomepageView({
             )}
           </div>
         </section>
-      </Reveal>
+      </MotionSection>
     ),
     upcoming_events: (
-      <Reveal>
+      <MotionSection>
         <section aria-labelledby="upcoming-events-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
           <SectionHeader
             actionHref={content.events_link_href}
@@ -341,7 +352,7 @@ export function HomepageView({
           {highlightedEvents.length > 0 ? (
             <div className="mt-8 grid gap-4 md:grid-cols-3">
               {highlightedEvents.map((event) => (
-                <Card className="flex h-full flex-col" interactive key={event.id}>
+                <Card className="flex h-full flex-col" data-reveal="up" interactive key={event.id} motion="hover-lift">
                   <div className="flex items-center justify-between gap-2">
                     <p className="font-mono text-xs font-medium text-accent-fg">
                       {formatEventDate(event.starts_at)}
@@ -386,10 +397,10 @@ export function HomepageView({
             />
           )}
         </section>
-      </Reveal>
+      </MotionSection>
     ),
     announcements: (
-      <Reveal>
+      <MotionSection>
         <section
           aria-labelledby="announcements-heading"
           className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
@@ -405,7 +416,7 @@ export function HomepageView({
           {announcements.length > 0 ? (
             <div className="mt-8 grid gap-4 md:grid-cols-3">
               {announcements.map((item) => (
-                <Card className="flex h-full flex-col" key={item.announcement_id}>
+                <Card className="flex h-full flex-col" data-reveal="up" key={item.announcement_id} motion="hover-lift">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     {item.pinned ? (
                       <Badge tone="accent">
@@ -456,10 +467,10 @@ export function HomepageView({
             />
           )}
         </section>
-      </Reveal>
+      </MotionSection>
     ),
     pathways: (
-      <Reveal>
+      <MotionSection>
         <section aria-labelledby="pathways-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
           <SectionHeader
             description={content.pathways_description}
@@ -469,7 +480,13 @@ export function HomepageView({
           />
           <div className="mt-8 grid gap-4 md:grid-cols-3">
             {pathways.map(({ number, icon: Icon, title, text, href, link }) => (
-              <Card className="group flex h-full flex-col" interactive key={number}>
+              <Card
+                className="group flex h-full flex-col"
+                data-reveal={number === "01" ? "left" : number === "03" ? "right" : "up"}
+                interactive
+                key={number}
+                motion="hover-lift"
+              >
                 <div className="flex items-center justify-between">
                   <span className="grid size-9 place-items-center rounded-md border border-border bg-background text-accent-fg">
                     <Icon aria-hidden="true" className="size-4.5" />
@@ -495,7 +512,7 @@ export function HomepageView({
             ))}
           </div>
         </section>
-      </Reveal>
+      </MotionSection>
     ),
     about: (
       <PublicInfoSection
@@ -508,7 +525,7 @@ export function HomepageView({
       />
     ),
     team: (
-      <Reveal>
+      <MotionSection>
         <section
           aria-labelledby="core-team-heading"
           className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
@@ -522,14 +539,14 @@ export function HomepageView({
             id="core-team-heading"
             title={content.team_heading}
           />
-          <div className="mt-8">
+          <div className="mt-8" data-reveal="up">
             <CoreTeamSection />
           </div>
         </section>
-      </Reveal>
+      </MotionSection>
     ),
     leaderboard: (
-      <Reveal>
+      <MotionSection>
         <section
           aria-labelledby="leaderboard-heading"
           className="border-y border-border bg-surface"
@@ -548,7 +565,10 @@ export function HomepageView({
               title={content.leaderboard_heading}
             />
             {leaderboardEntries.length > 0 ? (
-              <ol className="mt-8 divide-y divide-border rounded-md border border-border bg-background">
+              <ol
+                className="mt-8 divide-y divide-border rounded-md border border-border bg-background"
+                data-reveal="up"
+              >
                 {leaderboardEntries.map((entry) => (
                   <li
                     className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6"
@@ -556,7 +576,9 @@ export function HomepageView({
                   >
                     <div className="flex min-w-0 items-center gap-4">
                       <span className="grid size-8 shrink-0 place-items-center rounded-md border border-border bg-surface font-mono text-xs font-semibold text-accent-fg">
-                        #{entry.public_rank}
+                        <span aria-label={`Rank ${entry.public_rank}`} data-count="">
+                          #{entry.public_rank}
+                        </span>
                       </span>
                       <div className="min-w-0">
                         <Link
@@ -600,10 +622,10 @@ export function HomepageView({
             )}
           </div>
         </section>
-      </Reveal>
+      </MotionSection>
     ),
     sponsors: (
-      <Reveal>
+      <MotionSection>
         <section
           aria-labelledby="sponsors-heading"
           className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
@@ -619,8 +641,8 @@ export function HomepageView({
           {sponsors.length > 0 ? (
             <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {sponsors.map((sponsor) => (
-                <li className="flex" key={sponsor.sponsor_id}>
-                  <Card className="flex w-full flex-col justify-between gap-4">
+                <li className="flex" data-reveal="up" key={sponsor.sponsor_id}>
+                  <Card className="flex w-full flex-col justify-between gap-4" motion="hover-lift">
                     <div>
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
@@ -682,10 +704,10 @@ export function HomepageView({
             />
           )}
         </section>
-      </Reveal>
+      </MotionSection>
     ),
     achievements: (
-      <Reveal>
+      <MotionSection>
         <section
           aria-labelledby="achievements-heading"
           className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
@@ -701,8 +723,8 @@ export function HomepageView({
           {achievements.length > 0 ? (
             <ul className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {achievements.map((award) => (
-                <li className="flex" key={award.award_id}>
-                  <Card className="flex w-full flex-col justify-between gap-4">
+                <li className="flex" data-reveal="up" key={award.award_id}>
+                  <Card className="flex w-full flex-col justify-between gap-4" motion="hover-lift">
                     <div>
                       <div className="flex items-start justify-between gap-3">
                         <span className="grid size-9 shrink-0 place-items-center rounded-md border border-border bg-background">
@@ -755,10 +777,10 @@ export function HomepageView({
             />
           )}
         </section>
-      </Reveal>
+      </MotionSection>
     ),
     community: (
-      <Reveal>
+      <MotionSection>
         <section className="border-y border-border bg-surface">
           <div className="mx-auto grid max-w-6xl gap-8 px-5 py-14 sm:px-8 md:grid-cols-[1fr_auto] md:items-center">
             <SectionHeader
@@ -766,7 +788,7 @@ export function HomepageView({
               eyebrow="Beyond the code"
               title={content.community_heading}
             />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 md:w-64 md:grid-cols-1">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 md:w-64 md:grid-cols-1" data-reveal="up">
               <Link className={buttonClasses({ variant: "outline", size: "md", className: "w-full justify-between" })} href="/about">
                 <span className="inline-flex items-center gap-2">
                   <BookOpen aria-hidden="true" className="size-4 text-accent-fg" /> About the club
@@ -788,12 +810,12 @@ export function HomepageView({
             </div>
           </div>
         </section>
-      </Reveal>
+      </MotionSection>
     ),
     cta: (
-      <Reveal>
+      <MotionSection>
         <HomepageCtaSection content={content} />
-      </Reveal>
+      </MotionSection>
     ),
   };
 
