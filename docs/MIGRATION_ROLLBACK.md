@@ -1,6 +1,11 @@
 # Database Migration Rollback Strategy
 
-This document defines the OSS Club Platform's database migration rollback strategy, zero-downtime schema evolution rules, and staging rollback rehearsal workflow (**PRD Sections 31.3 and 39**; Issue `#84`).
+This document defines the OSS Club Platform's database migration rollback
+strategy, zero-downtime schema evolution rules, and staging rollback rehearsal
+workflow (**PRD Sections 31.3 and 39**; Issue `#84`). See
+[Backup and Disaster Recovery Runbook](./BACKUP_RESTORE.md) and
+[DR Exercise Guide](./disaster-recovery/README.md) for full database and
+Storage restoration procedures (**PRD Section 32**; Issue `#39`).
 
 ## 1. Core Principles
 

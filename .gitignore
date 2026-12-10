@@ -249,6 +249,16 @@ junit.xml
 test-report.xml
 
 # ==============================================================================
+# Disaster Recovery & Local Backup Artifacts (NEVER commit database/storage dumps)
+# ==============================================================================
+backups/
+.backups/
+database.sql
+*.dump
+*.dump.gz
+*.sql.gz
+
+# ==============================================================================
 # The ONLY environment file that may be committed. Everything else above it is
 # ignored, and CI fails if a real one is tracked.
 # ==============================================================================
