@@ -80,7 +80,7 @@ export function ScrollAnimations({
               clearProps: "transform,opacity,visibility",
               scrollTrigger: {
                 trigger: textBlock,
-                start: "top 85%",
+                start: "top 78%",
                 once: true,
               },
             });
@@ -97,17 +97,25 @@ export function ScrollAnimations({
             const cards = Array.from(grid.children) as HTMLElement[];
             if (!cards.length) return;
 
+            // Triggering on the section centre (`center center`) lines the
+            // card reveal up with the journey's station hold: the traveler
+            // parks exactly when the section centre reaches the viewport
+            // centre, so the cards belong to that stop instead of firing as
+            // soon as the section peeks in.
             gsap.from(cards, {
-              x: (index) => (index % 2 === 0 ? -32 : 32),
-              y: 22,
+              x: (index) => (index % 2 === 0 ? -26 : 26),
+              y: 20,
+              rotation: (index) => (index % 2 === 0 ? -1.4 : 1.4),
+              scale: 0.97,
+              transformOrigin: "center center",
               autoAlpha: 0,
               duration: 0.8,
               ease: "power3.out",
               stagger: 0.1,
               clearProps: "transform,opacity,visibility",
               scrollTrigger: {
-                trigger: grid,
-                start: "top 88%",
+                trigger: section,
+                start: "center center",
                 once: true,
               },
             });

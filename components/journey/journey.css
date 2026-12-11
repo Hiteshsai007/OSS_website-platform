@@ -1,0 +1,95 @@
+/*
+ * Journey rail + traveler.
+ * Only existing tokens: currentColor and opacity. No new colours, shadows or
+ * fonts. The layer is decorative and never receives pointer events.
+ */
+
+.journey-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  color: inherit;
+}
+
+.journey-rail-svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.journey-rail {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-dasharray: 2 8;
+  opacity: 0.22;
+}
+
+.journey-station {
+  fill: currentColor;
+  opacity: 0.3;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    opacity 320ms var(--ease-out),
+    transform 320ms var(--ease-out);
+}
+
+.journey-station[data-active] {
+  opacity: 0.9;
+  transform: scale(1.9);
+}
+
+.journey-traveler {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 36px;
+  height: 36px;
+  color: inherit;
+  will-change: transform;
+}
+
+.journey-traveler-inner {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: scale(1);
+  transform-origin: center;
+  transition: transform 320ms var(--ease-out);
+}
+
+.journey-layer[data-at-station="true"] .journey-traveler-inner {
+  transform: scale(1.16);
+}
+
+@media (max-width: 1199px) {
+  .journey-traveler {
+    width: 30px;
+    height: 30px;
+  }
+}
+
+@media (max-width: 767px) {
+  .journey-traveler {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .journey-layer {
+    display: none !important;
+  }
+
+  .journey-station,
+  .journey-traveler-inner {
+    transition: none;
+  }
+}

@@ -34,7 +34,7 @@ import { SiteHeader } from "@/components/layout/site-header";
 import { GridScanIsland } from "@/components/motion/grid-scan-island";
 import { Reveal } from "@/components/motion/reveal";
 import { ScrollAnimations } from "@/components/motion/scroll-animations";
-import StopTrain from "@/components/motion/StopTrain";
+import { Journey } from "@/components/journey/journey";
 import { SpotlightCard } from "@/components/motion/spotlight-card";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
@@ -975,18 +975,22 @@ export function HomepageView({
           </div>
         </section>
 
-        {/* Nested null keeps the provided default arrow; the component's prop shape marks children as required. */}
-        <StopTrain heroSelector="#main > section">{null}</StopTrain>
+        {/* Everything below GridScan lives in this positioned wrapper: the
+            journey rail is absolutely positioned inside it, so it can never
+            render over the hero. */}
+        <div className="relative">
+          <ScrollAnimations>
+            {content.sections
+              .filter((section) => section.enabled)
+              .slice()
+              .sort((a, b) => a.order - b.order)
+              .map((section) => (
+                <div key={section.key}>{sections[section.key]}</div>
+              ))}
+          </ScrollAnimations>
 
-        <ScrollAnimations>
-          {content.sections
-            .filter((section) => section.enabled)
-            .slice()
-            .sort((a, b) => a.order - b.order)
-            .map((section) => (
-              <div key={section.key}>{sections[section.key]}</div>
-            ))}
-        </ScrollAnimations>
+          <Journey heroSelector="#main > section" stopsSelector="[data-stop]" />
+        </div>
       </main>
       <SiteFooter />
     </div>
