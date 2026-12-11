@@ -30,6 +30,10 @@
   --motion-base: 200ms;
   --motion-slow: 400ms;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --sk-hue-deep: #0d1117;
+  --sk-hue-900: #131a21;
+  --sk-accent: #182b23;
+  --sk-hue-300: #1f3d2d;
 }
 
 @theme inline {
@@ -78,6 +82,10 @@
   --warning-fg: var(--color-amber-800);
   --warning-bg: var(--color-amber-50);
   --shadow-elevated: 0 4px 12px -4px rgb(31 35 40 / 0.08);
+  --sk-hue-deep: #ffffff;
+  --sk-hue-900: #f6f8fa;
+  --sk-accent: #eaf4ee;
+  --sk-hue-300: #d8ebe0;
 }
 
 body {
@@ -152,4 +160,8 @@ summary:focus-visible,
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.railway-layer {
+  overflow-x: clip;
 }

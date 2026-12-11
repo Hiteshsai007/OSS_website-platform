@@ -32,6 +32,7 @@ import { DevSetupBanner } from "@/components/layout/dev-setup-banner";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { GridScanIsland } from "@/components/motion/grid-scan-island";
+import { RailwayJourney } from "@/components/motion/railway/railway-journey";
 import { Reveal } from "@/components/motion/reveal";
 import { SpotlightCard } from "@/components/motion/spotlight-card";
 import { Badge, StatusBadge } from "@/components/ui/badge";
@@ -936,13 +937,20 @@ export function HomepageView({
           </div>
         </section>
 
-        {content.sections
-          .filter((section) => section.enabled)
-          .slice()
-          .sort((a, b) => a.order - b.order)
-          .map((section) => (
-            <div key={section.key}>{sections[section.key]}</div>
-          ))}
+        <RailwayJourney>
+          {content.sections
+            .filter((section) => section.enabled)
+            .slice()
+            .sort((a, b) => a.order - b.order)
+            .map((section) => (
+              <div
+                data-station={section.key}
+                key={section.key}
+              >
+                {sections[section.key]}
+              </div>
+            ))}
+        </RailwayJourney>
       </main>
       <SiteFooter />
     </div>
