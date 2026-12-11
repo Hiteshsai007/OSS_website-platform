@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/components/ui/cn";
+import { MOTION_ENABLED } from "./motionConfig";
 
 export function Reveal({
   children,
@@ -17,7 +18,7 @@ export function Reveal({
 
   useEffect(() => {
     const node = ref.current;
-    if (!node) return;
+    if (!node || !MOTION_ENABLED) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       return;
     }

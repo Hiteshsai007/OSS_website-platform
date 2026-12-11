@@ -1,0 +1,45 @@
+/*
+ * Scoped styles for the additive loopsii-style motion system.
+ * Uses only existing design tokens (no new colours, shadows or fonts).
+ */
+
+[data-motion-section] h2,
+[data-motion-grid] > * {
+  will-change: transform, opacity;
+}
+
+[data-motion-float] {
+  will-change: transform;
+}
+
+.motion-lift {
+  transition:
+    transform var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out),
+    background-color var(--motion-fast) var(--ease-out);
+}
+
+.motion-lift:hover {
+  transform: translate3d(0, -2px, 0);
+}
+
+@media (max-width: 767px) {
+  [data-motion-grid] > *,
+  [data-motion-float] {
+    will-change: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-motion-section] h2,
+  [data-motion-grid] > *,
+  [data-motion-float] {
+    will-change: auto;
+  }
+
+  .motion-lift,
+  .motion-lift:hover {
+    transform: none;
+    transition: none;
+  }
+}

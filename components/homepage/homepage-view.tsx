@@ -33,6 +33,8 @@ import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { GridScanIsland } from "@/components/motion/grid-scan-island";
 import { Reveal } from "@/components/motion/reveal";
+import { ScrollAnimations } from "@/components/motion/scroll-animations";
+import StopTrain from "@/components/motion/StopTrain";
 import { SpotlightCard } from "@/components/motion/spotlight-card";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
@@ -142,7 +144,11 @@ function PublicInfoSection({
 }) {
   return (
     <Reveal>
-      <section className="mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-10">
+      <section
+        className="mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-10"
+        data-motion-section
+        data-stop
+      >
         <Card className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div className="max-w-3xl">
             <p className="font-mono text-xs font-medium uppercase tracking-wider text-muted">
@@ -191,7 +197,12 @@ export function HomepageView({
   const sections: Record<(typeof homepageSectionKeys)[number], ReactNode> = {
     featured_projects: (
       <Reveal>
-        <section aria-labelledby="featured-projects-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+        <section
+          aria-labelledby="featured-projects-heading"
+          className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
+          data-motion-section
+          data-stop
+        >
           <SectionHeader
             actionHref={content.projects_link_href}
             actionLabel={content.projects_link_label}
@@ -200,9 +211,9 @@ export function HomepageView({
             title={content.projects_heading}
           />
           {featuredProjects.length > 0 ? (
-            <div className="mt-8 grid gap-4 md:grid-cols-3">
+            <div className="mt-8 grid gap-4 md:grid-cols-3" data-motion-grid>
               {featuredProjects.map((project, index) => (
-                <SpotlightCard featured={index === 0} key={project.id}>
+                <SpotlightCard className="motion-lift" featured={index === 0} key={project.id}>
                   <article className="flex h-full flex-col p-5 sm:p-6">
                     <div className="flex items-center justify-between gap-3">
                       <Badge>{projectCategoryLabel(project.category)}</Badge>
@@ -267,7 +278,11 @@ export function HomepageView({
     ),
     github_activity: (
       <Reveal>
-        <section className="border-y border-border bg-surface">
+        <section
+          className="border-y border-border bg-surface"
+          data-motion-section
+          data-stop
+        >
           <div className="mx-auto grid max-w-6xl gap-10 px-5 py-16 sm:px-8 md:grid-cols-[1fr_1.2fr] md:py-20">
             <div>
               <SectionHeader
@@ -330,7 +345,12 @@ export function HomepageView({
     ),
     upcoming_events: (
       <Reveal>
-        <section aria-labelledby="upcoming-events-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+        <section
+          aria-labelledby="upcoming-events-heading"
+          className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
+          data-motion-section
+          data-stop
+        >
           <SectionHeader
             actionHref={content.events_link_href}
             actionLabel={content.events_link_label}
@@ -339,9 +359,9 @@ export function HomepageView({
             title={content.events_heading}
           />
           {highlightedEvents.length > 0 ? (
-            <div className="mt-8 grid gap-4 md:grid-cols-3">
+            <div className="mt-8 grid gap-4 md:grid-cols-3" data-motion-grid>
               {highlightedEvents.map((event) => (
-                <Card className="flex h-full flex-col" interactive key={event.id}>
+                <Card className="motion-lift flex h-full flex-col" interactive key={event.id}>
                   <div className="flex items-center justify-between gap-2">
                     <p className="font-mono text-xs font-medium text-accent-fg">
                       {formatEventDate(event.starts_at)}
@@ -393,6 +413,8 @@ export function HomepageView({
         <section
           aria-labelledby="announcements-heading"
           className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
+          data-motion-section
+          data-stop
         >
           <SectionHeader
             actionHref="/announcements"
@@ -403,9 +425,9 @@ export function HomepageView({
             title={content.announcements_heading}
           />
           {announcements.length > 0 ? (
-            <div className="mt-8 grid gap-4 md:grid-cols-3">
+            <div className="mt-8 grid gap-4 md:grid-cols-3" data-motion-grid>
               {announcements.map((item) => (
-                <Card className="flex h-full flex-col" key={item.announcement_id}>
+                <Card className="motion-lift flex h-full flex-col" key={item.announcement_id}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     {item.pinned ? (
                       <Badge tone="accent">
@@ -460,18 +482,26 @@ export function HomepageView({
     ),
     pathways: (
       <Reveal>
-        <section aria-labelledby="pathways-heading" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+        <section
+          aria-labelledby="pathways-heading"
+          className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
+          data-motion-section
+          data-stop
+        >
           <SectionHeader
             description={content.pathways_description}
             eyebrow="Start here"
             id="pathways-heading"
             title={content.pathways_heading}
           />
-          <div className="mt-8 grid gap-4 md:grid-cols-3">
+          <div className="mt-8 grid gap-4 md:grid-cols-3" data-motion-grid>
             {pathways.map(({ number, icon: Icon, title, text, href, link }) => (
-              <Card className="group flex h-full flex-col" interactive key={number}>
+              <Card className="motion-lift group flex h-full flex-col" interactive key={number}>
                 <div className="flex items-center justify-between">
-                  <span className="grid size-9 place-items-center rounded-md border border-border bg-background text-accent-fg">
+                  <span
+                    className="grid size-9 place-items-center rounded-md border border-border bg-background text-accent-fg"
+                    data-motion-float
+                  >
                     <Icon aria-hidden="true" className="size-4.5" />
                   </span>
                   <span className="font-mono text-xs text-muted">{number}</span>
@@ -512,6 +542,8 @@ export function HomepageView({
         <section
           aria-labelledby="core-team-heading"
           className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
+          data-motion-section
+          data-stop
           id="core-team"
         >
           <SectionHeader
@@ -533,6 +565,8 @@ export function HomepageView({
         <section
           aria-labelledby="leaderboard-heading"
           className="border-y border-border bg-surface"
+          data-motion-section
+          data-stop
         >
           <div className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
             <SectionHeader
@@ -548,7 +582,10 @@ export function HomepageView({
               title={content.leaderboard_heading}
             />
             {leaderboardEntries.length > 0 ? (
-              <ol className="mt-8 divide-y divide-border rounded-md border border-border bg-background">
+              <ol
+                className="mt-8 divide-y divide-border rounded-md border border-border bg-background"
+                data-motion-grid
+              >
                 {leaderboardEntries.map((entry) => (
                   <li
                     className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6"
@@ -607,6 +644,7 @@ export function HomepageView({
         <section
           aria-labelledby="sponsors-heading"
           className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
+          data-motion-section
         >
           <SectionHeader
             actionHref="/sponsors"
@@ -617,10 +655,10 @@ export function HomepageView({
             title={content.sponsors_heading}
           />
           {sponsors.length > 0 ? (
-            <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" data-motion-grid>
               {sponsors.map((sponsor) => (
                 <li className="flex" key={sponsor.sponsor_id}>
-                  <Card className="flex w-full flex-col justify-between gap-4">
+                  <Card className="motion-lift flex w-full flex-col justify-between gap-4">
                     <div>
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
@@ -689,6 +727,7 @@ export function HomepageView({
         <section
           aria-labelledby="achievements-heading"
           className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20"
+          data-motion-section
         >
           <SectionHeader
             actionHref="/achievements"
@@ -699,10 +738,10 @@ export function HomepageView({
             title={content.achievements_heading}
           />
           {achievements.length > 0 ? (
-            <ul className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <ul className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3" data-motion-grid>
               {achievements.map((award) => (
                 <li className="flex" key={award.award_id}>
-                  <Card className="flex w-full flex-col justify-between gap-4">
+                  <Card className="motion-lift flex w-full flex-col justify-between gap-4">
                     <div>
                       <div className="flex items-start justify-between gap-3">
                         <span className="grid size-9 shrink-0 place-items-center rounded-md border border-border bg-background">
@@ -759,7 +798,7 @@ export function HomepageView({
     ),
     community: (
       <Reveal>
-        <section className="border-y border-border bg-surface">
+        <section className="border-y border-border bg-surface" data-motion-section>
           <div className="mx-auto grid max-w-6xl gap-8 px-5 py-14 sm:px-8 md:grid-cols-[1fr_auto] md:items-center">
             <SectionHeader
               description={content.community_description}
@@ -936,13 +975,18 @@ export function HomepageView({
           </div>
         </section>
 
-        {content.sections
-          .filter((section) => section.enabled)
-          .slice()
-          .sort((a, b) => a.order - b.order)
-          .map((section) => (
-            <div key={section.key}>{sections[section.key]}</div>
-          ))}
+        {/* Nested null keeps the provided default arrow; the component's prop shape marks children as required. */}
+        <StopTrain heroSelector="#main > section">{null}</StopTrain>
+
+        <ScrollAnimations>
+          {content.sections
+            .filter((section) => section.enabled)
+            .slice()
+            .sort((a, b) => a.order - b.order)
+            .map((section) => (
+              <div key={section.key}>{sections[section.key]}</div>
+            ))}
+        </ScrollAnimations>
       </main>
       <SiteFooter />
     </div>
