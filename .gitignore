@@ -264,6 +264,3 @@ database.sql
 # ==============================================================================
 !.env.example
 !.env.template
-
-# Local output of scripts/motion/verify-motion.mjs
-motion-artifacts/

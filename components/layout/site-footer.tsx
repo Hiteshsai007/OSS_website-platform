@@ -2,7 +2,6 @@ import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { GuestOnly } from "@/components/auth/guest-only";
 import { BrandLockup } from "@/components/brand/brand-lockup";
-import { MotionSection } from "@/components/motion/motion-section";
 
 const footerGroups = [
   {
@@ -37,9 +36,9 @@ const footerGroups = [
 
 export function SiteFooter() {
   return (
-    <MotionSection as="footer" className="mt-auto border-t border-border bg-surface">
+    <footer className="mt-auto border-t border-border bg-surface">
       <div className="mx-auto grid max-w-6xl gap-10 px-5 py-12 sm:px-8 md:grid-cols-[1.5fr_repeat(3,1fr)]">
-        <div data-reveal="up">
+        <div>
           <BrandLockup showSublabel size="sm" />
           <p className="mt-4 max-w-xs text-sm leading-6 text-muted">
             The official Open Source Software Club of Sai Vidya Institute of Technology, Bengaluru.
@@ -90,6 +89,6 @@ export function SiteFooter() {
           </a>
         </div>
       </div>
-    </MotionSection>
+    </footer>
   );
 }

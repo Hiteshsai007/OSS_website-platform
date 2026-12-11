@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "../components/motion/motion.css";
 
 :root {
   color-scheme: dark;
