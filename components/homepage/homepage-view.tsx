@@ -54,6 +54,7 @@ import { homepageSectionKeys, type HomepageContent } from "@/lib/homepage-conten
 import { projectCategoryLabel, projectStatusLabel } from "@/lib/projects";
 import type { listFeaturedProjects } from "@/lib/projects";
 import type { PublicSetupIssue } from "@/lib/supabase/public-fallback";
+import type { PublicSocialLink } from "@/lib/social-link-schema";
 
 const pathways = [
   {
@@ -94,6 +95,7 @@ type HomepageViewProps = {
   preview?: boolean;
   showHeader?: boolean;
   setupIssue?: PublicSetupIssue | null;
+  socialLinks?: PublicSocialLink[];
 };
 
 function HomepageAchievementIcon({ icon }: { icon: AchievementBadgeIcon }) {
@@ -180,6 +182,7 @@ export function HomepageView({
   preview = false,
   showHeader = true,
   setupIssue = null,
+  socialLinks = [],
 }: HomepageViewProps) {
   const highlightedEvents = selectHomepageEvents(
     upcomingEvents,
@@ -944,7 +947,7 @@ export function HomepageView({
             <div key={section.key}>{sections[section.key]}</div>
           ))}
       </main>
-      <SiteFooter />
+      <SiteFooter socialLinks={socialLinks} />
     </div>
   );
 }
