@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { recruitmentApplicationSchema } from "@/lib/recruitment-schema";
 import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
+import { verifyFormCaptcha } from "@/lib/security/form-protection";
 
 export type RecruitmentActionState = {
   error?: string;
@@ -32,6 +33,13 @@ export async function submitRecruitmentApplicationAction(
   _previousState: RecruitmentActionState,
   formData: FormData,
 ): Promise<RecruitmentActionState> {
+  const captcha = await verifyFormCaptcha({
+    turnstileToken: formString(formData, "turnstile_token"),
+  });
+  if (!captcha.ok) {
+    return { error: captcha.reason };
+  }
+
   const supabase = await requireVerifiedUser();
   const { data: userResult, error: userError } = await supabase.auth.getUser();
   if (userError) {

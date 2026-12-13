@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState } from "react";
+import { useState, useActionState } from "react";
 import {
   submitRecruitmentApplicationAction,
   type RecruitmentActionState,
 } from "@/app/recruitment/actions";
+import { TurnstileWidget } from "@/components/auth/turnstile-widget";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -20,10 +21,22 @@ export function RecruitmentApplicationForm({
   applicantEmail: string;
 }) {
   const [state, formAction, pending] = useActionState(submitRecruitmentApplicationAction, initialState);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+
+  // Each submission consumes the Turnstile token server-side. The action has
+  // already captured the token from the form data at dispatch time, so issue a
+  // fresh challenge immediately for the next attempt (mirrors auth-form.tsx).
+  const handleFormAction = (formData: FormData) => {
+    formAction(formData);
+    setTurnstileToken(null);
+    setTurnstileResetKey((key) => key + 1);
+  };
 
   return (
-    <form action={formAction} className="mt-6 space-y-6" encType="multipart/form-data">
+    <form action={handleFormAction} className="mt-6 space-y-6" encType="multipart/form-data">
       <input name="cycle_id" type="hidden" value={cycleId} />
+      <input name="turnstile_token" type="hidden" value={turnstileToken ?? ""} />
       {state.error ? <Alert variant="error">{state.error}</Alert> : null}
 
       <Card className="grid gap-5 bg-background sm:grid-cols-2">
@@ -83,6 +96,8 @@ export function RecruitmentApplicationForm({
           </span>
         </label>
       </Card>
+
+      <TurnstileWidget onToken={setTurnstileToken} resetKey={turnstileResetKey} />
 
       <Button loading={pending} type="submit" variant="primary">
         {pending ? "Submitting..." : "Submit application"}

@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
+import { useState, useActionState } from "react";
 import { submitContactInquiryAction, type ContactInquiryActionState } from "@/app/contact/actions";
+import { TurnstileWidget } from "@/components/auth/turnstile-widget";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/form-controls";
@@ -10,9 +11,20 @@ const initialState: ContactInquiryActionState = {};
 
 export function ContactInquiryForm() {
   const [state, formAction, pending] = useActionState(submitContactInquiryAction, initialState);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+
+  // Each submission consumes the Turnstile token server-side. The action has
+  // already captured the token from the form data at dispatch time, so issue a
+  // fresh challenge immediately for the next attempt (mirrors auth-form.tsx).
+  const handleFormAction = (formData: FormData) => {
+    formAction(formData);
+    setTurnstileToken(null);
+    setTurnstileResetKey((key) => key + 1);
+  };
 
   return (
-    <form action={formAction} className="mt-6 space-y-4">
+    <form action={handleFormAction} className="mt-6 space-y-4">
       <Field htmlFor="contact-name" label="Name" required>
         <Input autoComplete="name" id="contact-name" maxLength={100} name="name" required />
       </Field>
@@ -33,6 +45,9 @@ export function ContactInquiryForm() {
         <label htmlFor="contact-website">Leave this field empty</label>
         <input autoComplete="off" id="contact-website" name="website" tabIndex={-1} />
       </div>
+
+      <TurnstileWidget onToken={setTurnstileToken} resetKey={turnstileResetKey} />
+      <input name="turnstile_token" type="hidden" value={turnstileToken ?? ""} />
 
       {state.error ? <Alert variant="error">{state.error}</Alert> : null}
       {state.success ? <Alert variant="success">{state.success}</Alert> : null}
