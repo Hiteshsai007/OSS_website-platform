@@ -55,7 +55,9 @@ describe("membership recruitment page", () => {
     mocks.rpc.mockImplementation(async (name: string) => ({
       data: name === "get_membership_recruitment_intake"
         ? [{ cycle_id: cycleId, can_apply: false, reason: "Your account is not currently eligible to apply. Contact an administrator." }]
-        : [{ application_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", cycle_id: cycleId, cycle_name: "Membership", cycle_status: "draft", status: "submitted", submitted_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", interview_at: null, interview_details: null, resume_path: null }],
+        : name === "get_recruitment_form_fields"
+          ? []
+          : [{ application_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", cycle_id: cycleId, cycle_name: "Membership", cycle_status: "draft", status: "submitted", submitted_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", interview_at: null, interview_details: null, resume_path: null }],
       error: null,
     }));
     render(await RecruitmentPage({ searchParams: Promise.resolve({}) }));

@@ -3,6 +3,7 @@ import {
   recruitmentApplicationSchema,
   recruitmentCycleSchema,
   recruitmentEvaluationInputSchema,
+  recruitmentFormFieldSchema,
 } from "./recruitment-schema";
 
 const validApplication = {
@@ -92,5 +93,41 @@ describe("recruitmentEvaluationInputSchema", () => {
       scores: { technical: 5 },
       notes: "",
     }).success).toBe(true);
+  });
+});
+
+describe("recruitmentFormFieldSchema", () => {
+  it("accepts configured questions with lowercase keys", () => {
+    expect(recruitmentFormFieldSchema.safeParse({
+      field_key: "portfolio_link",
+      label: "Portfolio link",
+      field_type: "text",
+      required: false,
+      position: 1,
+    }).success).toBe(true);
+  });
+
+  it("rejects malformed keys and unsupported types", () => {
+    expect(recruitmentFormFieldSchema.safeParse({
+      field_key: "Portfolio Link!",
+      label: "Portfolio link",
+      field_type: "text",
+      required: false,
+      position: 1,
+    }).success).toBe(false);
+    expect(recruitmentFormFieldSchema.safeParse({
+      field_key: "portfolio_link",
+      label: "Portfolio link",
+      field_type: "select",
+      required: false,
+      position: 1,
+    }).success).toBe(false);
+    expect(recruitmentFormFieldSchema.safeParse({
+      field_key: "portfolio_link",
+      label: "Portfolio link",
+      field_type: "text",
+      required: false,
+      position: 21,
+    }).success).toBe(false);
   });
 });

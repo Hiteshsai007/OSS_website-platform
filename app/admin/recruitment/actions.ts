@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   recruitmentCycleSchema,
   recruitmentEvaluationInputSchema,
+  recruitmentFormFieldSchema,
   recruitmentRubricDimensionSchema,
   recruitmentStatusSchema,
 } from "@/lib/recruitment-schema";
@@ -328,4 +329,61 @@ export async function replaceRecruitmentRubricAction(
 
   revalidatePath("/admin/recruitment");
   return { success: `Rubric saved with ${data} dimension${data === 1 ? "" : "s"}.` };
+}
+
+export async function replaceRecruitmentFormFieldsAction(
+  cycleId: string,
+  _previousState: RecruitmentAdminActionState,
+  formData: FormData,
+): Promise<RecruitmentAdminActionState> {
+  if (!uuidSchema.safeParse(cycleId).success) {
+    return { error: "Invalid recruitment cycle." };
+  }
+
+  let rawFields: unknown;
+  try {
+    rawFields = JSON.parse(formString(formData, "fields") || "[]");
+  } catch {
+    return { error: "Check the application form questions." };
+  }
+
+  const asObjects = Array.isArray(rawFields)
+    ? rawFields.map((entry, index) => {
+        const row = entry as { field_key?: string; label?: string; field_type?: string; required?: boolean };
+        return {
+          field_key: row.field_key ?? "",
+          label: row.label ?? "",
+          field_type: row.field_type === "textarea" ? "textarea" : "text",
+          required: row.required === true,
+          position: index + 1,
+        };
+      })
+    : [];
+  const parsed = z.array(recruitmentFormFieldSchema).safeParse(asObjects);
+  if (!parsed.success) {
+    return {
+      error:
+        parsed.error?.issues[0]?.message
+        ?? "Check the application form questions.",
+    };
+  }
+
+  const supabase = await requireRecruitmentManager();
+  const { data, error } = await supabase.rpc("replace_recruitment_form_fields", {
+    p_cycle_id: cycleId,
+    p_fields: parsed.data,
+  });
+  if (error) {
+    if (error.code === "42501" || error.code === "22023") {
+      return { error: error.message };
+    }
+    throw new Error(`Unable to save the application form questions: ${error.message}`);
+  }
+
+  revalidatePath("/admin/recruitment");
+  return {
+    success: parsed.data.length === 0
+      ? "Custom application questions removed."
+      : `Form saved with ${data} question${data === 1 ? "" : "s"}.`,
+  };
 }

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { recruitmentApplicationSchema } from "@/lib/recruitment-schema";
+import { recruitmentApplicationSchema, recruitmentCustomAnswersSchema } from "@/lib/recruitment-schema";
 import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
 import { issueFormSubmissionGrant, verifyFormCaptcha } from "@/lib/security/form-protection";
 
@@ -77,6 +77,17 @@ export async function submitRecruitmentApplicationAction(
     return { error: parsed.error.issues[0]?.message ?? "Check the application details and try again." };
   }
 
+  const customAnswers: Record<string, string> = {};
+  for (const [key, value] of formData.entries()) {
+    if (key.startsWith("custom_") && typeof value === "string") {
+      customAnswers[key.slice("custom_".length)] = value;
+    }
+  }
+  const parsedCustom = recruitmentCustomAnswersSchema.safeParse(customAnswers);
+  if (!parsedCustom.success) {
+    return { error: parsedCustom.error.issues[0]?.message ?? "Check the application details and try again." };
+  }
+
   const resumeValue = formData.get("resume");
   if (resumeValue !== null && typeof resumeValue !== "string" && !(resumeValue instanceof File)) {
     return { error: "Choose a PDF resume file." };
@@ -131,6 +142,7 @@ export async function submitRecruitmentApplicationAction(
     target_resume_path: resumePath,
     target_preferred_team: parsed.data.preferred_team,
     target_availability: parsed.data.availability,
+    target_custom_answers: parsedCustom.data,
   });
 
   if (error) {

@@ -134,3 +134,54 @@ describe("RecruitmentApplicationForm", () => {
     expect(screen.queryByText(/Selected:/)).toBeNull();
   });
 });
+
+describe("RecruitmentApplicationForm custom questions", () => {
+  beforeEach(() => {
+    submitRecruitmentApplicationAction.mockReset();
+    submitRecruitmentApplicationAction.mockResolvedValue({});
+  });
+
+  it("renders the configured questions and submits their answers", async () => {
+    render(
+      <RecruitmentApplicationForm
+        {...BASE_PROPS}
+        customFields={[
+          {
+            field_key: "portfolio_link",
+            label: "Portfolio link",
+            field_type: "text",
+            required: true,
+            position: 1,
+          },
+          {
+            field_key: "open_source_goal",
+            label: "Open source goal",
+            field_type: "textarea",
+            required: false,
+            position: 2,
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByLabelText("Portfolio link")).toBeInTheDocument();
+    expect(screen.getByLabelText("Open source goal (optional)")).toBeInTheDocument();
+
+    fillRequiredFields();
+    fireEvent.change(screen.getByLabelText("Portfolio link"), {
+      target: { value: "https://github.com/ada" },
+    });
+    fireEvent.change(screen.getByLabelText("Open source goal (optional)"), {
+      target: { value: "Build tooling." },
+    });
+
+    const { container } = render(<></>);
+    void container;
+    const form = document.querySelector("form")!;
+    fireEvent.submit(form);
+    await settleAction();
+
+    const [, formData] = submitRecruitmentApplicationAction.mock.calls[0];
+    expect(formData.get("custom_portfolio_link")).toBe("https://github.com/ada");
+    expect(formData.get("custom_open_source_goal")).toBe("Build tooling.");
+  });
+});

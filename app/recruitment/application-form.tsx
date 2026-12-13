@@ -10,6 +10,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Select, Textarea } from "@/components/ui/form-controls";
+import type { RecruitmentFormField } from "@/lib/recruitment-schema";
 
 const initialState: RecruitmentActionState = {};
 
@@ -36,12 +37,15 @@ const emptyFields = {
 export function RecruitmentApplicationForm({
   cycleId,
   applicantEmail,
+  customFields = [],
 }: {
   cycleId: string;
   applicantEmail: string;
+  customFields?: RecruitmentFormField[];
 }) {
   const [state, formAction, pending] = useActionState(submitRecruitmentApplicationAction, initialState);
   const [fields, setFields] = useState(emptyFields);
+  const [customValues, setCustomValues] = useState<Record<string, string>>({});
   const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
@@ -52,6 +56,10 @@ export function RecruitmentApplicationForm({
   // verification failed (CodeRabbit PR #130 review).
   const setField = (key: keyof typeof emptyFields) => (value: string) => {
     setFields((previous) => ({ ...previous, [key]: value }));
+  };
+
+  const setCustomValue = (key: string) => (value: string) => {
+    setCustomValues((previous) => ({ ...previous, [key]: value }));
   };
 
   const handleResumeChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -128,6 +136,30 @@ export function RecruitmentApplicationForm({
           <span className="block text-sm font-medium">Availability</span>
           <Textarea maxLength={2000} name="availability" onChange={(event) => setField("availability")(event.target.value)} required value={fields.availability} />
         </label>
+        {customFields.length > 0 && customFields.map((field) => (
+          field.field_type === "textarea" ? (
+            <label className="block space-y-1.5 sm:col-span-2" key={field.field_key}>
+              <span className="block text-sm font-medium">{field.label}{field.required ? "" : " (optional)"}</span>
+              <Textarea
+                maxLength={2000}
+                name={`custom_${field.field_key}`}
+                onChange={(event) => setCustomValue(field.field_key)(event.target.value)}
+                required={field.required}
+                value={customValues[field.field_key] ?? ""}
+              />
+            </label>
+          ) : (
+            <Field
+              key={field.field_key}
+              label={`${field.label}${field.required ? "" : " (optional)"}`}
+              maxLength={300}
+              name={`custom_${field.field_key}`}
+              onChange={setCustomValue(field.field_key)}
+              required={field.required}
+              value={customValues[field.field_key] ?? ""}
+            />
+          )
+        ))}
         <label className="block space-y-1.5 sm:col-span-2">
           <span className="block text-sm font-medium">Resume (optional PDF, up to 5 MB)</span>
           <input

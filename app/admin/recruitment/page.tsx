@@ -4,6 +4,7 @@ import {
   CreateRecruitmentCycleForm,
   RecruitmentCycleStatusControl,
   RecruitmentEvaluationForm,
+  FormFieldsEditorForm,
   PermitReapplicationForm,
   RecruitmentStatusControl,
   ReviewerAssignmentForm,
@@ -55,6 +56,14 @@ const rubricDimensionSchema = z.object({
   position: z.number().int(),
 });
 
+const formFieldSchema = z.object({
+  field_key: z.string(),
+  label: z.string(),
+  field_type: z.enum(["text", "textarea"]),
+  required: z.boolean(),
+  position: z.number().int(),
+});
+
 const rankingRowSchema = z.object({
   application_id: z.string().uuid(),
   applicant_name: z.string(),
@@ -99,6 +108,7 @@ const applicationSchema = z.object({
   resume_path: z.string().nullable(),
   preferred_team: z.string(),
   availability: z.string(),
+  custom_answers: z.record(z.string(), z.string()).default({}),
   status: recruitmentStatusSchema,
   assigned_reviewer_id: z.string().uuid().nullable(),
   assigned_reviewer_name: z.string().nullable(),
@@ -181,13 +191,15 @@ export default async function AdminRecruitmentPage({ searchParams }: AdminRecrui
   let applications: z.infer<typeof applicationSchema>[] = [];
   let rubric: z.infer<typeof rubricDimensionSchema>[] = [];
   let ranking: z.infer<typeof rankingRowSchema>[] = [];
+  let formFields: z.infer<typeof formFieldSchema>[] = [];
   if (selectedCycle) {
-    const [applicationsResult, rubricResult, rankingResult] = await Promise.all([
+    const [applicationsResult, rubricResult, rankingResult, formFieldsResult] = await Promise.all([
       supabase.rpc("list_recruitment_applications", {
         target_cycle_id: selectedCycle.cycle_id,
       }),
       supabase.rpc("get_recruitment_rubric", { p_cycle_id: selectedCycle.cycle_id }),
       supabase.rpc("rank_recruitment_applications", { p_cycle_id: selectedCycle.cycle_id }),
+      supabase.rpc("get_recruitment_form_fields", { p_cycle_id: selectedCycle.cycle_id }),
     ]);
     if (applicationsResult.error) {
       throw new Error(`Unable to load recruitment applications: ${applicationsResult.error.message}`);
@@ -198,9 +210,13 @@ export default async function AdminRecruitmentPage({ searchParams }: AdminRecrui
     if (rankingResult.error) {
       throw new Error(`Unable to load the recruitment ranking: ${rankingResult.error.message}`);
     }
+    if (formFieldsResult.error) {
+      throw new Error(`Unable to load the application form questions: ${formFieldsResult.error.message}`);
+    }
     applications = z.array(applicationSchema).parse(applicationsResult.data ?? []);
     rubric = z.array(rubricDimensionSchema).parse(rubricResult.data ?? []);
     ranking = z.array(rankingRowSchema).parse(rankingResult.data ?? []);
+    formFields = z.array(formFieldSchema).parse(formFieldsResult.data ?? []);
   }
 
   const applicationsWithResumeLinks = await Promise.all(applications.map(async (application) => {
@@ -270,9 +286,10 @@ export default async function AdminRecruitmentPage({ searchParams }: AdminRecrui
 
       {selectedCycle && (
         <section className="mt-8 grid gap-5 lg:grid-cols-2" aria-labelledby="recruitment-rubric-heading">
-          <div>
-            <h2 className="sr-only" id="recruitment-rubric-heading">Rubric configuration</h2>
+          <div className="space-y-5">
+            <h2 className="sr-only" id="recruitment-rubric-heading">Rubric and form configuration</h2>
             <RubricEditorForm cycleId={selectedCycle.cycle_id} rubric={rubric} />
+            <FormFieldsEditorForm cycleId={selectedCycle.cycle_id} formFields={formFields} />
           </div>
           <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
             <h3 className="text-sm font-semibold">Applicant ranking</h3>
@@ -337,6 +354,7 @@ export default async function AdminRecruitmentPage({ searchParams }: AdminRecrui
                   application={application}
                   canMakeFinalDecision={canMakeFinalDecision}
                   currentUserId={userResult.data.user.id}
+                  formFields={formFields}
                   reviewers={reviewers}
                   rubric={rubric}
                 />
@@ -355,12 +373,14 @@ function RecruitmentApplicationCard({
   application,
   canMakeFinalDecision,
   currentUserId,
+  formFields,
   reviewers,
   rubric,
 }: {
   application: AdminApplication;
   canMakeFinalDecision: boolean;
   currentUserId: string;
+  formFields: z.infer<typeof formFieldSchema>[];
   reviewers: z.infer<typeof reviewerSchema>[];
   rubric: z.infer<typeof rubricDimensionSchema>[];
 }) {
@@ -397,6 +417,13 @@ function RecruitmentApplicationCard({
         {application.semester && <Detail label="Semester" value={application.semester} />}
         <Detail label="Preferred team" value={application.preferred_team} />
         <Detail label="Availability" value={application.availability} />
+        {formFields.map((field) => (
+          <Detail
+            key={field.field_key}
+            label={field.label}
+            value={application.custom_answers[field.field_key] || "—"}
+          />
+        ))}
         {application.github_url && <ProfileLink label="GitHub" href={application.github_url} />}
         {application.linkedin_url && <ProfileLink label="LinkedIn" href={application.linkedin_url} />}
       </dl>

@@ -5,6 +5,7 @@ vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 vi.mock("@/lib/auth/require-recruitment-manager", () => ({ requireRecruitmentManager: mocks.manager, requireRecruitmentDecisionMaker: mocks.decider }));
 import {
   permitMembershipReapplicationAction,
+  replaceRecruitmentFormFieldsAction,
   replaceRecruitmentRubricAction,
   reviewRecruitmentApplicationAction,
   submitRecruitmentEvaluationAction,
@@ -118,6 +119,56 @@ describe("recruitment evaluation and rubric actions", () => {
     form.set("dimensions", "{not json");
     await expect(replaceRecruitmentRubricAction(applicationId, {}, form))
       .resolves.toEqual({ error: "Check the rubric dimensions." });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("recruitment application form questions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.manager.mockResolvedValue({ rpc: mocks.rpc });
+    mocks.rpc.mockResolvedValue({ data: 2, error: null });
+  });
+
+  it("replaces the per-cycle questions in order", async () => {
+    const form = new FormData();
+    form.set(
+      "fields",
+      JSON.stringify([
+        { field_key: "portfolio_link", label: "Portfolio link", field_type: "text", required: false },
+        { field_key: "open_source_goal", label: "Open source goal", field_type: "textarea", required: true },
+      ]),
+    );
+
+    await expect(replaceRecruitmentFormFieldsAction(applicationId, {}, form))
+      .resolves.toEqual({ success: "Form saved with 2 questions." });
+    expect(mocks.rpc).toHaveBeenCalledWith("replace_recruitment_form_fields", {
+      p_cycle_id: applicationId,
+      p_fields: [
+        { field_key: "portfolio_link", label: "Portfolio link", field_type: "text", required: false, position: 1 },
+        { field_key: "open_source_goal", label: "Open source goal", field_type: "textarea", required: true, position: 2 },
+      ],
+    });
+  });
+
+  it("clears the questions with an empty list", async () => {
+    mocks.rpc.mockResolvedValue({ data: 0, error: null });
+    const form = new FormData();
+    form.set("fields", "[]");
+
+    await expect(replaceRecruitmentFormFieldsAction(applicationId, {}, form))
+      .resolves.toEqual({ success: "Custom application questions removed." });
+    expect(mocks.rpc).toHaveBeenCalledWith("replace_recruitment_form_fields", {
+      p_cycle_id: applicationId,
+      p_fields: [],
+    });
+  });
+
+  it("rejects malformed question payloads", async () => {
+    const form = new FormData();
+    form.set("fields", "{not json");
+    await expect(replaceRecruitmentFormFieldsAction(applicationId, {}, form))
+      .resolves.toEqual({ error: "Check the application form questions." });
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 });
