@@ -34,6 +34,13 @@ insert into auth.users (
     'authenticated', 'authenticated', 'rr-applicant-two@example.test',
     crypt('temporary-test-password', gen_salt('bf')), now(),
     '{"provider":"email","providers":["email"]}', '{"full_name":"RR Applicant Two"}', now(), now()
+  ),
+  (
+    '56000000-0000-0000-0000-000000000005',
+    '00000000-0000-0000-0000-000000000000',
+    'authenticated', 'authenticated', 'rr-applicant-three@example.test',
+    crypt('temporary-test-password', gen_salt('bf')), now(),
+    '{"provider":"email","providers":["email"]}', '{"full_name":"RR Applicant Three"}', now(), now()
   );
 
 insert into public.leadership_assignments (user_id, role_id)
@@ -88,8 +95,8 @@ insert into public.recruitment_applications (
   (
     '32710000-0000-0000-0000-000000000003',
     '22710000-0000-0000-0000-000000000002',
-    '56000000-0000-0000-0000-000000000003',
-    'RR Applicant One', 'rr-applicant-one@example.test', 'external',
+    '56000000-0000-0000-0000-000000000005',
+    'RR Applicant Three', 'rr-applicant-three@example.test', 'external',
     '+1 555 555 0100', 'TypeScript', 'Open source', 'Sample project', 'Volunteer work',
     'I want to learn and contribute to open source.',
     'I can contribute to frontend features and documentation.',
