@@ -1,80 +1,13 @@
-"use client";
-
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { Fragment, type ReactNode } from "react";
+import { DashboardNavSidebar } from "@/components/dashboard/dashboard-nav-sidebar";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
-import { cn } from "@/components/ui/cn";
+import { getFooterSocialLinks } from "@/lib/social-links";
 
-const sidebarSections = [
-  {
-    heading: "Account & Authentication",
-    items: [
-      { label: "Dashboard index", href: "/dashboard" },
-      { label: "Profile & GitHub", href: "/dashboard/profile" },
-      { label: "Privacy & Security", href: "/dashboard/privacy" },
-      { label: "Two-factor auth", href: "/dashboard/security/mfa" },
-      { label: "Notifications", href: "/dashboard/settings" },
-    ],
-  },
-  {
-    heading: "Club Workspace",
-    items: [
-      { label: "Membership", href: "/dashboard/membership" },
-      { label: "My projects", href: "/dashboard/projects" },
-      { label: "Contributions", href: "/dashboard/contributions" },
-      { label: "Events", href: "/dashboard/events" },
-      { label: "Inbox", href: "/dashboard/notifications" },
-      { label: "Recruitment", href: "/recruitment" },
-    ],
-  },
-] as const;
+export { DashboardNavSidebar };
 
-export function DashboardNavSidebar() {
-  const pathname = usePathname() ?? "";
-
-  return (
-    <nav aria-label="Workspace navigation" className="space-y-5">
-      {sidebarSections.map((group) => (
-        <div
-          className="overflow-hidden rounded border border-border bg-surface"
-          key={group.heading}
-        >
-          <p className="border-b border-border bg-surface-elevated px-3 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-muted">
-            {group.heading}
-          </p>
-          <ul className="divide-y divide-border text-sm">
-            {group.items.map((item) => {
-              const active =
-                item.href === "/dashboard"
-                  ? pathname === "/dashboard"
-                  : pathname === item.href || pathname.startsWith(`${item.href}/`);
-              return (
-                <li key={item.href}>
-                  <Link
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "block px-3 py-2 text-[13px] transition-colors",
-                      active
-                        ? "bg-background font-semibold text-accent-fg border-l-2 border-l-accent-fg"
-                        : "text-foreground hover:bg-background/70",
-                    )}
-                    href={item.href}
-                  >
-                    {item.label}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
-    </nav>
-  );
-}
-
-export function DashboardShell({
+export async function DashboardShell({
   title,
   description,
   crumbLabel,
@@ -87,6 +20,7 @@ export function DashboardShell({
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  const socialLinks = await getFooterSocialLinks();
   const crumbs = [
     { label: "Home", href: "/" },
     { label: "Dashboard", href: "/dashboard" },
@@ -141,7 +75,7 @@ export function DashboardShell({
         </div>
       </main>
 
-      <SiteFooter />
+      <SiteFooter socialLinks={socialLinks} />
     </div>
   );
 }

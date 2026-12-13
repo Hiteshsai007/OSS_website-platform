@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { HomepageView } from "@/components/homepage/homepage-view";
 import { loadHomepageLiveData } from "@/lib/homepage/live-data";
+import { getFooterSocialLinks } from "@/lib/social-links";
 import {
   homepageContentSchema,
   parsedDefaultHomepageContent,
@@ -47,6 +48,7 @@ export default async function HomePage() {
       githubActivity={liveData.githubActivity}
       leaderboardEntries={liveData.leaderboardEntries}
       setupIssue={setupIssue}
+      socialLinks={await getFooterSocialLinks()}
       sponsors={liveData.sponsors}
       upcomingEvents={liveData.upcomingEvents}
     />

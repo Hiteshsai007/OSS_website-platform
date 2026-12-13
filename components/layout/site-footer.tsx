@@ -2,6 +2,10 @@ import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { GuestOnly } from "@/components/auth/guest-only";
 import { BrandLockup } from "@/components/brand/brand-lockup";
+import {
+  socialLinkPlatformLabels,
+  type PublicSocialLink,
+} from "@/lib/social-link-schema";
 
 const footerGroups = [
   {
@@ -29,12 +33,17 @@ const footerGroups = [
       ["Sponsors", "/sponsors"],
       ["Achievements", "/achievements"],
       ["Leaderboard", "/leaderboard"],
+      ["FAQs", "/faq"],
       ["Contact", "/contact"],
     ],
   },
 ] as const;
 
-export function SiteFooter() {
+export function SiteFooter({
+  socialLinks = [],
+}: {
+  socialLinks?: PublicSocialLink[];
+} = {}) {
   return (
     <footer className="mt-auto border-t border-border bg-surface">
       <div className="mx-auto grid max-w-6xl gap-10 px-5 py-12 sm:px-8 md:grid-cols-[1.5fr_repeat(3,1fr)]">
@@ -78,15 +87,29 @@ export function SiteFooter() {
       <div className="border-t border-border">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-5 text-xs text-muted sm:flex-row sm:items-center sm:justify-between sm:px-8">
           <p>Building and learning in the open · OSS Club SVIT</p>
-          <a
-            className="inline-flex min-h-10 w-fit items-center gap-1.5 transition-colors hover:text-foreground hover:underline sm:min-h-0"
-            href="https://github.com/Open-Source-Software-Club/OSS_website"
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            View the website source on GitHub
-            <ArrowUpRight aria-hidden="true" className="size-3.5" />
-          </a>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            {socialLinks.map((link) => (
+              <a
+                className="inline-flex min-h-10 w-fit items-center gap-1.5 transition-colors hover:text-foreground hover:underline sm:min-h-0"
+                href={link.url}
+                key={link.platform}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                {socialLinkPlatformLabels[link.platform]}
+                <ArrowUpRight aria-hidden="true" className="size-3.5" />
+              </a>
+            ))}
+            <a
+              className="inline-flex min-h-10 w-fit items-center gap-1.5 transition-colors hover:text-foreground hover:underline sm:min-h-0"
+              href="https://github.com/Open-Source-Software-Club/OSS_website"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              View the website source on GitHub
+              <ArrowUpRight aria-hidden="true" className="size-3.5" />
+            </a>
+          </div>
         </div>
       </div>
     </footer>

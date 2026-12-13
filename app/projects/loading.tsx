@@ -1,8 +1,10 @@
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { Skeleton } from "@/components/ui/skeleton";
+import { getFooterSocialLinks } from "@/lib/social-links";
 
-export default function ProjectsLoading() {
+export default async function ProjectsLoading() {
+  const socialLinks = await getFooterSocialLinks();
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader />
@@ -23,7 +25,7 @@ export default function ProjectsLoading() {
           </div>
         </div>
       </main>
-      <SiteFooter />
+      <SiteFooter socialLinks={socialLinks} />
     </div>
   );
 }

@@ -57,6 +57,9 @@ export function RouteErrorView({
           </Link>
         </div>
       </main>
+      {/* Error boundaries are always client components, so the server-loaded footer
+          social links cannot reach this tree. Icons appear again on the next
+          successful navigation; keep this footer link-free rather than fetching. */}
       <SiteFooter />
     </div>
   );

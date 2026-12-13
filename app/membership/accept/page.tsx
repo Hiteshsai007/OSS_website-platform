@@ -6,6 +6,7 @@ import { SiteHeader } from "@/components/layout/site-header";
 import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getFooterSocialLinks } from "@/lib/social-links";
 
 export const metadata: Metadata = {
   title: "Accept membership invitation",
@@ -126,7 +127,7 @@ export default async function AcceptMembershipInvitationPage({ searchParams }: A
       <main className="mx-auto flex w-full max-w-xl flex-1 items-center px-5 py-16 sm:px-8" id="main" tabIndex={-1}>
         <Card className="w-full sm:p-8">{content}</Card>
       </main>
-      <SiteFooter />
+      <SiteFooter socialLinks={await getFooterSocialLinks()} />
     </div>
   );
 }
