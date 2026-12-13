@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { recruitmentApplicationSchema } from "@/lib/recruitment-schema";
 import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
+import { issueFormSubmissionGrant, verifyFormCaptcha } from "@/lib/security/form-protection";
 
 export type RecruitmentActionState = {
   error?: string;
@@ -32,6 +33,13 @@ export async function submitRecruitmentApplicationAction(
   _previousState: RecruitmentActionState,
   formData: FormData,
 ): Promise<RecruitmentActionState> {
+  const captcha = await verifyFormCaptcha({
+    turnstileToken: formString(formData, "turnstile_token"),
+  });
+  if (!captcha.ok) {
+    return { error: captcha.reason };
+  }
+
   const supabase = await requireVerifiedUser();
   const { data: userResult, error: userError } = await supabase.auth.getUser();
   if (userError) {
@@ -93,6 +101,14 @@ export async function submitRecruitmentApplicationAction(
     if (uploadError) {
       throw new Error(`Unable to upload the private recruitment resume: ${uploadError.message}`);
     }
+  }
+
+  const grantIssued = await issueFormSubmissionGrant("recruitment", userResult.user.id);
+  if (!grantIssued) {
+    if (resumePath) {
+      await removeUploadedResume(supabase, resumePath);
+    }
+    return { error: "Security verification is unavailable right now. Please try again." };
   }
 
   const { data, error } = await supabase.rpc("submit_recruitment_application", {

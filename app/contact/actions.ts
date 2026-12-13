@@ -2,6 +2,7 @@
 
 import { contactInquirySchema } from "@/lib/contact-inquiry-schema";
 import { ContactInquiryEmailError, sendContactInquiryNotification } from "@/lib/email/contact-inquiry";
+import { issueFormSubmissionGrant, verifyFormCaptcha } from "@/lib/security/form-protection";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export type ContactInquiryActionState = {
@@ -20,6 +21,17 @@ export async function submitContactInquiryAction(
 ): Promise<ContactInquiryActionState> {
   if (formString(formData, "website")) {
     return { error: "We could not accept this request. Please try again." };
+  }
+
+  const captcha = await verifyFormCaptcha({
+    turnstileToken: formString(formData, "turnstile_token"),
+  });
+  if (!captcha.ok) {
+    return { error: captcha.reason };
+  }
+
+  if (!(await issueFormSubmissionGrant("contact"))) {
+    return { error: "Security verification is unavailable right now. Please try again." };
   }
 
   const parsed = contactInquirySchema.safeParse({

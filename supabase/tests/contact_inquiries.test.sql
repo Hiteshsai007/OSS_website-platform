@@ -1,7 +1,7 @@
 begin;
 \ir helpers/rbac-fixtures.inc
 
-select plan(12);
+select plan(18);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -29,6 +29,34 @@ select ok(
 );
 
 set local role anon;
+select throws_ok(
+  $$select public.submit_contact_inquiry(
+    'Website visitor',
+    'visitor@example.test',
+    'First contact',
+    'This call carries no server verification grant.'
+  )$$,
+  '22023',
+  'Complete the security verification and try again',
+  'the write boundary rejects submissions that skip the verified server path'
+);
+select ok(
+  not has_function_privilege('anon', 'public.issue_form_submission_grant(text,uuid)', 'EXECUTE'),
+  'anonymous callers cannot issue form submission grants'
+);
+select ok(
+  not has_function_privilege('authenticated', 'public.issue_form_submission_grant(text,uuid)', 'EXECUTE'),
+  'authenticated callers cannot issue form submission grants'
+);
+select ok(
+  has_function_privilege('service_role', 'public.issue_form_submission_grant(text,uuid)', 'EXECUTE'),
+  'only the trusted server path can issue form submission grants'
+);
+select ok(
+  not has_table_privilege('anon', 'public.form_submission_grants', 'INSERT'),
+  'form submission grants cannot be minted by direct table writes'
+);
+select pg_temp.test_issue_form_grant('contact', null);
 select lives_ok(
   $$select public.submit_contact_inquiry(
     'Website visitor',
@@ -42,6 +70,18 @@ select throws_ok(
   $$select public.submit_contact_inquiry(
     'Website visitor',
     'visitor@example.test',
+    'Reused proof',
+    'This submission tries to reuse a consumed verification grant.'
+  )$$,
+  '22023',
+  'Complete the security verification and try again',
+  'each verified submission consumes exactly one grant'
+);
+select pg_temp.test_issue_form_grant('contact', null);
+select throws_ok(
+  $$select public.submit_contact_inquiry(
+    'Website visitor',
+    'visitor@example.test',
     'Injected subject' || chr(10) || 'with a second line',
     'This message should be rejected.'
   )$$,
@@ -49,6 +89,7 @@ select throws_ok(
   'Enter a single-line subject using 3 to 150 characters',
   'the contact form rejects line breaks in email subjects'
 );
+select pg_temp.test_issue_form_grant('contact', null);
 select lives_ok(
   $$select public.submit_contact_inquiry(
     'Website visitor',
@@ -58,6 +99,7 @@ select lives_ok(
   )$$,
   'the public form allows a second inquiry within the rate window'
 );
+select pg_temp.test_issue_form_grant('contact', null);
 select lives_ok(
   $$select public.submit_contact_inquiry(
     'Website visitor',
@@ -67,6 +109,7 @@ select lives_ok(
   )$$,
   'the public form allows up to three inquiries in one hour'
 );
+select pg_temp.test_issue_form_grant('contact', null);
 select throws_ok(
   $$select public.submit_contact_inquiry(
     'Website visitor',
