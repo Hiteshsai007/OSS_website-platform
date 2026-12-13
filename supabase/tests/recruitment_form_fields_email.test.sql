@@ -150,6 +150,10 @@ select throws_ok(
 );
 
 -- Applicants answer the configured questions through the regular submission.
+-- Failed submissions roll the statement back, so one verified-path grant
+-- covers the rejected attempts and the successful application.
+select pg_temp.test_issue_form_grant('recruitment', '66000000-0000-0000-0000-000000000002'::uuid);
+
 select pg_temp.test_set_claims('request.jwt.claims',
   '{"sub":"66000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
   true
@@ -421,13 +425,13 @@ select is((select count(*) from leases), 1::bigint, 'the preserved job is claima
 
 update public.recruitment_interview_email_settings set collection_enabled = false where singleton;
 
+reset role;
+
 select is(
   (select count(*) from public.recruitment_interview_email_outbox where state = 'leased'),
   0::bigint,
   'disabling collection revokes outstanding leases'
 );
-
-reset role;
 
 update public.profiles set account_status = 'deleted'
 where id = '66000000-0000-0000-0000-000000000004';

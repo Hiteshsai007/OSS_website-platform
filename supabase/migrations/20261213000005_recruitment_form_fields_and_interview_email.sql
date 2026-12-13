@@ -201,6 +201,7 @@ declare
   actor_id uuid := (select auth.uid());
   actor_email text;
   application_id uuid;
+  consumed_grant_id uuid;
   v_form_fields jsonb;
   v_field record;
   v_value text;
@@ -208,7 +209,7 @@ declare
   v_custom jsonb := '{}'::jsonb;
 begin
   if auth.role() is distinct from 'authenticated' or actor_id is null then
-    raise exception 'A verified account is required to apply'
+    raise exception 'Sign in before submitting a recruitment application'
       using errcode = '42501';
   end if;
 
@@ -221,6 +222,23 @@ begin
   if actor_email is null then
     raise exception 'Verify your email address before applying'
       using errcode = '42501';
+  end if;
+
+  delete from public.form_submission_grants
+  where id = (
+    select grant_row.id
+    from public.form_submission_grants grant_row
+    where grant_row.purpose = 'recruitment'
+      and grant_row.user_id = actor_id
+      and grant_row.expires_at > now()
+    order by grant_row.created_at
+    limit 1
+  )
+  returning id into consumed_grant_id;
+
+  if consumed_grant_id is null then
+    raise exception 'Complete the security verification and try again'
+      using errcode = '22023';
   end if;
 
   if target_cycle_id is null
