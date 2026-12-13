@@ -3,6 +3,23 @@ import { cleanup, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { notFound } from "next/navigation";
+vi.mock("@/components/layout/page-shell", () => ({
+  PageShell: ({
+    title,
+    description,
+    children,
+  }: {
+    title: string;
+    description: string;
+    children?: ReactNode;
+  }) => (
+    <main>
+      <h1>{title}</h1>
+      <p>{description}</p>
+      {children}
+    </main>
+  ),
+}));
 import ProjectShortcutIssueDetailPage from "../../../../issues/[number]/page";
 import RepositoryIssueDetailPage from "./page";
 import { IssueListClient } from "@/components/issues/issue-list-client";

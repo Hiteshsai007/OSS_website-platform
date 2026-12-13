@@ -4,6 +4,7 @@ import { SiteHeader } from "@/components/layout/site-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { cn } from "@/components/ui/cn";
+import { getFooterSocialLinks } from "@/lib/social-links";
 
 const maxWidthClasses = {
   "5xl": "max-w-5xl",
@@ -11,7 +12,7 @@ const maxWidthClasses = {
   "7xl": "max-w-7xl",
 } as const;
 
-export function PageShell({
+export async function PageShell({
   title,
   description,
   eyebrow,
@@ -58,7 +59,7 @@ export function PageShell({
           />
         )}
       </main>
-      <SiteFooter />
+      <SiteFooter socialLinks={await getFooterSocialLinks()} />
     </div>
   );
 }

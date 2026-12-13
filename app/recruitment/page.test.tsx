@@ -1,10 +1,28 @@
 import { render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ createClient: vi.fn(), rpc: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: mocks.createClient }));
 vi.mock("@/app/dashboard/membership/recruitment-refresh", () => ({ RecruitmentRefresh: () => null }));
 vi.mock("@/app/recruitment/application-form", () => ({ RecruitmentApplicationForm: ({ cycleId }: { cycleId: string }) => <div>Application form: {cycleId}</div> }));
+vi.mock("@/components/layout/page-shell", () => ({
+  PageShell: ({
+    title,
+    description,
+    children,
+  }: {
+    title: string;
+    description: string;
+    children?: ReactNode;
+  }) => (
+    <main>
+      <h1>{title}</h1>
+      <p>{description}</p>
+      {children}
+    </main>
+  ),
+}));
 import RecruitmentPage from "./page";
 
 const cycleId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";

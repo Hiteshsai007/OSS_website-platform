@@ -6,8 +6,9 @@ import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { HeroGridIsland } from "@/components/motion/hero-grid-island";
 import { buttonClasses } from "@/components/ui/button";
+import { getFooterSocialLinks } from "@/lib/social-links";
 
-export function AuthCard({
+export async function AuthCard({
   eyebrow,
   title,
   description,
@@ -130,7 +131,7 @@ export function AuthCard({
           </aside>
         </div>
       </main>
-      <SiteFooter />
+      <SiteFooter socialLinks={await getFooterSocialLinks()} />
     </div>
   );
 }

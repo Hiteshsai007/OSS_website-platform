@@ -20,6 +20,7 @@ const availableTools = [
   ["Announcements", "/admin/announcements", ["announcements.manage", "announcements.approve"]],
   ["Sponsors", "/admin/sponsors", ["sponsors.manage", "sponsors.approve"]],
   ["Homepage content", "/admin/homepage", ["content.manage"]],
+  ["FAQs & social links", "/admin/content", ["content.manage"]],
   ["Platform settings", "/admin/settings", ["settings.manage"]],
 ] as const;
 
