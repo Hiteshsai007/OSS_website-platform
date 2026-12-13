@@ -38,7 +38,20 @@ as $$
       where u.id = p_user_id
         and u.email_confirmed_at is not null
     )
-    when p_audience = 'members' then public.is_active_member(p_user_id)
+    when p_audience = 'members' then exists (
+      -- Mirrors is_active_member(...) membership semantics for an explicit
+      -- user: is_active_member itself only answers for auth.uid() and cannot
+      -- evaluate arbitrary recipients.
+      select 1
+      from public.memberships m
+      join public.profiles p on p.id = m.user_id
+      where m.user_id = p_user_id
+        and p.account_status not in ('suspended', 'deleted')
+        and (
+          (m.status = 'active' and coalesce(m.expires_at, 'infinity'::timestamptz) > now())
+          or (m.status = 'expired' and m.grace_until > now())
+        )
+    )
     when p_audience = 'alumni' then exists (
       select 1
       from public.memberships m
