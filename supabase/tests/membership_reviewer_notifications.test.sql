@@ -1,4 +1,5 @@
 begin;
+\ir helpers/rbac-fixtures.inc
 select no_plan();
 -- President, Secretary, opted-out Secretary, suspended President, unverified
 -- President, unbound President, disconnected President, applicant, applicant
