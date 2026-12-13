@@ -1,7 +1,7 @@
 begin;
 \ir helpers/rbac-fixtures.inc
 
-select plan(55);
+select plan(56);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -122,6 +122,20 @@ select pg_temp.test_set_claims('request.jwt.claims',
 select throws_ok(
   $$select public.submit_recruitment_application(
     '22000000-0000-0000-0000-000000000001',
+    'Unverified Applicant', 'external', '', '', '', '', '+1 555 555 0100',
+    '', '', 'TypeScript', 'Open source', 'A sample project', 'Volunteer work',
+    'I want to learn and contribute to open source.',
+    'I can contribute to frontend features and documentation.',
+    null, 'Web development', 'Weekday evenings'
+  )$$,
+  '22023',
+  'Complete the security verification and try again',
+  'the write boundary rejects applications that skip the verified server path'
+);
+select pg_temp.test_issue_form_grant('recruitment', '21000000-0000-0000-0000-000000000004'::uuid);
+select throws_ok(
+  $$select public.submit_recruitment_application(
+    '22000000-0000-0000-0000-000000000001',
     'Test Applicant', 'svit_student', '', '', '', '', '+91 98765 43210',
     '', '', 'TypeScript', 'Open source', 'A sample project', 'Student project',
     'I want to learn and contribute to open source.',
@@ -133,6 +147,7 @@ select throws_ok(
   'SVIT applicants must provide student details'
 );
 
+select pg_temp.test_issue_form_grant('recruitment', '21000000-0000-0000-0000-000000000004'::uuid);
 select lives_ok(
   $$select public.submit_recruitment_application(
     '22000000-0000-0000-0000-000000000001',
@@ -155,6 +170,7 @@ select ok(
   'applicants cannot delete a resume after it is attached to an application'
 );
 
+select pg_temp.test_issue_form_grant('recruitment', '21000000-0000-0000-0000-000000000004'::uuid);
 select throws_ok(
   $$select public.submit_recruitment_application(
     '22000000-0000-0000-0000-000000000001',
@@ -189,6 +205,7 @@ select pg_temp.test_set_claims('request.jwt.claims',
   true
 );
 
+select pg_temp.test_issue_form_grant('recruitment', '21000000-0000-0000-0000-000000000005'::uuid);
 select lives_ok(
   $$select public.submit_recruitment_application(
     '22000000-0000-0000-0000-000000000001',

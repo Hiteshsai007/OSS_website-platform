@@ -14,6 +14,7 @@ create function pg_temp.application_for(target uuid) returns uuid language sql s
   select id from public.recruitment_applications where applicant_id=target order by created_at desc, id desc limit 1;
 $$;
 create function pg_temp.apply_for_membership() returns uuid language sql as $$
+  select pg_temp.test_issue_form_grant('recruitment', (select auth.uid()));
   select public.submit_recruitment_application(
     (select cycle_id from public.get_membership_recruitment_intake()),
     'Example Applicant', 'external', '', '', '', '', '+1 555 555 0100', '', '',
@@ -74,6 +75,7 @@ insert into public.recruitment_cycles(id, name, opens_on, closes_on, status) val
   ('ac000000-0000-0000-0000-000000000001', 'Legacy cycle', current_date, current_date + 30, 'open');
 set local role authenticated;
 select pg_temp.test_set_claims('request.jwt.claims','{"sub":"ab000000-0000-0000-0000-000000000004","role":"authenticated","aal":"aal1"}',true);
+select pg_temp.test_issue_form_grant('recruitment', 'ab000000-0000-0000-0000-000000000004');
 select throws_ok($$select public.submit_recruitment_application('ac000000-0000-0000-0000-000000000001',
   'Example Applicant', 'external', '', '', '', '', '+1 555 555 0100', '', '',
   'Testing', 'Open source', 'Test project', 'Volunteer experience',

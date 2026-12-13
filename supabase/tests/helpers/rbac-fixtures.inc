@@ -27,6 +27,19 @@ begin
   end loop;
 end;
 $$;
+-- Test-only fixture: mint a form_submission_grant the way the server actions do
+-- after CAPTCHA verification, so positive submit_* tests model the real flow.
+create or replace function pg_temp.test_issue_form_grant(p_purpose text, p_user_id uuid)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare granted_id uuid;
+begin
+  insert into public.form_submission_grants (purpose, user_id)
+  values (p_purpose, p_user_id)
+  returning id into granted_id;
+  return granted_id;
+end;
+$$;
+
 create or replace function pg_temp.test_set_claims(p_name text, p_value text, p_local boolean)
 returns text language plpgsql as $$
 declare value jsonb;

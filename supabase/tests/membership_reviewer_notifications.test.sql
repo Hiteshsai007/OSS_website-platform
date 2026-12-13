@@ -28,6 +28,7 @@ values ('da000000-0000-0000-0000-000000000003', 'recruitment', false, false)
 on conflict (user_id, category) do update set in_app_enabled = false;
 
 create function pg_temp.submit_application(cycle uuid) returns uuid language sql as $$
+  select pg_temp.test_issue_form_grant('recruitment', (select auth.uid()));
   select public.submit_recruitment_application(cycle, 'Test Applicant', 'external', '', '', '', '',
     '+1 555 555 0100', '', '', 'Testing', 'Open source', 'A project', 'Volunteer experience',
     'I want to contribute to the club.', 'I can help with testing and documentation.', null, 'Technology', 'Weekends');

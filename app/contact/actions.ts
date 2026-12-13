@@ -2,7 +2,7 @@
 
 import { contactInquirySchema } from "@/lib/contact-inquiry-schema";
 import { ContactInquiryEmailError, sendContactInquiryNotification } from "@/lib/email/contact-inquiry";
-import { verifyFormCaptcha } from "@/lib/security/form-protection";
+import { issueFormSubmissionGrant, verifyFormCaptcha } from "@/lib/security/form-protection";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export type ContactInquiryActionState = {
@@ -28,6 +28,10 @@ export async function submitContactInquiryAction(
   });
   if (!captcha.ok) {
     return { error: captcha.reason };
+  }
+
+  if (!(await issueFormSubmissionGrant("contact"))) {
+    return { error: "Security verification is unavailable right now. Please try again." };
   }
 
   const parsed = contactInquirySchema.safeParse({

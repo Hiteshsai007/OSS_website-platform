@@ -86,3 +86,31 @@ export async function verifyFormCaptcha({
 
   return { ok: true };
 }
+
+/**
+ * Mint a one-time write grant after CAPTCHA verification succeeds.
+ *
+ * `submit_contact_inquiry` and `submit_recruitment_application` remain
+ * executable by end-user roles (they must run under the caller's JWT), so the
+ * database write boundary itself rejects callers that never passed through a
+ * verified server action: each submit RPC consumes exactly one unexpired grant,
+ * and only the service role — i.e. this trusted server path — can issue them.
+ * A leftover grant after a post-captcha failure simply lets that same caller
+ * retry within the grant's short expiry; nothing else can read or reuse it.
+ */
+export async function issueFormSubmissionGrant(
+  purpose: "contact" | "recruitment",
+  userId?: string,
+): Promise<boolean> {
+  const client = createSupabaseSecretClient();
+  if (!client) {
+    return false;
+  }
+  const { data, error } = await client.rpc(
+    "issue_form_submission_grant",
+    purpose === "recruitment" && userId
+      ? { p_purpose: purpose, p_user_id: userId }
+      : { p_purpose: purpose },
+  );
+  return !error && typeof data === "string";
+}
