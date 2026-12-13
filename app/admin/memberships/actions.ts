@@ -229,10 +229,37 @@ export async function updateMembershipLifecycleSettingsAction(
     return { error: "Enter up to five unique reminder offsets between 1 and 180 days, separated by commas." };
   }
 
+  const renewalModel = formString(formData, "renewal_model").trim();
+  if (renewalModel !== "rolling" && renewalModel !== "academic_period") {
+    return { error: "Choose rolling or academic-period renewal." };
+  }
+  const termInput = formString(formData, "default_term_months").trim();
+  const termMonths = Number(termInput);
+  if (!/^\d+$/.test(termInput) || !Number.isInteger(termMonths) || termMonths < 1 || termMonths > 60) {
+    return { error: "Set a default membership term between 1 and 60 months." };
+  }
+  const monthInput = formString(formData, "academic_period_expires_month").trim();
+  const dayInput = formString(formData, "academic_period_expires_day").trim();
+  const academicMonth = monthInput ? Number(monthInput) : null;
+  const academicDay = dayInput ? Number(dayInput) : null;
+  if (renewalModel === "academic_period" && (academicMonth === null || academicDay === null)) {
+    return { error: "Set the academic period expiry month and day." };
+  }
+  if (
+    (academicMonth !== null && (!Number.isInteger(academicMonth) || academicMonth < 1 || academicMonth > 12))
+    || (academicDay !== null && (!Number.isInteger(academicDay) || academicDay < 1 || academicDay > 31))
+  ) {
+    return { error: "Set an academic period expiry month between 1 and 12 and a day between 1 and 31." };
+  }
+
   const supabase = await requireMembershipManager();
   const { data, error } = await supabase.rpc("update_membership_lifecycle_settings", {
     target_grace_period_days: graceDays,
     target_expiry_reminder_days: reminderDays,
+    target_renewal_model: renewalModel,
+    target_default_term_months: termMonths,
+    target_academic_period_expires_month: renewalModel === "academic_period" ? academicMonth : null,
+    target_academic_period_expires_day: renewalModel === "academic_period" ? academicDay : null,
   });
   if (error) {
     if (error.code === "42501" || error.code === "22023") {
@@ -263,13 +290,13 @@ export async function reviewMembershipRenewalAction(
 
   const expirationValue = formString(formData, "expiration_date");
   let expirationDate: string | null = null;
-  if (decision === "approve") {
+  if (decision === "approve" && expirationValue.trim() !== "") {
     const parsedDate = dateSchema.safeParse(expirationValue);
     if (!parsedDate.success) {
       return { error: parsedDate.error.issues[0]?.message ?? "Choose a valid expiration date." };
     }
     expirationDate = parsedDate.data;
-  } else if (expirationValue) {
+  } else if (decision !== "approve" && expirationValue) {
     return { error: "An expiration date is only used when approving a renewal." };
   }
 

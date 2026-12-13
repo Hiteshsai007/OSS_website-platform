@@ -60,6 +60,10 @@ const renewalRequestSchema = z.object({
 const lifecycleSettingsSchema = z.object({
   grace_period_days: z.number().int(),
   expiry_reminder_days: z.array(z.number().int()),
+  renewal_model: z.enum(["rolling", "academic_period"]),
+  default_term_months: z.number().int(),
+  academic_period_expires_month: z.number().int().nullable(),
+  academic_period_expires_day: z.number().int().nullable(),
   updated_at: z.string(),
 });
 
@@ -150,8 +154,12 @@ export default async function MembershipManagementPage({ searchParams }: Members
         </p>
         {permissions["settings.manage"] ? (
           <MembershipLifecycleSettingsForm
+            academicDay={lifecycleSettings?.academic_period_expires_day ?? null}
+            academicMonth={lifecycleSettings?.academic_period_expires_month ?? null}
+            defaultTermMonths={lifecycleSettings?.default_term_months ?? 12}
             expiryReminderDays={lifecycleSettings?.expiry_reminder_days ?? []}
             gracePeriodDays={lifecycleSettings?.grace_period_days ?? null}
+            renewalModel={lifecycleSettings?.renewal_model ?? "rolling"}
           />
         ) : (
           <p className="mt-3 text-sm text-[var(--muted)]">Only the President can change this policy.</p>
