@@ -73,12 +73,44 @@ export const recruitmentStatusSchema = z.enum([
   "rejected",
 ]);
 
-export const recruitmentEvaluationSchema = z.object({
-  technical_score: z.coerce.number().int().min(1).max(5),
-  problem_solving_score: z.coerce.number().int().min(1).max(5),
-  communication_score: z.coerce.number().int().min(1).max(5),
-  teamwork_score: z.coerce.number().int().min(1).max(5),
-  initiative_score: z.coerce.number().int().min(1).max(5),
-  availability_score: z.coerce.number().int().min(1).max(5),
+export const DEFAULT_RECRUITMENT_RUBRIC = [
+  { dimension_key: "technical", label: "Technical knowledge", position: 1 },
+  { dimension_key: "problem_solving", label: "Problem-solving", position: 2 },
+  { dimension_key: "communication", label: "Communication", position: 3 },
+  { dimension_key: "teamwork", label: "Teamwork", position: 4 },
+  { dimension_key: "initiative", label: "Initiative and learning", position: 5 },
+  { dimension_key: "availability", label: "Availability", position: 6 },
+] as const;
+
+export const recruitmentRubricDimensionSchema = z.object({
+  dimension_key: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
+  label: z.string().trim().min(1).max(120),
+  position: z.number().int().min(1).max(20),
+});
+
+export const recruitmentRecommendations = [
+  "strongly_recommended",
+  "recommended",
+  "neutral",
+  "not_recommended",
+] as const;
+
+export const recruitmentRecommendationLabels: Record<
+  (typeof recruitmentRecommendations)[number],
+  string
+> = {
+  strongly_recommended: "Strongly recommended",
+  recommended: "Recommended",
+  neutral: "Neutral",
+  not_recommended: "Not recommended",
+};
+
+export const recruitmentEvaluationInputSchema = z.object({
+  scores: z
+    .record(z.string(), z.coerce.number().int().min(1).max(5))
+    .refine((scores) => Object.keys(scores).length > 0, {
+      message: "Score every rubric dimension before submitting the evaluation.",
+    }),
+  recommendation: z.enum(recruitmentRecommendations).nullable().default(null),
   notes: z.string().trim().max(2000),
 });
