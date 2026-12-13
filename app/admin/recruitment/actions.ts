@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
   recruitmentCycleSchema,
-  recruitmentEvaluationSchema,
+  recruitmentEvaluationInputSchema,
+  recruitmentRubricDimensionSchema,
   recruitmentStatusSchema,
 } from "@/lib/recruitment-schema";
 import {
@@ -141,13 +142,16 @@ export async function submitRecruitmentEvaluationAction(
   if (!uuidSchema.safeParse(applicationId).success) {
     return { error: "Invalid recruitment application." };
   }
-  const parsed = recruitmentEvaluationSchema.safeParse({
-    technical_score: formString(formData, "technical_score"),
-    problem_solving_score: formString(formData, "problem_solving_score"),
-    communication_score: formString(formData, "communication_score"),
-    teamwork_score: formString(formData, "teamwork_score"),
-    initiative_score: formString(formData, "initiative_score"),
-    availability_score: formString(formData, "availability_score"),
+  const scores: Record<string, number> = {};
+  for (const [key, value] of formData.entries()) {
+    if (key.startsWith("score_") && typeof value === "string" && value.trim() !== "") {
+      scores[key.slice("score_".length)] = Number(value);
+    }
+  }
+  const recommendationValue = formString(formData, "recommendation");
+  const parsed = recruitmentEvaluationInputSchema.safeParse({
+    scores,
+    recommendation: recommendationValue === "" ? null : recommendationValue,
     notes: formString(formData, "notes"),
   });
   if (!parsed.success) {
@@ -157,13 +161,9 @@ export async function submitRecruitmentEvaluationAction(
   const supabase = await requireRecruitmentManager();
   const { data, error } = await supabase.rpc("submit_recruitment_evaluation", {
     target_application_id: applicationId,
-    target_technical_score: parsed.data.technical_score,
-    target_problem_solving_score: parsed.data.problem_solving_score,
-    target_communication_score: parsed.data.communication_score,
-    target_teamwork_score: parsed.data.teamwork_score,
-    target_initiative_score: parsed.data.initiative_score,
-    target_availability_score: parsed.data.availability_score,
-    target_notes: parsed.data.notes,
+    p_scores: parsed.data.scores,
+    p_recommendation: parsed.data.recommendation,
+    p_notes: parsed.data.notes,
   });
   if (error) {
     const expectedError = expectedRpcError(error);
@@ -275,4 +275,57 @@ export async function permitMembershipReapplicationAction(applicationId: string,
   revalidatePath("/admin/recruitment");
   revalidatePath("/recruitment");
   return { success: "The applicant may submit one new application." };
+}
+
+export async function replaceRecruitmentRubricAction(
+  cycleId: string,
+  _previousState: RecruitmentAdminActionState,
+  formData: FormData,
+): Promise<RecruitmentAdminActionState> {
+  if (!uuidSchema.safeParse(cycleId).success) {
+    return { error: "Invalid recruitment cycle." };
+  }
+
+  let rawDimensions: unknown;
+  try {
+    rawDimensions = JSON.parse(formString(formData, "dimensions") || "[]");
+  } catch {
+    return { error: "Check the rubric dimensions." };
+  }
+
+  const asObjects = Array.isArray(rawDimensions)
+    ? rawDimensions.map((entry, index) => {
+        const row = entry as { dimension_key?: string; label?: string };
+        return {
+          dimension_key: row.dimension_key ?? "",
+          label: row.label ?? "",
+          position: index + 1,
+        };
+      })
+    : [];
+  const parsed = z.array(recruitmentRubricDimensionSchema).safeParse(asObjects);
+  if (!parsed.success || parsed.data.length < 1) {
+    return {
+      error:
+        parsed.error?.issues[0]?.message
+        ?? "Add at least one rubric dimension with a key and a label.",
+    };
+  }
+
+  const supabase = await requireRecruitmentManager();
+  const { data, error } = await supabase.rpc("replace_recruitment_rubric", {
+    p_cycle_id: cycleId,
+    p_dimensions: parsed.data,
+  });
+  if (error) {
+    const expectedError = expectedRpcError(error);
+    if (expectedError) return { error: expectedError };
+    throw new Error(`Unable to replace recruitment rubric: ${error.message}`);
+  }
+  if (typeof data !== "number") {
+    throw new Error("Recruitment rubric was not saved.");
+  }
+
+  revalidatePath("/admin/recruitment");
+  return { success: `Rubric saved with ${data} dimension${data === 1 ? "" : "s"}.` };
 }

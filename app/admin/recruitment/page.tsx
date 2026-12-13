@@ -7,9 +7,13 @@ import {
   PermitReapplicationForm,
   RecruitmentStatusControl,
   ReviewerAssignmentForm,
+  RubricEditorForm,
 } from "@/app/admin/recruitment/recruitment-forms";
 import { requireRecruitmentManager } from "@/lib/auth/require-recruitment-manager";
-import { recruitmentStatusSchema } from "@/lib/recruitment-schema";
+import {
+  recruitmentRecommendationLabels,
+  recruitmentStatusSchema,
+} from "@/lib/recruitment-schema";
 
 export const instant = false;
 
@@ -33,14 +37,31 @@ const reviewerSchema = z.object({
 const evaluationSchema = z.object({
   reviewer_id: z.string().uuid(),
   reviewer_name: z.string().nullable(),
-  technical_score: z.number().int().min(1).max(5),
-  problem_solving_score: z.number().int().min(1).max(5),
-  communication_score: z.number().int().min(1).max(5),
-  teamwork_score: z.number().int().min(1).max(5),
-  initiative_score: z.number().int().min(1).max(5),
-  availability_score: z.number().int().min(1).max(5),
+  scores: z.record(z.string(), z.number()).default({}),
+  recommendation: z.string().nullable().default(null),
+  technical_score: z.number().int().min(1).max(5).nullable().default(null),
+  problem_solving_score: z.number().int().min(1).max(5).nullable().default(null),
+  communication_score: z.number().int().min(1).max(5).nullable().default(null),
+  teamwork_score: z.number().int().min(1).max(5).nullable().default(null),
+  initiative_score: z.number().int().min(1).max(5).nullable().default(null),
+  availability_score: z.number().int().min(1).max(5).nullable().default(null),
   notes: z.string(),
   submitted_at: z.string(),
+});
+
+const rubricDimensionSchema = z.object({
+  dimension_key: z.string(),
+  label: z.string(),
+  position: z.number().int(),
+});
+
+const rankingRowSchema = z.object({
+  application_id: z.string().uuid(),
+  applicant_name: z.string(),
+  status: z.string(),
+  average_score: z.number().nullable(),
+  evaluation_count: z.number().int(),
+  recommendations: z.record(z.string(), z.number()).default({}),
 });
 
 const historySchema = z.object({
@@ -158,14 +179,28 @@ export default async function AdminRecruitmentPage({ searchParams }: AdminRecrui
   const intakeId = z.array(z.object({ cycle_id: z.string().uuid() })).parse(intakeResult.data ?? [])[0]?.cycle_id;
   const selectedCycle = cycles.find((cycle) => cycle.cycle_id === params.cycle) ?? cycles.find((cycle) => cycle.cycle_id === intakeId) ?? cycles[0] ?? null;
   let applications: z.infer<typeof applicationSchema>[] = [];
+  let rubric: z.infer<typeof rubricDimensionSchema>[] = [];
+  let ranking: z.infer<typeof rankingRowSchema>[] = [];
   if (selectedCycle) {
-    const { data, error } = await supabase.rpc("list_recruitment_applications", {
-      target_cycle_id: selectedCycle.cycle_id,
-    });
-    if (error) {
-      throw new Error(`Unable to load recruitment applications: ${error.message}`);
+    const [applicationsResult, rubricResult, rankingResult] = await Promise.all([
+      supabase.rpc("list_recruitment_applications", {
+        target_cycle_id: selectedCycle.cycle_id,
+      }),
+      supabase.rpc("get_recruitment_rubric", { p_cycle_id: selectedCycle.cycle_id }),
+      supabase.rpc("rank_recruitment_applications", { p_cycle_id: selectedCycle.cycle_id }),
+    ]);
+    if (applicationsResult.error) {
+      throw new Error(`Unable to load recruitment applications: ${applicationsResult.error.message}`);
     }
-    applications = z.array(applicationSchema).parse(data ?? []);
+    if (rubricResult.error) {
+      throw new Error(`Unable to load the recruitment rubric: ${rubricResult.error.message}`);
+    }
+    if (rankingResult.error) {
+      throw new Error(`Unable to load the recruitment ranking: ${rankingResult.error.message}`);
+    }
+    applications = z.array(applicationSchema).parse(applicationsResult.data ?? []);
+    rubric = z.array(rubricDimensionSchema).parse(rubricResult.data ?? []);
+    ranking = z.array(rankingRowSchema).parse(rankingResult.data ?? []);
   }
 
   const applicationsWithResumeLinks = await Promise.all(applications.map(async (application) => {
@@ -233,6 +268,44 @@ export default async function AdminRecruitmentPage({ searchParams }: AdminRecrui
         )}
       </section>
 
+      {selectedCycle && (
+        <section className="mt-8 grid gap-5 lg:grid-cols-2" aria-labelledby="recruitment-rubric-heading">
+          <div>
+            <h2 className="sr-only" id="recruitment-rubric-heading">Rubric configuration</h2>
+            <RubricEditorForm cycleId={selectedCycle.cycle_id} rubric={rubric} />
+          </div>
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+            <h3 className="text-sm font-semibold">Applicant ranking</h3>
+            <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
+              Ordered by the average reviewer score; recommendation counts show each reviewer&apos;s explicit call.
+            </p>
+            {ranking.length === 0 ? (
+              <p className="mt-3 text-xs text-[var(--muted)]">No applications to rank yet.</p>
+            ) : (
+              <ol className="mt-3 space-y-2">
+                {ranking.map((row, index) => (
+                  <li className="rounded-lg border border-[var(--border)] p-3 text-xs" key={row.application_id}>
+                    <p className="font-semibold">
+                      {index + 1}. {row.applicant_name}
+                      <span className="ml-2 font-normal text-[var(--muted)]">
+                        {row.average_score === null ? "Not yet scored" : `Average ${row.average_score}/5`} · {row.evaluation_count} evaluation{row.evaluation_count === 1 ? "" : "s"}
+                      </span>
+                    </p>
+                    {Object.keys(row.recommendations).length > 0 && (
+                      <p className="mt-1 text-[var(--muted)]">
+                        {Object.entries(row.recommendations)
+                          .map(([key, count]) => `${recruitmentRecommendationLabels[key as keyof typeof recruitmentRecommendationLabels] ?? key}: ${count}`)
+                          .join(" · ")}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        </section>
+      )}
+
       <section className="mt-8" aria-labelledby="recruitment-applications-heading">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -265,6 +338,7 @@ export default async function AdminRecruitmentPage({ searchParams }: AdminRecrui
                   canMakeFinalDecision={canMakeFinalDecision}
                   currentUserId={userResult.data.user.id}
                   reviewers={reviewers}
+                  rubric={rubric}
                 />
               </li>
             ))}
@@ -282,11 +356,13 @@ function RecruitmentApplicationCard({
   canMakeFinalDecision,
   currentUserId,
   reviewers,
+  rubric,
 }: {
   application: AdminApplication;
   canMakeFinalDecision: boolean;
   currentUserId: string;
   reviewers: z.infer<typeof reviewerSchema>[];
+  rubric: z.infer<typeof rubricDimensionSchema>[];
 }) {
   const evaluationCount = application.evaluations.length;
   const myEvaluation = application.evaluations.find((evaluation) => evaluation.reviewer_id === currentUserId);
@@ -417,6 +493,7 @@ function RecruitmentApplicationCard({
           <RecruitmentEvaluationForm
             applicationId={application.application_id}
             evaluation={myEvaluation}
+            rubric={rubric}
           />
         </section>
       )}
@@ -430,8 +507,20 @@ function RecruitmentApplicationCard({
             {application.evaluations.map((evaluation) => (
               <li className="rounded-lg border border-[var(--border)] p-4" key={evaluation.reviewer_id}>
                 <p className="text-sm font-semibold">{evaluation.reviewer_name || "Reviewer"}</p>
+                {evaluation.recommendation && (
+                  <p className="mt-1 text-xs font-medium text-[#56d364]">
+                    {recruitmentRecommendationLabels[evaluation.recommendation as keyof typeof recruitmentRecommendationLabels] ?? evaluation.recommendation}
+                  </p>
+                )}
                 <p className="mt-2 text-xs leading-5 text-[var(--muted)]">
-                  Technical {evaluation.technical_score}/5 · Problem-solving {evaluation.problem_solving_score}/5 · Communication {evaluation.communication_score}/5 · Teamwork {evaluation.teamwork_score}/5 · Initiative {evaluation.initiative_score}/5 · Availability {evaluation.availability_score}/5
+                  {Object.keys(evaluation.scores).length > 0
+                    ? Object.entries(evaluation.scores)
+                        .map(([key, value]) => {
+                          const label = rubric.find((dimension) => dimension.dimension_key === key)?.label ?? key;
+                          return `${label} ${value}/5`;
+                        })
+                        .join(" · ")
+                    : `Technical ${evaluation.technical_score}/5 · Problem-solving ${evaluation.problem_solving_score}/5 · Communication ${evaluation.communication_score}/5 · Teamwork ${evaluation.teamwork_score}/5 · Initiative ${evaluation.initiative_score}/5 · Availability ${evaluation.availability_score}/5`}
                 </p>
                 {evaluation.notes && <p className="mt-2 whitespace-pre-wrap text-sm">{evaluation.notes}</p>}
               </li>

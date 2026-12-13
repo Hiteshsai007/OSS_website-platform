@@ -1,15 +1,21 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import {
   assignRecruitmentReviewerAction,
   createRecruitmentCycleAction,
+  replaceRecruitmentRubricAction,
   reviewRecruitmentApplicationAction,
   permitMembershipReapplicationAction,
   setRecruitmentCycleStatusAction,
   submitRecruitmentEvaluationAction,
   type RecruitmentAdminActionState,
 } from "@/app/admin/recruitment/actions";
+import {
+  DEFAULT_RECRUITMENT_RUBRIC,
+  recruitmentRecommendationLabels,
+  recruitmentRecommendations,
+} from "@/lib/recruitment-schema";
 
 const initialState: RecruitmentAdminActionState = {};
 const inputClass = "mt-2 h-10 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 text-sm";
@@ -173,32 +179,30 @@ export function RecruitmentStatusControl({
 export function RecruitmentEvaluationForm({
   applicationId,
   evaluation,
+  rubric,
 }: {
   applicationId: string;
   evaluation?: RecruitmentEvaluation;
+  rubric: { dimension_key: string; label: string }[];
 }) {
   const action = submitRecruitmentEvaluationAction.bind(null, applicationId);
   const [state, formAction, pending] = useActionState(action, initialState);
-  const fields = [
-    ["technical_score", "Technical knowledge"],
-    ["problem_solving_score", "Problem-solving"],
-    ["communication_score", "Communication"],
-    ["teamwork_score", "Teamwork"],
-    ["initiative_score", "Initiative and learning"],
-    ["availability_score", "Availability"],
-  ] as const;
+  const dimensions = rubric.length > 0 ? rubric : DEFAULT_RECRUITMENT_RUBRIC.map((entry) => ({
+    dimension_key: entry.dimension_key,
+    label: entry.label,
+  }));
 
   return (
     <form action={formAction} className="mt-4 rounded-lg border border-[var(--border)] p-4">
       <h4 className="font-semibold">Reviewer evaluation</h4>
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {fields.map(([name, label]) => (
-          <label className="text-xs font-medium" key={name}>
+        {dimensions.map(({ dimension_key: key, label }) => (
+          <label className="text-xs font-medium" key={key}>
             {label} (1–5)
             <select
               className={inputClass}
-              defaultValue={String(evaluation?.[name] ?? 3)}
-              name={name}
+              defaultValue={String(evaluation?.scores?.[key] ?? 3)}
+              name={`score_${key}`}
               required
             >
               {[1, 2, 3, 4, 5].map((score) => (
@@ -208,6 +212,21 @@ export function RecruitmentEvaluationForm({
           </label>
         ))}
       </div>
+      <label className="mt-3 block text-sm font-medium">
+        Recommendation
+        <select
+          className={inputClass}
+          defaultValue={evaluation?.recommendation ?? ""}
+          name="recommendation"
+        >
+          <option value="">No recommendation</option>
+          {recruitmentRecommendations.map((value) => (
+            <option key={value} value={value}>
+              {recruitmentRecommendationLabels[value]}
+            </option>
+          ))}
+        </select>
+      </label>
       <label className="mt-3 block text-sm font-medium">
         Notes
         <textarea className={textAreaClass} defaultValue={evaluation?.notes ?? ""} maxLength={2000} name="notes" />
@@ -227,15 +246,99 @@ export function RecruitmentEvaluationForm({
 export type RecruitmentEvaluation = {
   reviewer_id: string;
   reviewer_name: string | null;
-  technical_score: number;
-  problem_solving_score: number;
-  communication_score: number;
-  teamwork_score: number;
-  initiative_score: number;
-  availability_score: number;
+  scores: Record<string, number>;
+  recommendation: string | null;
+  technical_score: number | null;
+  problem_solving_score: number | null;
+  communication_score: number | null;
+  teamwork_score: number | null;
+  initiative_score: number | null;
+  availability_score: number | null;
   notes: string;
   submitted_at: string;
 };
+
+type RubricDimensionRow = { dimension_key: string; label: string };
+
+export function RubricEditorForm({
+  cycleId,
+  rubric,
+}: {
+  cycleId: string;
+  rubric: RubricDimensionRow[];
+}) {
+  const action = replaceRecruitmentRubricAction.bind(null, cycleId);
+  const [state, formAction, pending] = useActionState(action, initialState);
+  const [rows, setRows] = useState<RubricDimensionRow[]>(
+    rubric.length > 0 ? rubric : [{ dimension_key: "", label: "" }],
+  );
+
+  return (
+    <form action={formAction} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+      <h3 className="text-sm font-semibold">Evaluation rubric</h3>
+      <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
+        Dimension keys are lowercase identifiers used to store scores; labels are shown to reviewers.
+        Leave this list as-is to keep the six built-in dimensions.
+      </p>
+      <input name="dimensions" type="hidden" value={JSON.stringify(rows)} />
+      <div className="mt-3 space-y-2">
+        {rows.map((row, index) => (
+          <div className="flex flex-wrap items-center gap-2" key={index}>
+            <input
+              aria-label={`Rubric dimension key ${index + 1}`}
+              className="h-9 w-44 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-xs"
+              maxLength={40}
+              onChange={(event) => {
+                const next = [...rows];
+                next[index] = { ...next[index], dimension_key: event.target.value };
+                setRows(next);
+              }}
+              placeholder="dimension_key"
+              value={row.dimension_key}
+            />
+            <input
+              aria-label={`Rubric dimension label ${index + 1}`}
+              className="h-9 flex-1 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-xs"
+              maxLength={120}
+              onChange={(event) => {
+                const next = [...rows];
+                next[index] = { ...next[index], label: event.target.value };
+                setRows(next);
+              }}
+              placeholder="Label shown to reviewers"
+              value={row.label}
+            />
+            <button
+              className="rounded-md border border-[var(--border)] px-2 py-1.5 text-xs hover:bg-[var(--background)]"
+              onClick={() => setRows(rows.filter((_, rowIndex) => rowIndex !== index))}
+              type="button"
+            >
+              Remove
+            </button>
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          className="rounded-md border border-[var(--border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--background)]"
+          disabled={rows.length >= 20}
+          onClick={() => setRows([...rows, { dimension_key: "", label: "" }])}
+          type="button"
+        >
+          Add dimension
+        </button>
+        <button
+          className="rounded-md bg-[#1f6f3a] px-3 py-2 text-xs font-semibold text-white hover:bg-[#238636] disabled:opacity-60"
+          disabled={pending}
+          type="submit"
+        >
+          {pending ? "Saving..." : "Save rubric"}
+        </button>
+      </div>
+      <ActionMessage state={state} className="mt-2" />
+    </form>
+  );
+}
 
 function ActionMessage({
   state,

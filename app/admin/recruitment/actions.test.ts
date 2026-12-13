@@ -3,7 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ rpc: vi.fn(), manager: vi.fn(), decider: vi.fn(), revalidate: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 vi.mock("@/lib/auth/require-recruitment-manager", () => ({ requireRecruitmentManager: mocks.manager, requireRecruitmentDecisionMaker: mocks.decider }));
-import { permitMembershipReapplicationAction, reviewRecruitmentApplicationAction } from "./actions";
+import {
+  permitMembershipReapplicationAction,
+  replaceRecruitmentRubricAction,
+  reviewRecruitmentApplicationAction,
+  submitRecruitmentEvaluationAction,
+} from "./actions";
 
 const applicationId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
@@ -51,5 +56,68 @@ describe("recruitment membership decisions", () => {
     mocks.rpc.mockResolvedValue({ data: null, error: { code: "22023", message: "Existing membership cannot be activated through recruitment" } });
     const form = new FormData(); form.set("status", "selected"); form.set("membership_expiration_date", "2099-12-31");
     expect(await reviewRecruitmentApplicationAction(applicationId, {}, form)).toEqual({ error: "Existing membership cannot be activated through recruitment" });
+  });
+});
+
+describe("recruitment evaluation and rubric actions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.manager.mockResolvedValue({ rpc: mocks.rpc });
+    mocks.rpc.mockResolvedValue({ data: true, error: null });
+  });
+
+  it("submits rubric-keyed scores with the explicit recommendation", async () => {
+    const form = new FormData();
+    form.set("score_portfolio", "4");
+    form.set("score_culture_fit", "5");
+    form.set("recommendation", "strongly_recommended");
+    form.set("notes", "Strong portfolio.");
+
+    await expect(submitRecruitmentEvaluationAction(applicationId, {}, form))
+      .resolves.toEqual({ success: "Evaluation saved." });
+    expect(mocks.rpc).toHaveBeenCalledWith("submit_recruitment_evaluation", {
+      target_application_id: applicationId,
+      p_scores: { portfolio: 4, culture_fit: 5 },
+      p_recommendation: "strongly_recommended",
+      p_notes: "Strong portfolio.",
+    });
+  });
+
+  it("rejects evaluations without any scores", async () => {
+    await expect(submitRecruitmentEvaluationAction(applicationId, {}, new FormData()))
+      .resolves.toEqual({
+        error: "Score every rubric dimension before submitting the evaluation.",
+      });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("replaces the rubric with ordered dimensions", async () => {
+    mocks.rpc.mockResolvedValue({ data: 2, error: null });
+    const form = new FormData();
+    form.set(
+      "dimensions",
+      JSON.stringify([
+        { dimension_key: "portfolio", label: "Portfolio" },
+        { dimension_key: "culture_fit", label: "Culture fit" },
+      ]),
+    );
+
+    await expect(replaceRecruitmentRubricAction(applicationId, {}, form))
+      .resolves.toEqual({ success: "Rubric saved with 2 dimensions." });
+    expect(mocks.rpc).toHaveBeenCalledWith("replace_recruitment_rubric", {
+      p_cycle_id: applicationId,
+      p_dimensions: [
+        { dimension_key: "portfolio", label: "Portfolio", position: 1 },
+        { dimension_key: "culture_fit", label: "Culture fit", position: 2 },
+      ],
+    });
+  });
+
+  it("rejects malformed rubric payloads", async () => {
+    const form = new FormData();
+    form.set("dimensions", "{not json");
+    await expect(replaceRecruitmentRubricAction(applicationId, {}, form))
+      .resolves.toEqual({ error: "Check the rubric dimensions." });
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 });

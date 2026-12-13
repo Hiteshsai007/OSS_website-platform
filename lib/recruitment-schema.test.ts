@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   recruitmentApplicationSchema,
   recruitmentCycleSchema,
-  recruitmentEvaluationSchema,
+  recruitmentEvaluationInputSchema,
 } from "./recruitment-schema";
 
 const validApplication = {
@@ -65,25 +65,32 @@ describe("recruitmentCycleSchema", () => {
   });
 });
 
-describe("recruitmentEvaluationSchema", () => {
+describe("recruitmentEvaluationInputSchema", () => {
   it("enforces rubric scores in the one-to-five range", () => {
-    expect(recruitmentEvaluationSchema.safeParse({
-      technical_score: "5",
-      problem_solving_score: "4",
-      communication_score: "4",
-      teamwork_score: "5",
-      initiative_score: "3",
-      availability_score: "4",
+    expect(recruitmentEvaluationInputSchema.safeParse({
+      scores: { technical: "5", problem_solving: "4", teamwork: "3" },
+      recommendation: "recommended",
       notes: "",
     }).success).toBe(true);
-    expect(recruitmentEvaluationSchema.safeParse({
-      technical_score: "6",
-      problem_solving_score: "4",
-      communication_score: "4",
-      teamwork_score: "5",
-      initiative_score: "3",
-      availability_score: "4",
+    expect(recruitmentEvaluationInputSchema.safeParse({
+      scores: { technical: "6", problem_solving: "4" },
       notes: "",
     }).success).toBe(false);
+  });
+
+  it("rejects empty score sets and unsupported recommendations", () => {
+    expect(recruitmentEvaluationInputSchema.safeParse({
+      scores: {},
+      notes: "",
+    }).success).toBe(false);
+    expect(recruitmentEvaluationInputSchema.safeParse({
+      scores: { technical: 5 },
+      recommendation: "maybe",
+      notes: "",
+    }).success).toBe(false);
+    expect(recruitmentEvaluationInputSchema.safeParse({
+      scores: { technical: 5 },
+      notes: "",
+    }).success).toBe(true);
   });
 });

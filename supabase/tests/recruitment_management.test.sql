@@ -470,7 +470,8 @@ select lives_ok(
     (select application_id
      from public.list_recruitment_applications('22000000-0000-0000-0000-000000000001')
      where applicant_email = 'recruitment-applicant@example.test'),
-    5::smallint, 4::smallint, 4::smallint, 5::smallint, 4::smallint, 3::smallint,
+    '{"technical":5,"problem_solving":4,"communication":4,"teamwork":5,"initiative":4,"availability":3}'::jsonb,
+    null,
     'Strong problem-solving and collaboration.'
   )$$,
   'the assigned reviewer can submit a scored evaluation'
@@ -589,7 +590,7 @@ select ok(not has_function_privilege('authenticated', 'public.rbac_github_eligib
   'the prospective role helper is not exposed to clients');
 select set_config('test.assigned_application', (select application_id::text from public.list_recruitment_applications('22000000-0000-0000-0000-000000000001') where applicant_email='recruitment-external@example.test'), true);
 select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"21000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}', true);
-select throws_ok($$select public.submit_recruitment_evaluation(current_setting('test.assigned_application')::uuid, 5::smallint, 5::smallint, 5::smallint, 5::smallint, 5::smallint, 5::smallint, '')$$,
+select throws_ok($$select public.submit_recruitment_evaluation(current_setting('test.assigned_application')::uuid, '{"technical":5,"problem_solving":5,"communication":5,"teamwork":5,"initiative":5,"availability":5}'::jsonb, null, '')$$,
   '42501', 'Recruitment-management permission is required', 'assignment does not grant review access without a verified GitHub session');
 
 select * from finish();
