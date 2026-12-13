@@ -114,3 +114,27 @@ export const recruitmentEvaluationInputSchema = z.object({
   recommendation: z.enum(recruitmentRecommendations).nullable().default(null),
   notes: z.string().trim().max(2000),
 });
+
+export const recruitmentFormFieldSchema = z.object({
+  field_key: z
+    .string()
+    .trim()
+    .regex(/^[a-z][a-z0-9_]{0,39}$/, "Question keys are lowercase identifiers."),
+  label: z
+    .string()
+    .trim()
+    .min(1, "Add a question label.")
+    .max(120, "Question labels must be 120 characters or fewer."),
+  field_type: z.enum(["text", "textarea"]),
+  required: z.boolean(),
+  position: z.number().int().min(1).max(20),
+});
+
+export type RecruitmentFormField = z.infer<typeof recruitmentFormFieldSchema>;
+
+export const recruitmentCustomAnswersSchema = z.record(
+  z.string(),
+  z
+    .string()
+    .max(2000, "Custom application answers must be text within the allowed length."),
+);

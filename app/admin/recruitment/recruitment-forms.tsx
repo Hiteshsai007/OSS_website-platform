@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import {
   assignRecruitmentReviewerAction,
   createRecruitmentCycleAction,
+  replaceRecruitmentFormFieldsAction,
   replaceRecruitmentRubricAction,
   reviewRecruitmentApplicationAction,
   permitMembershipReapplicationAction,
@@ -367,4 +368,109 @@ export function PermitReapplicationForm({ applicationId }: { applicationId: stri
     </button>
     <ActionMessage state={state} className="mt-2" />
   </form>;
+}
+
+type FormFieldRow = { field_key: string; label: string; field_type: string; required: boolean };
+
+export function FormFieldsEditorForm({
+  cycleId,
+  formFields,
+}: {
+  cycleId: string;
+  formFields: FormFieldRow[];
+}) {
+  const action = replaceRecruitmentFormFieldsAction.bind(null, cycleId);
+  const [state, formAction, pending] = useActionState(action, initialState);
+  const [rows, setRows] = useState<FormFieldRow[]>(formFields);
+
+  return (
+    <form action={formAction} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+      <h3 className="text-sm font-semibold">Application form questions</h3>
+      <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
+        Extra questions asked on this cycle&apos;s application form, on top of the standard fields.
+        Save an empty list to remove them.
+      </p>
+      <input name="fields" type="hidden" value={JSON.stringify(rows)} />
+      <div className="mt-3 space-y-2">
+        {rows.map((row, index) => (
+          <div className="flex flex-wrap items-center gap-2" key={index}>
+            <input
+              aria-label={`Question key ${index + 1}`}
+              className="h-9 w-40 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-xs"
+              maxLength={40}
+              onChange={(event) => {
+                const next = [...rows];
+                next[index] = { ...next[index], field_key: event.target.value };
+                setRows(next);
+              }}
+              placeholder="question_key"
+              value={row.field_key}
+            />
+            <input
+              aria-label={`Question label ${index + 1}`}
+              className="h-9 min-w-40 flex-1 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-xs"
+              maxLength={120}
+              onChange={(event) => {
+                const next = [...rows];
+                next[index] = { ...next[index], label: event.target.value };
+                setRows(next);
+              }}
+              placeholder="Label shown to applicants"
+              value={row.label}
+            />
+            <select
+              aria-label={`Question type ${index + 1}`}
+              className="h-9 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 text-xs"
+              onChange={(event) => {
+                const next = [...rows];
+                next[index] = { ...next[index], field_type: event.target.value };
+                setRows(next);
+              }}
+              value={row.field_type}
+            >
+              <option value="text">Short text</option>
+              <option value="textarea">Long text</option>
+            </select>
+            <label className="flex items-center gap-1 text-xs">
+              <input
+                checked={row.required}
+                onChange={(event) => {
+                  const next = [...rows];
+                  next[index] = { ...next[index], required: event.target.checked };
+                  setRows(next);
+                }}
+                type="checkbox"
+              />
+              Required
+            </label>
+            <button
+              className="rounded-md border border-[var(--border)] px-2 py-1.5 text-xs hover:bg-[var(--background)]"
+              onClick={() => setRows(rows.filter((_, rowIndex) => rowIndex !== index))}
+              type="button"
+            >
+              Remove
+            </button>
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          className="rounded-md border border-[var(--border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--background)]"
+          disabled={rows.length >= 20}
+          onClick={() => setRows([...rows, { field_key: "", label: "", field_type: "text", required: false }])}
+          type="button"
+        >
+          Add question
+        </button>
+        <button
+          className="rounded-md bg-[#1f6f3a] px-3 py-2 text-xs font-semibold text-white hover:bg-[#238636] disabled:opacity-60"
+          disabled={pending}
+          type="submit"
+        >
+          {pending ? "Saving..." : "Save questions"}
+        </button>
+      </div>
+      <ActionMessage state={state} className="mt-2" />
+    </form>
+  );
 }

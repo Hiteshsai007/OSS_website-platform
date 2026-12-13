@@ -23,6 +23,14 @@ const intakeSchema = z.object({
   reason: z.string().nullable(),
 });
 
+const formFieldSchema = z.object({
+  field_key: z.string(),
+  label: z.string(),
+  field_type: z.enum(["text", "textarea"]),
+  required: z.boolean(),
+  position: z.number().int(),
+});
+
 const applicationSchema = z.object({
   application_id: z.string().uuid(),
   cycle_id: z.string().uuid(),
@@ -155,6 +163,13 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
 
   const intake = z.array(intakeSchema).parse(cycleResult.data ?? [])[0] ?? null;
   const applications = z.array(applicationSchema).parse(applicationsResult.data ?? []);
+  const formFieldsResult = intake
+    ? await supabase.rpc("get_recruitment_form_fields", { p_cycle_id: intake.cycle_id })
+    : null;
+  if (formFieldsResult?.error) {
+    throw new Error(`Unable to load the application form questions: ${formFieldsResult.error.message}`);
+  }
+  const customFields = z.array(formFieldSchema).parse(formFieldsResult?.data ?? []);
   const applicationsWithResumeLinks = await Promise.all(applications.map(async (application) => {
     if (!application.resume_path) {
       return { ...application, resumeUrl: null };
@@ -237,7 +252,7 @@ export default async function RecruitmentPage({ searchParams }: RecruitmentPageP
         ) : (
           <>
             <p className="mt-2 text-sm text-muted">Membership applications are open year-round.</p>
-            <RecruitmentApplicationForm applicantEmail={user.email} cycleId={intake.cycle_id} />
+            <RecruitmentApplicationForm applicantEmail={user.email} customFields={customFields} cycleId={intake.cycle_id} />
           </>
         )}
         <Link className="mt-6 inline-flex text-sm font-semibold text-accent-fg hover:underline" href="/join">
