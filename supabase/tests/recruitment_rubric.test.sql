@@ -40,8 +40,8 @@ insert into public.leadership_assignments (user_id, role_id)
 select user_id, id
 from public.roles
 join (values
-  ('56000000-0000-0000-0000-000000000001'),
-  ('56000000-0000-0000-0000-000000000002')
+  ('56000000-0000-0000-0000-000000000001'::uuid),
+  ('56000000-0000-0000-0000-000000000002'::uuid)
 ) as leaders(user_id) on true
 where key = 'president';
 
