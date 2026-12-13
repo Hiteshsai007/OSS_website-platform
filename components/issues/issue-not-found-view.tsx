@@ -2,8 +2,10 @@ import Link from "next/link";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { buttonClasses } from "@/components/ui/button";
+import { getFooterSocialLinks } from "@/lib/social-links";
 
-export function IssueNotFoundView() {
+export async function IssueNotFoundView() {
+  const socialLinks = await getFooterSocialLinks();
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader />
@@ -34,7 +36,7 @@ export function IssueNotFoundView() {
           </div>
         </div>
       </main>
-      <SiteFooter />
+      <SiteFooter socialLinks={socialLinks} />
     </div>
   );
 }

@@ -19,6 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import type { RepositoryWorkspaceContext } from "@/lib/issues/repository-service";
+import { getFooterSocialLinks } from "@/lib/social-links";
 
 export type WorkspaceTabKey =
   | "overview"
@@ -30,7 +31,7 @@ export type WorkspaceTabKey =
   | "reports"
   | "settings";
 
-export function RepositoryWorkspaceShell({
+export async function RepositoryWorkspaceShell({
   workspace,
   activeTab,
   children,
@@ -39,6 +40,7 @@ export function RepositoryWorkspaceShell({
   activeTab: WorkspaceTabKey;
   children: ReactNode;
 }) {
+  const socialLinks = await getFooterSocialLinks();
   const baseHref = `/projects/${workspace.project.slug}/repositories/${workspace.repository.slug}`;
   const navItems: Array<{ key: WorkspaceTabKey; label: string; href: string; icon: typeof ListChecks }> = [
     { key: "overview", label: "Overview", href: baseHref, icon: GitBranch },
@@ -213,7 +215,7 @@ export function RepositoryWorkspaceShell({
 
         <div className="mt-6">{children}</div>
       </main>
-      <SiteFooter />
+      <SiteFooter socialLinks={socialLinks} />
     </div>
   );
 }

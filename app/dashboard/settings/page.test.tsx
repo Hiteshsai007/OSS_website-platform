@@ -1,10 +1,20 @@
 import { render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { notificationCategories } from "@/lib/notification-schema";
 
 const mocks = vi.hoisted(() => ({ client: vi.fn() }));
 vi.mock("@/lib/auth/require-verified-user", () => ({ requireVerifiedUser: mocks.client }));
 vi.mock("./actions", () => ({ updateNotificationPreferenceAction: vi.fn(), updateOutreachConsentAction: vi.fn() }));
+vi.mock("@/components/dashboard/dashboard-shell", () => ({
+  DashboardShell: ({ title, children }: { title: string; children: ReactNode }) => (
+    <div>
+      <h1>{title}</h1>
+      {children}
+    </div>
+  ),
+  DashboardNavSidebar: () => null,
+}));
 import SettingsPage from "./page";
 
 describe("optional outreach preferences", () => {
