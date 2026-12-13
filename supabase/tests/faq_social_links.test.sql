@@ -138,7 +138,7 @@ select throws_ok(
 );
 select lives_ok(
   $$select public.upsert_faq(
-    (select id from public.faqs where question = 'Draft question only?'),
+    (select id from public.list_admin_faqs() where question = 'Draft question only?'),
     'Draft question only?', 'Updated draft answer.', 2, false
   )$$,
   'a content manager can update an existing FAQ'
@@ -149,7 +149,7 @@ select throws_ok(
   'deleting a missing FAQ does not fabricate success'
 );
 select lives_ok(
-  $$select public.delete_faq((select id from public.faqs where question = 'Draft question only?'))$$,
+  $$select public.delete_faq((select id from public.list_admin_faqs() where question = 'Draft question only?'))$$,
   'a content manager can delete a FAQ'
 );
 select is(
@@ -179,6 +179,12 @@ select throws_ok(
   'Enter a full https:// link without spaces',
   'social links must be full https destinations'
 );
+select throws_ok(
+  $$select public.upsert_social_link('x', 'https://?', 1, true)$$,
+  '22023',
+  'Enter a full https:// link without spaces',
+  'social links require a real destination host'
+);
 select lives_ok(
   $$select public.upsert_social_link('github', 'https://github.com/Open-Source-Software-Club', 1, false)$$,
   'a content manager can deactivate a social link'
@@ -194,7 +200,7 @@ select is(
   'deactivated social links disappear from the public list'
 );
 select lives_ok(
-  $$select public.delete_social_link((select id from public.social_links where platform = 'discord'))$$,
+  $$select public.delete_social_link((select id from public.list_admin_social_links() where platform = 'discord'))$$,
   'a content manager can remove a social link'
 );
 

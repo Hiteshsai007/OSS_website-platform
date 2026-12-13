@@ -31,10 +31,18 @@ export async function getFooterSocialLinks(): Promise<PublicSocialLink[]> {
         setAll: () => {},
       },
     });
-    const { data, error } = await supabase.rpc("list_public_social_links");
-    if (error) {
+    // Bound the lookup so a stalled request cannot hold up page rendering;
+    // the timeout fails safe to "no managed links", like every other error.
+    const lookup = await Promise.race([
+      supabase.rpc("list_public_social_links"),
+      new Promise<null>((resolve) => {
+        setTimeout(() => resolve(null), 4000);
+      }),
+    ]);
+    if (!lookup || lookup.error) {
       return [];
     }
+    const { data } = lookup;
 
     const parsed = z.array(publicSocialLinkSchema).safeParse(data ?? []);
     return parsed.success ? parsed.data : [];

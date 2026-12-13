@@ -42,6 +42,22 @@ describe("socialLinkFormSchema", () => {
         active: true,
       }).success,
     ).toBe(false);
+    expect(
+      socialLinkFormSchema.safeParse({
+        platform: "x",
+        url: "https://?",
+        position: 1,
+        active: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      socialLinkFormSchema.safeParse({
+        platform: "x",
+        url: "https://#",
+        position: 1,
+        active: true,
+      }).success,
+    ).toBe(false);
   });
 
   it("labels every supported platform", () => {

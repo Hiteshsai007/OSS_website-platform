@@ -28,7 +28,10 @@ const httpsUrl = z
   .trim()
   .min(1, "Enter a full https:// link without spaces")
   .max(500, "Enter a full https:// link without spaces")
-  .regex(/^https:\/\/\S+$/i, "Enter a full https:// link without spaces");
+  .regex(
+    /^https:\/\/[^/?#\s]+([/?#]\S*)?$/i,
+    "Enter a full https:// link without spaces",
+  );
 
 export const socialLinkFormSchema = z.object({
   platform: socialLinkPlatformSchema,

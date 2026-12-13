@@ -68,13 +68,16 @@ export function ContentManager({
         </p>
 
         <div className="mt-5 space-y-3">
-          {socialLinkPlatforms.map((platform) => (
-            <SocialLinkRow
-              key={platform}
-              link={socialLinks.find((link) => link.platform === platform) ?? null}
-              platform={platform}
-            />
-          ))}
+          {socialLinkPlatforms.map((platform) => {
+            const link = socialLinks.find((candidate) => candidate.platform === platform) ?? null;
+            return (
+              <SocialLinkRow
+                key={`${platform}:${link?.id ?? "new"}`}
+                link={link}
+                platform={platform}
+              />
+            );
+          })}
         </div>
       </section>
     </div>
@@ -86,41 +89,79 @@ function FaqEntryForm({ faq }: { faq: AdminFaq | null }) {
     saveFaqAction.bind(null, faq?.id ?? null),
     initialContentState,
   );
+  // Controlled fields survive an errored server action — React resets
+  // uncontrolled form inputs after every action (CodeRabbit PR #131 review).
+  const [question, setQuestion] = useState(faq?.question ?? "");
+  const [answer, setAnswer] = useState(faq?.answer ?? "");
+  const [position, setPosition] = useState(String(faq?.position ?? 0));
+  const [published, setPublished] = useState(faq?.published ?? false);
 
   return (
     <form action={formAction} className="space-y-4">
       <label className="block space-y-1.5">
         <span className="block text-sm font-medium">Question</span>
-        <Textarea defaultValue={faq?.question} maxLength={300} name="question" required rows={2} />
+        <Textarea
+          maxLength={300}
+          name="question"
+          onChange={(event) => setQuestion(event.target.value)}
+          required
+          rows={2}
+          value={question}
+        />
       </label>
       <label className="block space-y-1.5">
         <span className="block text-sm font-medium">Answer</span>
-        <Textarea defaultValue={faq?.answer} maxLength={4000} name="answer" required rows={5} />
+        <Textarea
+          maxLength={4000}
+          name="answer"
+          onChange={(event) => setAnswer(event.target.value)}
+          required
+          rows={5}
+          value={answer}
+        />
       </label>
       <div className="flex flex-wrap items-end gap-5">
         <label className="block space-y-1.5">
           <span className="block text-sm font-medium">Display position</span>
           <Input
             className="w-28"
-            defaultValue={faq?.position ?? 0}
             max={999}
             min={0}
             name="position"
+            onChange={(event) => setPosition(event.target.value)}
             type="number"
+            value={position}
           />
         </label>
         <Checkbox
-          defaultChecked={faq?.published ?? false}
+          checked={published}
           hint="Published FAQs are visible on the public FAQ page."
           label="Published"
           name="published"
+          onChange={(event) => setPublished(event.target.checked)}
         />
       </div>
       {state.error ? <Alert variant="error">{state.error}</Alert> : null}
       {state.success ? <Alert variant="success">{state.success}</Alert> : null}
-      <Button loading={pending} type="submit" variant="primary">
-        {faq ? "Save changes" : "Add FAQ"}
-      </Button>
+      <div className="flex flex-wrap gap-3">
+        <Button loading={pending} type="submit" variant="primary">
+          {faq ? "Save changes" : "Add FAQ"}
+        </Button>
+        {!faq && state.success ? (
+          <Button
+            onClick={() => {
+              setQuestion("");
+              setAnswer("");
+              setPosition("0");
+              setPublished(false);
+            }}
+            type="button"
+            variant="secondary"
+          >
+            Clear form
+          </Button>
+        ) : null}
+      </div>
     </form>
   );
 }
@@ -190,6 +231,11 @@ function SocialLinkRow({
     saveSocialLinkAction,
     initialContentState,
   );
+  // Controlled fields survive an errored server action; the row's key in
+  // ContentManager remounts it when the record is removed, clearing stale input.
+  const [url, setUrl] = useState(link?.url ?? "");
+  const [position, setPosition] = useState(String(link?.position ?? 0));
+  const [active, setActive] = useState(link?.active ?? false);
 
   return (
     <Card className="p-4 sm:p-5">
@@ -202,29 +248,32 @@ function SocialLinkRow({
           <label className="block min-w-56 flex-1 space-y-1.5">
             <span className="block text-sm font-medium">URL</span>
             <Input
-              defaultValue={link?.url}
               maxLength={500}
               name="url"
+              onChange={(event) => setUrl(event.target.value)}
               placeholder="https://"
               type="url"
+              value={url}
             />
           </label>
           <label className="block space-y-1.5">
             <span className="block text-sm font-medium">Position</span>
             <Input
               className="w-24"
-              defaultValue={link?.position ?? 0}
               max={999}
               min={0}
               name="position"
+              onChange={(event) => setPosition(event.target.value)}
               type="number"
+              value={position}
             />
           </label>
           <Checkbox
-            defaultChecked={link?.active ?? false}
+            checked={active}
             hint="Visible in the footer."
             label="Active"
             name="active"
+            onChange={(event) => setActive(event.target.checked)}
           />
           <Button loading={pending} type="submit" variant="primary">
             Save

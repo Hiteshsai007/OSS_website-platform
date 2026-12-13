@@ -47,7 +47,7 @@ create table public.social_links (
   updated_at timestamptz not null default now(),
   constraint social_links_url_format check (
     char_length(btrim(url)) between 1 and 500
-    and lower(btrim(url)) ~ '^https://[^[:space:]]+$'
+    and lower(btrim(url)) ~ '^https://[^/?#[:space:]]+([/?#][^[:space:]]*)?$'
   )
 );
 
@@ -95,7 +95,7 @@ returns table (
   id uuid,
   question text,
   answer text,
-  position integer,
+  "position" integer,
   published boolean,
   created_at timestamptz,
   updated_at timestamptz
@@ -211,7 +211,7 @@ returns table (
   id uuid,
   platform text,
   url text,
-  position integer,
+  "position" integer,
   active boolean,
   created_at timestamptz,
   updated_at timestamptz
@@ -265,7 +265,7 @@ begin
   end if;
   if target_url is null
      or char_length(btrim(target_url)) not between 1 and 500
-     or lower(btrim(target_url)) !~ '^https://[^[:space:]]+$' then
+     or lower(btrim(target_url)) !~ '^https://[^/?#[:space:]]+([/?#][^[:space:]]*)?$' then
     raise exception 'Enter a full https:// link without spaces'
       using errcode = '22023';
   end if;
