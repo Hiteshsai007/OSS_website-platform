@@ -14,9 +14,17 @@ const fieldClassName = "min-h-11 w-full rounded-md border border-[var(--border)]
 export function MembershipLifecycleSettingsForm({
   gracePeriodDays,
   expiryReminderDays,
+  renewalModel,
+  defaultTermMonths,
+  academicMonth,
+  academicDay,
 }: {
   gracePeriodDays: number | null;
   expiryReminderDays: number[];
+  renewalModel: string;
+  defaultTermMonths: number;
+  academicMonth: number | null;
+  academicDay: number | null;
 }) {
   const [state, formAction, pending] = useActionState(updateMembershipLifecycleSettingsAction, initialState);
 
@@ -42,6 +50,47 @@ export function MembershipLifecycleSettingsForm({
           name="expiry_reminder_days"
           placeholder="For example: 30, 7"
           type="text"
+        />
+      </label>
+      <label className="text-sm font-medium">
+        Renewal model
+        <select className={`${fieldClassName} mt-2`} defaultValue={renewalModel} name="renewal_model">
+          <option value="rolling">Rolling term</option>
+          <option value="academic_period">Academic period</option>
+        </select>
+      </label>
+      <label className="text-sm font-medium">
+        Default membership term (months)
+        <input
+          className={`${fieldClassName} mt-2`}
+          defaultValue={defaultTermMonths}
+          max={60}
+          min={1}
+          name="default_term_months"
+          required
+          type="number"
+        />
+      </label>
+      <label className="text-sm font-medium">
+        Academic period expiry month (1–12)
+        <input
+          className={`${fieldClassName} mt-2`}
+          defaultValue={academicMonth ?? ""}
+          max={12}
+          min={1}
+          name="academic_period_expires_month"
+          type="number"
+        />
+      </label>
+      <label className="text-sm font-medium">
+        Academic period expiry day (1–31)
+        <input
+          className={`${fieldClassName} mt-2`}
+          defaultValue={academicDay ?? ""}
+          max={31}
+          min={1}
+          name="academic_period_expires_day"
+          type="number"
         />
       </label>
       <div className="sm:col-span-2">
