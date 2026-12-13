@@ -8,6 +8,7 @@ import {
   reviewEventRegistrationAction,
   saveCertificateTemplateAction,
   updateEventAction,
+  updateEventParticipationAction,
 } from "./actions";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -215,5 +216,55 @@ describe("certificate signatory governance", () => {
       target_registration_id: registrationId,
     });
     expect(revalidatePath).toHaveBeenCalledWith(`/certificates/${certificateId}`);
+  });
+});
+
+describe("event participation recording", () => {
+  it("rejects invalid identifiers", async () => {
+    mockManager({});
+    await expect(updateEventParticipationAction("not-a-uuid", registrationId, {}, new FormData()))
+      .resolves.toEqual({ error: "Invalid event or registration identifier." });
+    expect(requireManager).not.toHaveBeenCalled();
+  });
+
+  it("rejects unparseable participation times", async () => {
+    mockManager({});
+    const form = new FormData();
+    form.set("checked_in_at", "garbage");
+    await expect(updateEventParticipationAction(eventId, registrationId, {}, form))
+      .resolves.toEqual({ error: "Enter a valid participation time." });
+  });
+
+  it("records the full participation row", async () => {
+    const rpcMock = vi.fn().mockResolvedValue({ data: null, error: null });
+    mockManager({ rpc: rpcMock });
+    const form = new FormData();
+    form.set("checked_in_at", "2026-12-10T10:00");
+    form.set("checked_out_at", "2026-12-10T11:30");
+    form.set("assessment_verified", "on");
+
+    await expect(updateEventParticipationAction(eventId, registrationId, {}, form))
+      .resolves.toEqual({ success: "Participation updated." });
+    expect(rpcMock).toHaveBeenCalledWith("record_event_participation", {
+      target_event_id: eventId,
+      target_registration_id: registrationId,
+      p_checked_in_at: new Date("2026-12-10T10:00").toISOString(),
+      p_checked_out_at: new Date("2026-12-10T11:30").toISOString(),
+      p_assessment_verified: true,
+    });
+  });
+
+  it("surfaces the database validation message", async () => {
+    const rpcMock = vi.fn().mockResolvedValue({
+      data: null,
+      error: { code: "22023", message: "Check-out must be after check-in" },
+    });
+    mockManager({ rpc: rpcMock });
+    const form = new FormData();
+    form.set("checked_in_at", "2026-12-10T10:00");
+    form.set("checked_out_at", "2026-12-10T09:00");
+
+    await expect(updateEventParticipationAction(eventId, registrationId, {}, form))
+      .resolves.toEqual({ error: "Check-out must be after check-in" });
   });
 });

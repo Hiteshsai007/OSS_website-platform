@@ -1,7 +1,11 @@
 "use client";
 
 import { useActionState, useEffect, useId, useMemo, useState } from "react";
-import { updateEventAttendanceAction, type EventActionState } from "@/app/admin/events/actions";
+import {
+  updateEventAttendanceAction,
+  updateEventParticipationAction,
+  type EventActionState,
+} from "@/app/admin/events/actions";
 import {
   filterEventParticipants,
   formatParticipantDisplayName,
@@ -19,6 +23,9 @@ type AttendanceRegistration = {
   displayName: string | null;
   status: RegistrationStatus;
   registeredAt: string;
+  checkedInAt?: string | null;
+  checkedOutAt?: string | null;
+  assessmentVerifiedAt?: string | null;
 };
 
 export function EventAttendance({
@@ -275,7 +282,56 @@ function AttendanceControls({
       </form>
       {state.error && <p className="max-w-xs text-right text-xs text-red-500" role="alert">{state.error}</p>}
       {state.success && <p className="text-right text-xs text-[#2da44e]" role="status">{state.success}</p>}
+      <ParticipationControls eventId={eventId} registration={registration} />
     </div>
+  );
+}
+
+function ParticipationControls({
+  eventId,
+  registration,
+}: {
+  eventId: string;
+  registration: AttendanceRegistration;
+}) {
+  const action = updateEventParticipationAction.bind(null, eventId, registration.id);
+  const [state, formAction, pending] = useActionState(action, initialState);
+
+  return (
+    <form action={formAction} className="flex w-full flex-col items-end gap-2 rounded-lg border border-[var(--border)] p-2">
+      <p className="text-[10px] uppercase tracking-wide text-[var(--muted)]">Participation</p>
+      <label className="flex w-full items-center justify-end gap-2 text-xs">
+        <span>Check-in</span>
+        <input
+          className="rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-xs"
+          defaultValue={registration.checkedInAt ? registration.checkedInAt.slice(0, 16) : ""}
+          name="checked_in_at"
+          type="datetime-local"
+        />
+      </label>
+      <label className="flex w-full items-center justify-end gap-2 text-xs">
+        <span>Check-out</span>
+        <input
+          className="rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-xs"
+          defaultValue={registration.checkedOutAt ? registration.checkedOutAt.slice(0, 16) : ""}
+          name="checked_out_at"
+          type="datetime-local"
+        />
+      </label>
+      <label className="flex items-center gap-2 text-xs">
+        <input defaultChecked={Boolean(registration.assessmentVerifiedAt)} name="assessment_verified" type="checkbox" />
+        Required work verified
+      </label>
+      <button
+        className="rounded-md border border-[var(--border)] px-3 py-1.5 text-xs font-semibold hover:bg-[var(--surface)] disabled:opacity-60"
+        disabled={pending}
+        type="submit"
+      >
+        {pending ? "Saving..." : "Save participation"}
+      </button>
+      {state.error && <p className="max-w-xs text-right text-xs text-red-500" role="alert">{state.error}</p>}
+      {state.success && <p className="text-right text-xs text-[#2da44e]" role="status">{state.success}</p>}
+    </form>
   );
 }
 

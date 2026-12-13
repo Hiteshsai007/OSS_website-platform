@@ -16,6 +16,7 @@ const validTemplate = {
   signatory_title: DEFAULT_CERTIFICATE_SIGNATORY.title,
   accent_color: OFFICIAL_CERTIFICATE_ACCENT_COLOR,
   eligibility_conditions: ["attendance", "registration_approval"],
+  eligibility_parameters: {},
 };
 
 describe("certificateTemplateInputSchema", () => {

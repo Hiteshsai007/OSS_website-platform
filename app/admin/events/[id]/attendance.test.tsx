@@ -6,6 +6,7 @@ import { EventAttendance } from "./attendance";
 
 vi.mock("@/app/admin/events/actions", () => ({
   updateEventAttendanceAction: vi.fn(),
+  updateEventParticipationAction: vi.fn(),
 }));
 
 afterEach(cleanup);
