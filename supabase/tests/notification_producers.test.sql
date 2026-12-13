@@ -1,7 +1,7 @@
 begin;
 \ir helpers/rbac-fixtures.inc
 
-select plan(23);
+select plan(24);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -310,6 +310,36 @@ select is(
      and category = 'certificates'),
   0,
   'an in-app opt-out suppresses certificate notices'
+);
+
+insert into public.event_registrations (id, event_id, user_id, status, reviewed_by, reviewed_at)
+values (
+  '32510000-0000-0000-0000-000000000003',
+  '22510000-0000-0000-0000-000000000001',
+  '52000000-0000-0000-0000-000000000006',
+  'attended', '52000000-0000-0000-0000-000000000001', now() - interval '2 hours'
+);
+
+insert into public.certificates (
+  id, certificate_number, event_id, registration_id, user_id,
+  participant_name, event_title, event_starts_at, template_snapshot, issued_by
+) values (
+  '42510000-0000-0000-0000-000000000103',
+  'OSS-NP-00000000000000000000000000000103',
+  '22510000-0000-0000-0000-000000000001',
+  '32510000-0000-0000-0000-000000000003',
+  '52000000-0000-0000-0000-000000000006',
+  'NP Unconfirmed', 'NP Certificate Event', now() - interval '3 hours',
+  '{"title":"Certificate of Participation"}'::jsonb,
+  '52000000-0000-0000-0000-000000000001'
+);
+
+select is(
+  (select count(*)::int from public.notifications
+   where user_id = '52000000-0000-0000-0000-000000000006'
+     and category = 'certificates'),
+  0,
+  'unconfirmed accounts receive no certificate notices'
 );
 
 -- =====================================================================

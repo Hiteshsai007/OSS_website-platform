@@ -217,6 +217,19 @@ begin
     return new;
   end if;
 
+  -- Consistent with the announcements and sponsors producers: skip
+  -- suspended/deleted profiles and unconfirmed accounts.
+  if not exists (
+    select 1
+    from public.profiles profile
+    join auth.users account on account.id = profile.id
+    where profile.id = new.user_id
+      and profile.account_status = 'active'
+      and account.email_confirmed_at is not null
+  ) then
+    return new;
+  end if;
+
   select coalesce(np.in_app_enabled, true)
   into in_app_allowed
   from public.notification_preferences np
