@@ -513,7 +513,7 @@ grant select, update (collection_enabled) on public.recruitment_interview_email_
 
 create table public.recruitment_interview_email_outbox (
   id uuid primary key default gen_random_uuid(),
-  source_event_id uuid not null unique,
+  source_event_id bigint not null unique,
   application_id uuid not null references public.recruitment_applications(id) on delete cascade,
   applicant_id uuid not null references auth.users(id) on delete cascade,
   created_at timestamptz not null default clock_timestamp(),

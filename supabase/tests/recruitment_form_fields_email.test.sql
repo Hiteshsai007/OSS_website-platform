@@ -388,7 +388,7 @@ reset role;
 
 insert into public.recruitment_interview_email_outbox (source_event_id, application_id, applicant_id)
 values (
-  '77000000-0000-0000-0000-000000000001',
+  900001,
   '33710000-0000-0000-0000-000000000003',
   '66000000-0000-0000-0000-000000000004'
 );
