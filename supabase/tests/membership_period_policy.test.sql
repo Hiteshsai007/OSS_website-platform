@@ -86,15 +86,15 @@ insert into public.recruitment_applications (
 -- =====================================================================
 
 select is(
-  (select settings.default_term_months from public.membership_lifecycle_settings settings where singleton),
-  12,
-  'the default membership term is twelve months'
+  (select count(*)::int from public.membership_lifecycle_settings settings where settings.singleton),
+  0,
+  'the policy row is created on the first settings save'
 );
 
 select is(
-  (select settings.renewal_model from public.membership_lifecycle_settings settings where singleton),
-  'rolling',
-  'renewals default to rolling terms'
+  public.compute_membership_expiration(),
+  public.compute_membership_expiration(current_date),
+  'the policy computation defaults to a start date of today'
 );
 
 select is(

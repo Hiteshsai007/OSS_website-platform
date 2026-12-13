@@ -45,28 +45,23 @@ begin
   select * into v_policy
   from public.membership_lifecycle_settings
   where singleton;
-  if not found then
-    raise exception 'Membership lifecycle settings are unavailable'
-      using errcode = '55000';
+  if not found or v_policy.renewal_model is distinct from 'academic_period' then
+    return (v_from + make_interval(months => coalesce(v_policy.default_term_months, 12)))::date - 1;
   end if;
 
-  if v_policy.renewal_model = 'academic_period' then
-    v_year := extract(year from v_from)::integer;
-    loop
-      v_month_end := (make_date(v_year, v_policy.academic_period_expires_month, 1)
-                      + interval '1 month - 1 day')::date;
-      v_expires := make_date(
-        v_year,
-        v_policy.academic_period_expires_month,
-        least(v_policy.academic_period_expires_day, extract(day from v_month_end)::integer)
-      );
-      exit when v_expires > v_from;
-      v_year := v_year + 1;
-    end loop;
-    return v_expires;
-  end if;
-
-  return (v_from + make_interval(months => v_policy.default_term_months))::date - 1;
+  v_year := extract(year from v_from)::integer;
+  loop
+    v_month_end := (make_date(v_year, v_policy.academic_period_expires_month, 1)
+                    + interval '1 month - 1 day')::date;
+    v_expires := make_date(
+      v_year,
+      v_policy.academic_period_expires_month,
+      least(v_policy.academic_period_expires_day, extract(day from v_month_end)::integer)
+    );
+    exit when v_expires > v_from;
+    v_year := v_year + 1;
+  end loop;
+  return v_expires;
 end;
 $$;
 
@@ -418,10 +413,7 @@ begin
      or not public.has_permission('memberships.manage') then
     raise exception 'Recruitment decision and membership management permissions are required' using errcode = '42501';
   end if;
-  if new.membership_expiration_date is null then
-    new.membership_expiration_date := public.compute_membership_expiration(current_date);
-  end if;
-  if not isfinite(new.membership_expiration_date) or new.membership_expiration_date <= current_date then
+  if new.membership_expiration_date is null or not isfinite(new.membership_expiration_date) or new.membership_expiration_date <= current_date then
     raise exception 'Choose a membership expiration date later than today' using errcode = '22023';
   end if;
   if not exists (select 1 from auth.users u join public.profiles p on p.id = u.id
@@ -449,7 +441,9 @@ end;
 $$;
 
 -- =====================================================================
--- 7. The approval RPC accepts a missing date and passes it through.
+-- 7. The approval RPC accepts a missing date and defaults it to the
+-- configured period policy. The activation trigger keeps requiring an
+-- explicit date so the direct status RPC cannot bypass this path.
 -- =====================================================================
 create or replace function public.approve_recruitment_membership(target_application_id uuid, target_expiration_date date, target_note text default '')
 returns boolean language plpgsql security definer set search_path = '' as $$
@@ -459,7 +453,10 @@ begin
      or not public.has_permission('recruitment.decide') or not public.has_permission('memberships.manage') then
     raise exception 'Recruitment decision and membership management permissions are required' using errcode = '42501';
   end if;
-  if target_expiration_date is not null and (not isfinite(target_expiration_date) or target_expiration_date <= current_date) then
+  if target_expiration_date is null then
+    target_expiration_date := public.compute_membership_expiration(current_date);
+  end if;
+  if not isfinite(target_expiration_date) or target_expiration_date <= current_date then
     raise exception 'Choose a membership expiration date later than today' using errcode = '22023';
   end if;
   select * into application from public.recruitment_applications a where a.id = target_application_id for update;
