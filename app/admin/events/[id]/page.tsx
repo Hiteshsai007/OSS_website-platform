@@ -14,7 +14,7 @@ import {
   certificateHistorySchema,
   certificateSchema,
   certificateTemplateSchema,
-  hasApprovedSignatoryDetails,
+  certificateEligibilityCheckSchema,
 } from "@/lib/certificate-schema";
 import { z } from "zod";
 
@@ -33,7 +33,7 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
 
   const { data: registrationData, error: registrationError } = await supabase
     .from("event_registrations")
-    .select("id, user_id, status, registered_at, reviewed_by")
+    .select("id, user_id, status, registered_at, reviewed_by, checked_in_at, checked_out_at, assessment_verified_at")
     .eq("event_id", event.id)
     .order("registered_at", { ascending: true });
 
@@ -41,12 +41,20 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
     throw new Error(`Unable to load event attendance: ${registrationError.message}`);
   }
 
+  const nullableMoment = z
+    .string()
+    .datetime({ offset: true })
+    .nullish()
+    .transform((value) => value ?? null);
   const registrations = z.array(z.object({
     id: z.string().uuid(),
     user_id: z.string().uuid(),
     status: z.enum(registrationStatuses),
     registered_at: z.string().datetime({ offset: true }),
     reviewed_by: z.string().uuid().nullable(),
+    checked_in_at: nullableMoment,
+    checked_out_at: nullableMoment,
+    assessment_verified_at: nullableMoment,
   })).parse(registrationData ?? []);
   const attendeeIds = [...new Set(registrations.map((registration) => registration.user_id))];
   const { data: profileData, error: profileError } = attendeeIds.length > 0
@@ -65,7 +73,7 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
   const [templateResult, certificateResult, historyResult, registrationHistoryResult] = await Promise.all([
     supabase
       .from("certificate_templates")
-      .select("id, event_id, title, issuer_name, signatory_name, signatory_title, accent_color, eligibility_conditions, created_at, updated_at")
+      .select("id, event_id, title, issuer_name, signatory_name, signatory_title, accent_color, eligibility_conditions, eligibility_parameters, created_at, updated_at")
       .eq("event_id", event.id)
       .maybeSingle(),
     supabase
@@ -103,23 +111,41 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
   const certificateHistory = z.array(certificateHistorySchema).parse(historyResult.data ?? []);
   const registrationStatusHistory = registrationHistoryResult.entries;
   const registrationStatusHistoryError = registrationHistoryResult.error;
+  let eligibilityReportsById: Record<string, z.infer<typeof certificateEligibilityCheckSchema>[]> = {};
+  if (registrations.length > 0) {
+    const { data: reportsData, error: reportsError } = await supabase.rpc(
+      "certificate_eligibility_reports",
+      { p_event_id: event.id },
+    );
+    if (reportsError) {
+      throw new Error(`Unable to load certificate eligibility: ${reportsError.message}`);
+    }
+    const reportsObject = reportsData
+      && typeof reportsData === "object"
+      && !Array.isArray(reportsData)
+      ? reportsData
+      : {};
+    eligibilityReportsById = z
+      .record(z.string(), z.array(certificateEligibilityCheckSchema))
+      .parse(reportsObject);
+  }
   const registrationRows = registrations.map((registration) => ({
     id: registration.id,
     displayName: profileNames.get(registration.user_id) ?? null,
     status: registration.status,
     registeredAt: registration.registered_at,
     reviewedBy: registration.reviewed_by,
+    checkedInAt: registration.checked_in_at,
+    checkedOutAt: registration.checked_out_at,
+    assessmentVerifiedAt: registration.assessment_verified_at,
   }));
   const certificateRegistrations = registrationRows.map((registration) => ({
     id: registration.id,
     displayName: registration.displayName,
     status: registration.status,
-    eligibilityReason: getCertificateEligibilityReason({
-      eventEndsAt: event.ends_at,
-      eventStatus: event.status,
-      registration,
-      template,
-    }),
+    eligibilityReasons: (eligibilityReportsById[registration.id] ?? [])
+      .filter((check) => !check.satisfied)
+      .map((check) => check.message),
   }));
 
   return (
@@ -218,41 +244,4 @@ async function loadEventRegistrationStatusHistory(
   }
 
   return history;
-}
-
-function getCertificateEligibilityReason({
-  eventEndsAt,
-  eventStatus,
-  registration,
-  template,
-}: {
-  eventEndsAt: string;
-  eventStatus: string;
-  registration: {
-    status: (typeof registrationStatuses)[number];
-    reviewedBy: string | null;
-    displayName: string | null;
-  };
-  template: z.infer<typeof certificateTemplateSchema> | null;
-}): string | null {
-  if (!template) return "a certificate template has not been configured";
-  if (!hasApprovedSignatoryDetails(template)) {
-    return "the certificate template is missing approved signatory details";
-  }
-  if (eventStatus === "cancelled") return "the event was cancelled";
-  if (Date.parse(eventEndsAt) > Date.now()) return "the event has not ended";
-  if (
-    template.eligibility_conditions.includes("attendance")
-    && registration.status !== "attended"
-  ) {
-    return "attendance has not been recorded";
-  }
-  if (
-    template.eligibility_conditions.includes("registration_approval")
-    && (!registration.reviewedBy || !["approved", "attended"].includes(registration.status))
-  ) {
-    return "the registration has not been approved by an organizer";
-  }
-  if (!registration.displayName?.trim()) return "the participant has no display name";
-  return null;
 }

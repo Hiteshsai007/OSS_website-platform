@@ -36,6 +36,9 @@ export const DEFAULT_CERTIFICATE_SIGNATORY: ApprovedCertificateSignatory =
 export const certificateEligibilityConditions = [
   "attendance",
   "registration_approval",
+  "feedback_submission",
+  "participation_duration",
+  "assessment_completion",
 ] as const;
 
 const certificateColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
@@ -43,8 +46,15 @@ const certificateColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const certificateEligibilityArraySchema = z
   .array(z.enum(certificateEligibilityConditions))
   .min(1)
-  .max(2)
+  .max(5)
   .refine((conditions) => new Set(conditions).size === conditions.length);
+
+export const certificateEligibilityParametersSchema = z
+  .object({
+    min_attended_minutes: z.number().int().min(0).max(10080).optional(),
+  })
+  .strict()
+  .default({});
 
 const storedCertificateTemplateFields = {
   title: z.string().trim().min(1).max(120),
@@ -53,6 +63,7 @@ const storedCertificateTemplateFields = {
   signatory_title: z.string().trim().max(120),
   accent_color: certificateColor,
   eligibility_conditions: certificateEligibilityArraySchema,
+  eligibility_parameters: certificateEligibilityParametersSchema,
 };
 
 export const certificateTemplateInputSchema = z.object({
@@ -80,6 +91,12 @@ export const certificateTemplateSchema = z.object({
 export const certificateTemplateSnapshotSchema = z.object(
   storedCertificateTemplateFields,
 );
+
+export const certificateEligibilityCheckSchema = z.object({
+  condition_code: z.string(),
+  satisfied: z.boolean(),
+  message: z.string(),
+});
 
 export function hasApprovedSignatoryDetails(
   template:

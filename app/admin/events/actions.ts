@@ -211,6 +211,16 @@ export async function saveCertificateTemplateAction(
     return { error: "Invalid event identifier." };
   }
 
+  const minAttendedMinutesValue = formString(formData, "min_attended_minutes");
+  let eligibilityParameters: { min_attended_minutes?: number } = {};
+  if (minAttendedMinutesValue !== "") {
+    const minAttendedMinutes = Number(minAttendedMinutesValue);
+    if (!Number.isInteger(minAttendedMinutes) || minAttendedMinutes < 0 || minAttendedMinutes > 10080) {
+      return { error: "Enter whole minutes between 0 and 10080 for the participation duration condition." };
+    }
+    eligibilityParameters = { min_attended_minutes: minAttendedMinutes };
+  }
+
   const parsed = certificateTemplateInputSchema.safeParse({
     title: formString(formData, "title"),
     issuer_name: formString(formData, "issuer_name"),
@@ -219,6 +229,7 @@ export async function saveCertificateTemplateAction(
     accent_color: formString(formData, "accent_color"),
     eligibility_conditions: formData.getAll("eligibility_conditions")
       .filter((value): value is string => typeof value === "string"),
+    eligibility_parameters: eligibilityParameters,
   });
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Check the certificate template details." };
@@ -244,6 +255,63 @@ export async function saveCertificateTemplateAction(
 
   revalidatePath(`/admin/events/${eventId}`);
   return { success: "Certificate template saved." };
+}
+
+export async function updateEventParticipationAction(
+  eventId: string,
+  registrationId: string,
+  _previousState: EventActionState,
+  formData: FormData,
+): Promise<EventActionState> {
+  void _previousState;
+
+  if (!z.string().uuid().safeParse(eventId).success || !z.string().uuid().safeParse(registrationId).success) {
+    return { error: "Invalid event or registration identifier." };
+  }
+
+  function parseMoment(name: string): { value: string | null } | { error: string } {
+    const raw = formString(formData, name);
+    if (raw === "") return { value: null };
+    // datetime-local values are wall-clock UTC (the form labels say so and the
+    // inputs are populated from UTC instants), so parse them as UTC explicitly
+    // instead of relying on the server's local time zone.
+    const moment = new Date(`${raw}Z`);
+    if (Number.isNaN(moment.getTime())) return { error: "Enter a valid participation time." };
+    return { value: moment.toISOString() };
+  }
+
+  const checkedIn = parseMoment("checked_in_at");
+  if ("error" in checkedIn) return { error: checkedIn.error };
+  const checkedOut = parseMoment("checked_out_at");
+  if ("error" in checkedOut) return { error: checkedOut.error };
+
+  const verifiedNow = formData.get("assessment_verified") === "on";
+  const verifiedBefore = formData.get("assessment_verified_current") === "1";
+  const assessmentChange: boolean | null =
+    verifiedNow === verifiedBefore ? null : verifiedNow;
+
+  const supabase = await requireEventManager();
+  const { error } = await supabase.rpc("record_event_participation", {
+    target_event_id: eventId,
+    target_registration_id: registrationId,
+    p_checked_in_at: checkedIn.value,
+    p_checked_out_at: checkedOut.value,
+    p_assessment_verified: assessmentChange,
+  });
+
+  if (error) {
+    if (error.code === "42501") {
+      return { error: "You do not have permission to update event participation." };
+    }
+    if (error.code === "22023") {
+      return { error: error.message };
+    }
+    throw new Error(`Unable to update event participation: ${error.message}`);
+  }
+
+  revalidatePath(`/admin/events/${eventId}`);
+  revalidatePath("/dashboard/events");
+  return { success: "Participation updated." };
 }
 
 export async function issueEventCertificateAction(

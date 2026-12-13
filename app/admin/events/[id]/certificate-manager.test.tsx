@@ -70,4 +70,33 @@ describe("CertificateManager", () => {
     });
     expect(presetSelect).toHaveValue("custom");
   });
+
+  it("lists every unmet eligibility condition per participant", () => {
+    render(
+      <CertificateManager
+        certificates={[]}
+        eventId={eventId}
+        history={[]}
+        registrations={[
+          {
+            id: "32400000-0000-4000-8000-000000000001",
+            displayName: "Ada",
+            status: "attended",
+            eligibilityReasons: [
+              "Participant has not submitted the event feedback required for this certificate",
+              "Participant participation duration has not been recorded for this certificate",
+            ],
+          },
+        ]}
+        template={null}
+      />,
+    );
+
+    expect(
+      screen.getByText(/Not eligible until every requirement is met/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/has not submitted the event feedback/)).toBeInTheDocument();
+    expect(screen.getByText(/duration has not been recorded/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Issue certificate/i })).not.toBeInTheDocument();
+  });
 });

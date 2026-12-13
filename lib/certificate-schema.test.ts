@@ -16,6 +16,7 @@ const validTemplate = {
   signatory_title: DEFAULT_CERTIFICATE_SIGNATORY.title,
   accent_color: OFFICIAL_CERTIFICATE_ACCENT_COLOR,
   eligibility_conditions: ["attendance", "registration_approval"],
+  eligibility_parameters: {},
 };
 
 describe("certificateTemplateInputSchema", () => {
@@ -46,6 +47,14 @@ describe("certificateTemplateInputSchema", () => {
     });
     expect(hasApprovedSignatoryDetails(legacySnapshot)).toBe(false);
     expect(hasApprovedSignatoryDetails(validTemplate)).toBe(true);
+  });
+
+  it("defaults legacy snapshots without eligibility_parameters to an empty configuration", () => {
+    const legacyFields = Object.fromEntries(
+      Object.entries(validTemplate).filter(([key]) => key !== "eligibility_parameters"),
+    );
+    const legacySnapshot = certificateTemplateSnapshotSchema.parse(legacyFields);
+    expect(legacySnapshot.eligibility_parameters).toEqual({});
   });
 
   it("derives approved signatories from named Core Team officeholders and excludes unfilled slots", () => {

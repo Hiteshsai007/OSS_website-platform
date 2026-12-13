@@ -26,7 +26,7 @@ type CertificateRegistration = {
   id: string;
   displayName: string | null;
   status: (typeof registrationStatuses)[number];
-  eligibilityReason: string | null;
+  eligibilityReasons: string[];
 };
 
 export function CertificateManager({
@@ -62,7 +62,7 @@ export function CertificateManager({
       <h2 className="text-xl font-semibold" id="event-certificates-heading">Certificates</h2>
       <p className="mt-2 text-sm text-[var(--muted)]">
         Configure the official club certificate branding, authorized signatory details, and eligibility rules before issuing certificates.
-        Current rules support attendance and organizer-approved registration; all selected rules must be met.
+        All selected rules must be met; every unmet rule is listed per participant.
       </p>
 
       <CertificateTemplateForm
@@ -255,9 +255,32 @@ function CertificateTemplateForm({
           <input defaultChecked={conditions.includes("registration_approval")} name="eligibility_conditions" type="checkbox" value="registration_approval" />
           Registration approved by an organizer
         </label>
-        <p className="text-xs leading-5 text-[var(--muted)]">
-          Participation duration, assignments, assessments, and project submission are not tracked yet.
-        </p>
+        <label className="flex items-center gap-2 text-sm">
+          <input defaultChecked={conditions.includes("feedback_submission")} name="eligibility_conditions" type="checkbox" value="feedback_submission" />
+          Event feedback submitted
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input defaultChecked={conditions.includes("participation_duration")} name="eligibility_conditions" type="checkbox" value="participation_duration" />
+          Participation duration recorded (check-in/check-out)
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input defaultChecked={conditions.includes("assessment_completion")} name="eligibility_conditions" type="checkbox" value="assessment_completion" />
+          Required work verified by an organizer
+        </label>
+        <label className="block max-w-xs">
+          <span className="text-sm font-medium">Minimum attended minutes</span>
+          <input
+            className="mt-2 h-10 w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 text-sm"
+            defaultValue={template?.eligibility_parameters.min_attended_minutes ?? ""}
+            max={10080}
+            min={0}
+            name="min_attended_minutes"
+            type="number"
+          />
+          <span className="mt-1 block text-xs text-[var(--muted)]">
+            Used by the participation duration condition; leave empty to accept any recorded session.
+          </span>
+        </label>
       </fieldset>
       {state.error && <p className="text-sm text-red-500 sm:col-span-2" role="alert">{state.error}</p>}
       {state.success && <p className="text-sm text-[#2da44e] sm:col-span-2" role="status">{state.success}</p>}
@@ -290,10 +313,15 @@ function RegistrationCertificate({
         <p className="mt-1 text-xs capitalize text-[var(--muted)]">
           Registration: {registration.status.replaceAll("_", " ")}
         </p>
-        {registration.eligibilityReason && (
-          <p className="mt-2 text-xs text-[var(--muted)]">
-            Not eligible: {registration.eligibilityReason}
-          </p>
+        {registration.eligibilityReasons.length > 0 && (
+          <div className="mt-2 text-xs text-[var(--muted)]">
+            <p>Not eligible until every requirement is met:</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4">
+              {registration.eligibilityReasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          </div>
         )}
         {latestCertificate?.status === "revoked" && (
           <p className="mt-2 text-xs text-amber-500">
@@ -312,7 +340,7 @@ function RegistrationCertificate({
           </Link>
           <RevokeCertificate eventId={eventId} certificate={activeCertificate} />
         </div>
-      ) : registration.eligibilityReason ? null : (
+      ) : registration.eligibilityReasons.length > 0 ? null : (
         <IssueCertificate eventId={eventId} registration={registration} />
       )}
     </li>

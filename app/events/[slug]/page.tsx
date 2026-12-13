@@ -4,12 +4,17 @@ import { CalendarPlus, Download } from "lucide-react";
 import { z } from "zod";
 import { PageShell } from "@/components/layout/page-shell";
 import { EventRegistrationForm } from "@/app/events/event-registration-form";
+import {
+  CertificateEligibilityCheck,
+  type CertificateEligibilityCheckRow,
+} from "@/app/events/certificate-eligibility-check";
 import { EventFeedbackForm } from "@/app/events/[slug]/event-feedback-form";
 import { EventGallery } from "@/app/events/[slug]/event-gallery";
 import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { formatEventDate, registrationStatuses } from "@/lib/event-schema";
+import { certificateEligibilityCheckSchema } from "@/lib/certificate-schema";
 import { getEventBySlug } from "@/lib/events";
 import { buildGoogleCalendarUrl } from "@/lib/events/calendar";
 import { loadPublicEventEngagement } from "@/lib/events/feedback-gallery";
@@ -51,10 +56,11 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
 
   const user = userData.user;
   let registrationStatus: (typeof registrationStatuses)[number] | null = null;
+  let certificateEligibilityRows: CertificateEligibilityCheckRow[] = [];
   if (user) {
     const { data: registration, error: registrationError } = await supabase
       .from("event_registrations")
-      .select("status")
+      .select("id, status")
       .eq("event_id", event.id)
       .maybeSingle();
 
@@ -62,7 +68,25 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
       throw new Error(`Unable to load your event registration: ${registrationError.message}`);
     }
     if (registration) {
-      registrationStatus = z.object({ status: z.enum(registrationStatuses) }).parse(registration).status;
+      const parsedRegistration = z.object({
+        id: z.string().uuid(),
+        status: z.enum(registrationStatuses),
+      }).parse(registration);
+      registrationStatus = parsedRegistration.status;
+
+      const { data: reportData, error: reportError } = await supabase.rpc(
+        "certificate_eligibility_report",
+        {
+          p_event_id: event.id,
+          p_registration_id: parsedRegistration.id,
+        },
+      );
+      if (reportError) {
+        throw new Error(`Unable to load your certificate eligibility: ${reportError.message}`);
+      }
+      certificateEligibilityRows = z
+        .array(certificateEligibilityCheckSchema)
+        .parse(reportData ?? []);
     }
   }
 
@@ -175,6 +199,9 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
             registrationOpen={registrationOpen}
             registrationStatus={registrationStatus}
           />
+          {certificateEligibilityRows.length > 0 && (
+            <CertificateEligibilityCheck rows={certificateEligibilityRows} />
+          )}
         </div>
 
         {engagement.albums.length > 0 ? (
