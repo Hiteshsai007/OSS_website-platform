@@ -296,26 +296,39 @@ function ParticipationControls({
 }) {
   const action = updateEventParticipationAction.bind(null, eventId, registration.id);
   const [state, formAction, pending] = useActionState(action, initialState);
+  const [checkedInAt, setCheckedInAt] = useState(
+    registration.checkedInAt ? registration.checkedInAt.slice(0, 16) : "",
+  );
+  const [checkedOutAt, setCheckedOutAt] = useState(
+    registration.checkedOutAt ? registration.checkedOutAt.slice(0, 16) : "",
+  );
 
   return (
     <form action={formAction} className="flex w-full flex-col items-end gap-2 rounded-lg border border-[var(--border)] p-2">
-      <p className="text-[10px] uppercase tracking-wide text-[var(--muted)]">Participation</p>
+      <p className="text-[10px] uppercase tracking-wide text-[var(--muted)]">Participation (times in UTC)</p>
+      <input
+        name="assessment_verified_current"
+        type="hidden"
+        value={registration.assessmentVerifiedAt ? "1" : "0"}
+      />
       <label className="flex w-full items-center justify-end gap-2 text-xs">
         <span>Check-in</span>
         <input
           className="rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-xs"
-          defaultValue={registration.checkedInAt ? registration.checkedInAt.slice(0, 16) : ""}
           name="checked_in_at"
+          onChange={(event) => setCheckedInAt(event.target.value)}
           type="datetime-local"
+          value={checkedInAt}
         />
       </label>
       <label className="flex w-full items-center justify-end gap-2 text-xs">
         <span>Check-out</span>
         <input
           className="rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-xs"
-          defaultValue={registration.checkedOutAt ? registration.checkedOutAt.slice(0, 16) : ""}
           name="checked_out_at"
+          onChange={(event) => setCheckedOutAt(event.target.value)}
           type="datetime-local"
+          value={checkedOutAt}
         />
       </label>
       <label className="flex items-center gap-2 text-xs">

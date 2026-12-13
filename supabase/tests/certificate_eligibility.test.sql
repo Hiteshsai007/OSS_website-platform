@@ -1,7 +1,7 @@
 begin;
 \ir helpers/rbac-fixtures.inc
 
-select plan(22);
+select plan(26);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -425,6 +425,56 @@ select is(
   'only configured conditions appear in the pre-check'
 );
 
+-- =====================================================================
+-- Batch report and participation guards
+-- =====================================================================
+
+select pg_temp.test_set_claims('request.jwt.claims',
+  '{"sub":"55000000-0000-0000-0000-000000000001","role":"authenticated","aal":"aal2"}',
+  true
+);
+
+select ok(
+  (select public.certificate_eligibility_reports('22610000-0000-0000-0000-000000000001')
+     ? '32610000-0000-0000-0000-000000000001'),
+  'the batch report covers every registration of the event'
+);
+
+select throws_ok(
+  $$select public.record_event_participation(
+      '22610000-0000-0000-0000-000000000001',
+      '32610000-0000-0000-0000-000000000001',
+      null,
+      now() - interval '2 hours',
+      null
+    )$$,
+  '22023',
+  'Check-in is required when a check-out time is supplied',
+  'a check-out without a check-in is rejected with a clear message'
+);
+
+select pg_temp.test_set_claims('request.jwt.claims',
+  '{"sub":"55000000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal1"}',
+  true
+);
+
+select throws_ok(
+  $$select public.certificate_eligibility_reports('22610000-0000-0000-0000-000000000001')$$,
+  '42501',
+  'Event-management permission is required',
+  'participants cannot load batch reports for other registrations'
+);
+
 reset role;
+
+select throws_ok(
+  $$update public.certificate_templates
+    set eligibility_parameters = '{"min_attended_minutes": 45.5}'::jsonb
+    where id = '62610000-0000-0000-0000-000000000002'$$,
+  '23514',
+  null,
+  'fractional minimum durations are rejected at the database level'
+);
+
 select * from finish();
 rollback;

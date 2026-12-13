@@ -235,22 +235,42 @@ describe("event participation recording", () => {
       .resolves.toEqual({ error: "Enter a valid participation time." });
   });
 
-  it("records the full participation row", async () => {
+  it("records the full participation row as UTC instants", async () => {
     const rpcMock = vi.fn().mockResolvedValue({ data: null, error: null });
     mockManager({ rpc: rpcMock });
     const form = new FormData();
     form.set("checked_in_at", "2026-12-10T10:00");
     form.set("checked_out_at", "2026-12-10T11:30");
     form.set("assessment_verified", "on");
+    form.set("assessment_verified_current", "0");
 
     await expect(updateEventParticipationAction(eventId, registrationId, {}, form))
       .resolves.toEqual({ success: "Participation updated." });
     expect(rpcMock).toHaveBeenCalledWith("record_event_participation", {
       target_event_id: eventId,
       target_registration_id: registrationId,
-      p_checked_in_at: new Date("2026-12-10T10:00").toISOString(),
-      p_checked_out_at: new Date("2026-12-10T11:30").toISOString(),
+      p_checked_in_at: "2026-12-10T10:00:00.000Z",
+      p_checked_out_at: "2026-12-10T11:30:00.000Z",
       p_assessment_verified: true,
+    });
+  });
+
+  it("leaves verification unchanged on time-only edits", async () => {
+    const rpcMock = vi.fn().mockResolvedValue({ data: null, error: null });
+    mockManager({ rpc: rpcMock });
+    const form = new FormData();
+    form.set("checked_in_at", "2026-12-10T10:00");
+    form.set("assessment_verified", "on");
+    form.set("assessment_verified_current", "1");
+
+    await expect(updateEventParticipationAction(eventId, registrationId, {}, form))
+      .resolves.toEqual({ success: "Participation updated." });
+    expect(rpcMock).toHaveBeenCalledWith("record_event_participation", {
+      target_event_id: eventId,
+      target_registration_id: registrationId,
+      p_checked_in_at: "2026-12-10T10:00:00.000Z",
+      p_checked_out_at: null,
+      p_assessment_verified: null,
     });
   });
 

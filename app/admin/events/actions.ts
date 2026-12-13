@@ -272,7 +272,10 @@ export async function updateEventParticipationAction(
   function parseMoment(name: string): { value: string | null } | { error: string } {
     const raw = formString(formData, name);
     if (raw === "") return { value: null };
-    const moment = new Date(raw);
+    // datetime-local values are wall-clock UTC (the form labels say so and the
+    // inputs are populated from UTC instants), so parse them as UTC explicitly
+    // instead of relying on the server's local time zone.
+    const moment = new Date(`${raw}Z`);
     if (Number.isNaN(moment.getTime())) return { error: "Enter a valid participation time." };
     return { value: moment.toISOString() };
   }
@@ -282,13 +285,18 @@ export async function updateEventParticipationAction(
   const checkedOut = parseMoment("checked_out_at");
   if ("error" in checkedOut) return { error: checkedOut.error };
 
+  const verifiedNow = formData.get("assessment_verified") === "on";
+  const verifiedBefore = formData.get("assessment_verified_current") === "1";
+  const assessmentChange: boolean | null =
+    verifiedNow === verifiedBefore ? null : verifiedNow;
+
   const supabase = await requireEventManager();
   const { error } = await supabase.rpc("record_event_participation", {
     target_event_id: eventId,
     target_registration_id: registrationId,
     p_checked_in_at: checkedIn.value,
     p_checked_out_at: checkedOut.value,
-    p_assessment_verified: formData.get("assessment_verified") === "on",
+    p_assessment_verified: assessmentChange,
   });
 
   if (error) {

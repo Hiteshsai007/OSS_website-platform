@@ -212,12 +212,15 @@ export function EventFeedbackForm({
             <span className="mt-0.5 block text-xs text-zinc-400">
               Your account is checked only to prevent duplicate submissions. Your
               identity is never stored with an anonymous feedback response.
+              Anonymous responses cannot count toward certificate eligibility when
+              identified feedback is required.
             </span>
           </span>
         </label>
       ) : (
         <p className="text-xs text-zinc-400">
           Responses for this event are identified with your club profile.
+          Identified responses can count toward certificate eligibility.
         </p>
       )}
 

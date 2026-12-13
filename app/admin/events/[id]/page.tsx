@@ -73,7 +73,7 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
   const [templateResult, certificateResult, historyResult, registrationHistoryResult] = await Promise.all([
     supabase
       .from("certificate_templates")
-      .select("id, event_id, title, issuer_name, signatory_name, signatory_title, accent_color, eligibility_conditions, created_at, updated_at")
+      .select("id, event_id, title, issuer_name, signatory_name, signatory_title, accent_color, eligibility_conditions, eligibility_parameters, created_at, updated_at")
       .eq("event_id", event.id)
       .maybeSingle(),
     supabase
@@ -111,18 +111,24 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
   const certificateHistory = z.array(certificateHistorySchema).parse(historyResult.data ?? []);
   const registrationStatusHistory = registrationHistoryResult.entries;
   const registrationStatusHistoryError = registrationHistoryResult.error;
-  const eligibilityReports = await Promise.all(
-    registrations.map(async (registration) => {
-      const { data, error } = await supabase.rpc("certificate_eligibility_report", {
-        p_event_id: event.id,
-        p_registration_id: registration.id,
-      });
-      if (error) {
-        throw new Error(`Unable to load certificate eligibility: ${error.message}`);
-      }
-      return z.array(certificateEligibilityCheckSchema).parse(data ?? []);
-    }),
-  );
+  let eligibilityReportsById: Record<string, z.infer<typeof certificateEligibilityCheckSchema>[]> = {};
+  if (registrations.length > 0) {
+    const { data: reportsData, error: reportsError } = await supabase.rpc(
+      "certificate_eligibility_reports",
+      { p_event_id: event.id },
+    );
+    if (reportsError) {
+      throw new Error(`Unable to load certificate eligibility: ${reportsError.message}`);
+    }
+    const reportsObject = reportsData
+      && typeof reportsData === "object"
+      && !Array.isArray(reportsData)
+      ? reportsData
+      : {};
+    eligibilityReportsById = z
+      .record(z.string(), z.array(certificateEligibilityCheckSchema))
+      .parse(reportsObject);
+  }
   const registrationRows = registrations.map((registration) => ({
     id: registration.id,
     displayName: profileNames.get(registration.user_id) ?? null,
@@ -133,11 +139,11 @@ export default async function EditEventPage({ params, searchParams }: EditEventP
     checkedOutAt: registration.checked_out_at,
     assessmentVerifiedAt: registration.assessment_verified_at,
   }));
-  const certificateRegistrations = registrationRows.map((registration, index) => ({
+  const certificateRegistrations = registrationRows.map((registration) => ({
     id: registration.id,
     displayName: registration.displayName,
     status: registration.status,
-    eligibilityReasons: eligibilityReports[index]
+    eligibilityReasons: (eligibilityReportsById[registration.id] ?? [])
       .filter((check) => !check.satisfied)
       .map((check) => check.message),
   }));

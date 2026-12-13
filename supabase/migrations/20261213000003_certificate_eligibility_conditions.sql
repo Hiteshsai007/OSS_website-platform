@@ -45,6 +45,8 @@ alter table public.certificate_templates
         jsonb_typeof(eligibility_parameters -> 'min_attended_minutes') = 'number'
         and (eligibility_parameters ->> 'min_attended_minutes')::numeric >= 0
         and (eligibility_parameters ->> 'min_attended_minutes')::numeric <= 10080
+        and (eligibility_parameters ->> 'min_attended_minutes')::numeric
+            = trunc((eligibility_parameters ->> 'min_attended_minutes')::numeric)
       )
     )
   );
@@ -300,6 +302,45 @@ $$;
 revoke execute on function public.certificate_eligibility_report(uuid, uuid) from public, anon;
 grant execute on function public.certificate_eligibility_report(uuid, uuid) to authenticated, service_role;
 
+-- Batch report for the admin page: one call returns every registration's
+-- report keyed by registration id, avoiding per-registration round trips.
+create or replace function public.certificate_eligibility_reports(
+  p_event_id uuid
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_reports jsonb := '{}'::jsonb;
+  v_registration record;
+begin
+  if (select auth.uid()) is null or not public.has_permission('events.manage') then
+    raise exception 'Event-management permission is required'
+      using errcode = '42501';
+  end if;
+
+  for v_registration in
+    select id
+    from public.event_registrations
+    where event_id = p_event_id
+    order by registered_at, id
+  loop
+    v_reports := v_reports || jsonb_build_object(
+      v_registration.id::text,
+      public.internal_certificate_eligibility(p_event_id, v_registration.id)
+    );
+  end loop;
+
+  return v_reports;
+end;
+$$;
+
+revoke execute on function public.certificate_eligibility_reports(uuid) from public, anon;
+grant execute on function public.certificate_eligibility_reports(uuid) to authenticated, service_role;
+
 -- 5. Issuance now consults the shared condition evaluation for the configured
 -- conditions (raising the first unmet condition's message, unchanged wording);
 -- structural checks keep their original order and error codes.
@@ -355,7 +396,8 @@ begin
 
   select * into certificate_template
   from public.certificate_templates
-  where event_id = target_event_id;
+  where event_id = target_event_id
+  for share;
 
   if not found then
     raise exception 'Configure a certificate template before issuing certificates'
@@ -469,6 +511,11 @@ begin
 
   if not exists (select 1 from public.events where id = target_event_id) then
     raise exception 'Event was not found'
+      using errcode = '22023';
+  end if;
+
+  if p_checked_in_at is null and p_checked_out_at is not null then
+    raise exception 'Check-in is required when a check-out time is supplied'
       using errcode = '22023';
   end if;
 

@@ -49,6 +49,14 @@ describe("certificateTemplateInputSchema", () => {
     expect(hasApprovedSignatoryDetails(validTemplate)).toBe(true);
   });
 
+  it("defaults legacy snapshots without eligibility_parameters to an empty configuration", () => {
+    const legacyFields = Object.fromEntries(
+      Object.entries(validTemplate).filter(([key]) => key !== "eligibility_parameters"),
+    );
+    const legacySnapshot = certificateTemplateSnapshotSchema.parse(legacyFields);
+    expect(legacySnapshot.eligibility_parameters).toEqual({});
+  });
+
   it("derives approved signatories from named Core Team officeholders and excludes unfilled slots", () => {
     expect(APPROVED_CERTIFICATE_SIGNATORIES.length).toBeGreaterThanOrEqual(7);
     expect(
