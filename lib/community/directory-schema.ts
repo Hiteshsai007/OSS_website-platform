@@ -9,6 +9,12 @@ export const DIRECTORY_BADGE_FILTERS = [
 
 export type DirectoryBadgeFilter = (typeof DIRECTORY_BADGE_FILTERS)[number];
 
+export const DIRECTORY_VIEW_MODES = ["members", "alumni"] as const;
+
+export type DirectoryViewMode = (typeof DIRECTORY_VIEW_MODES)[number];
+
+export const directoryViewModeSchema = z.enum(DIRECTORY_VIEW_MODES);
+
 export const ACTIVITY_FEED_CATEGORIES = [
   "all",
   "discussions",
@@ -46,10 +52,26 @@ export const directorySkillFacetRowSchema = z.object({
   member_count: z.coerce.number().int().min(0),
 });
 
+export const alumniDirectoryMemberRowSchema = z.object({
+  user_id: z.string().uuid(),
+  display_name: z.string(),
+  username: z.string().nullable(),
+  bio: z.string().nullable(),
+  avatar_url: z.string().nullable(),
+  skills: z.array(z.string()).default([]),
+  effective_visibility: z.enum(["public", "members"]),
+  is_github_verified: z.boolean(),
+  github_username: z.string().nullable(),
+  leadership_role_name: z.string().nullable(),
+  membership_ended_at: z.string().nullable(),
+  joined_at: z.string(),
+  total_count: z.coerce.number().int().min(0),
+});
+
 export const activityFeedRowSchema = z.object({
   item_id: z.string(),
   category: z.enum(["discussions", "collaboration", "projects", "milestones"]),
-  visibility: z.enum(["public", "registered", "members"]),
+  visibility: z.enum(["public", "registered", "members", "alumni"]),
   title: z.string(),
   summary: z.string(),
   href: z.string(),

@@ -20,7 +20,7 @@ export async function upsertCommunityChannelAction(input: {
   slug: string;
   title: string;
   description: string;
-  visibility: "public" | "registered" | "members";
+  visibility: "public" | "registered" | "members" | "alumni";
   channelKind: "discussion" | "qa";
   editWindowMinutes?: number | null;
   isLocked: boolean;

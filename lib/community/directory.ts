@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   activityFeedRowSchema,
+  alumniDirectoryMemberRowSchema,
   directoryMemberRowSchema,
   directorySkillFacetRowSchema,
   getSafeHttpsUrl,
@@ -32,10 +33,25 @@ export interface DirectorySkillFacet {
   memberCount: number;
 }
 
+export interface AlumniDirectoryItem {
+  userId: string;
+  displayName: string;
+  username: string | null;
+  bio: string | null;
+  avatarUrl: string | null;
+  skills: string[];
+  effectiveVisibility: "public" | "members";
+  isGithubVerified: boolean;
+  githubUsername: string | null;
+  leadershipRoleName: string | null;
+  membershipEndedAt: string | null;
+  joinedAt: string;
+}
+
 export interface CommunityActivityItem {
   itemId: string;
   category: "discussions" | "collaboration" | "projects" | "milestones";
-  visibility: "public" | "registered" | "members";
+  visibility: "public" | "registered" | "members" | "alumni";
   title: string;
   summary: string;
   href: string | null;
@@ -173,6 +189,125 @@ export async function listCommunityMemberDirectory({
       isGithubVerified: row.is_github_verified,
       githubUsername: row.github_username,
       leadershipRoleName: row.leadership_role_name,
+      joinedAt: row.joined_at,
+    })),
+    pagination: {
+      page: safePage,
+      pageSize: safePageSize,
+      totalCount,
+      totalPages,
+    },
+    viewerTier,
+  };
+}
+
+export async function listAlumniDirectory({
+  query = null,
+  skill = null,
+  page = 1,
+  pageSize = 24,
+  supabase: providedClient,
+}: {
+  query?: string | null;
+  skill?: string | null;
+  page?: number;
+  pageSize?: number;
+  supabase?: SupabaseClient | null;
+} = {}): Promise<{
+  alumni: AlumniDirectoryItem[];
+  pagination: DirectoryPagination;
+  viewerTier: "anon" | "registered" | "member" | "alumni";
+  loadError?: string;
+}> {
+  const safePage = Math.min(MAX_PAGE_NUMBER, Math.max(1, page));
+  const safePageSize = Math.min(50, Math.max(1, pageSize));
+  const offset = (safePage - 1) * safePageSize;
+
+  const emptyResult = (
+    viewerTier: "anon" | "registered" | "member" | "alumni",
+    loadError?: string,
+  ) => ({
+    alumni: [],
+    pagination: {
+      page: safePage,
+      pageSize: safePageSize,
+      totalCount: 0,
+      totalPages: 1,
+    },
+    viewerTier,
+    ...(loadError ? { loadError } : {}),
+  });
+
+  const supabase = providedClient ?? (await createSupabaseServerClient());
+  if (!supabase) {
+    return emptyResult("anon");
+  }
+
+  const { data: userData } = await supabase.auth.getUser();
+  const user = userData?.user;
+  if (!user?.id || !user.email_confirmed_at) {
+    return emptyResult("anon");
+  }
+
+  const [{ data: isMember }, { data: isAlumni }] = await Promise.all([
+    supabase.rpc("is_active_member", { target_user_id: user.id }),
+    supabase.rpc("is_alumni_member", { target_user_id: user.id }),
+  ]);
+  const viewerTier: "registered" | "member" | "alumni" = isMember
+    ? "member"
+    : isAlumni
+      ? "alumni"
+      : "registered";
+
+  const { data, error } = await supabase.rpc("list_alumni_directory", {
+    p_query: query?.trim() || null,
+    p_skill: skill?.trim() || null,
+    p_limit: safePageSize,
+    p_offset: offset,
+  });
+
+  if (error) {
+    return emptyResult(viewerTier, "Unable to load the alumni directory right now.");
+  }
+
+  const parsed = z.array(alumniDirectoryMemberRowSchema).safeParse(data ?? []);
+  if (!parsed.success) {
+    return emptyResult(viewerTier, "Unable to parse alumni directory records.");
+  }
+
+  const rows = parsed.data;
+  let totalCount = rows[0]?.total_count ?? 0;
+
+  if (rows.length === 0 && safePage > 1) {
+    const { data: probeData } = await supabase.rpc("list_alumni_directory", {
+      p_query: query?.trim() || null,
+      p_skill: skill?.trim() || null,
+      p_limit: 1,
+      p_offset: 0,
+    });
+    const probeParsed = z
+      .array(alumniDirectoryMemberRowSchema)
+      .safeParse(probeData ?? []);
+    if (probeParsed.success && probeParsed.data[0]) {
+      totalCount = probeParsed.data[0].total_count;
+    }
+  }
+
+  const totalPages = Math.max(1, Math.ceil(totalCount / safePageSize));
+
+  return {
+    alumni: rows.map((row) => ({
+      userId: row.user_id,
+      displayName: row.display_name,
+      username: row.username,
+      bio: row.bio,
+      avatarUrl: getSafeHttpsUrl(row.avatar_url),
+      skills: row.skills,
+      effectiveVisibility: row.effective_visibility,
+      isGithubVerified: row.is_github_verified,
+      githubUsername: row.github_username,
+      leadershipRoleName: row.leadership_role_name,
+      membershipEndedAt: row.membership_ended_at,
       joinedAt: row.joined_at,
     })),
     pagination: {

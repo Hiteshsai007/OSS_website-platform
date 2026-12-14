@@ -4,6 +4,7 @@ export const COMMUNITY_CHANNEL_VISIBILITIES = [
   "public",
   "registered",
   "members",
+  "alumni",
 ] as const;
 
 export const COMMUNITY_CHANNEL_KINDS = ["discussion", "qa"] as const;
