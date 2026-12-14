@@ -5,8 +5,13 @@ import { ContactInquiryEmailError, sendContactInquiryNotification } from "@/lib/
 import { issueFormSubmissionGrant, verifyFormCaptcha } from "@/lib/security/form-protection";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
+export type ContactInquiryFieldErrors = Partial<
+  Record<"name" | "email" | "subject" | "message", string[]>
+>;
+
 export type ContactInquiryActionState = {
   error?: string;
+  fieldErrors?: ContactInquiryFieldErrors;
   success?: string;
 };
 
@@ -41,7 +46,11 @@ export async function submitContactInquiryAction(
     message: formString(formData, "message"),
   });
   if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Check your message and try again." };
+    return {
+      error: "Check the highlighted fields and try again.",
+      fieldErrors: parsed.error.flatten()
+        .fieldErrors as ContactInquiryFieldErrors,
+    };
   }
 
   if (!process.env.RESEND_API_KEY || !process.env.RESEND_FROM_EMAIL || !process.env.CONTACT_INQUIRY_RECIPIENT) {

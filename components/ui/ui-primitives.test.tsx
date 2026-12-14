@@ -52,6 +52,41 @@ describe("UI primitives", () => {
     expect(screen.getByText("Email is required")).toHaveAttribute("id", "email-input-error");
   });
 
+  it("auto-associates Field error and hint with the control (WCAG 1.3.1/3.3.1)", () => {
+    render(
+      <Field error="Email is required" hint="Use your club email" htmlFor="email-auto" label="Email" required>
+        <Input id="email-auto" />
+      </Field>,
+    );
+
+    const input = screen.getByLabelText(/Email/);
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAttribute("aria-describedby", "email-auto-hint email-auto-error");
+  });
+
+  it("preserves caller aria-describedby values when auto-associating", () => {
+    render(
+      <Field error="Title is too short" htmlFor="title-auto" label="Title">
+        <Input aria-describedby="custom-note" id="title-auto" />
+      </Field>,
+    );
+
+    const input = screen.getByLabelText(/Title/);
+    expect(input).toHaveAttribute("aria-describedby", "custom-note title-auto-error");
+  });
+
+  it("does not mark controls invalid when there is no error", () => {
+    render(
+      <Field hint="Optional" htmlFor="name-auto" label="Name">
+        <Input id="name-auto" />
+      </Field>,
+    );
+
+    const input = screen.getByLabelText(/Name/);
+    expect(input).not.toHaveAttribute("aria-invalid");
+    expect(input).toHaveAttribute("aria-describedby", "name-auto-hint");
+  });
+
   it("renders StatusBadge, SectionHeader, and EmptyState cleanly", () => {
     render(
       <>

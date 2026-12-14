@@ -40,7 +40,12 @@ export function ContactInquiryForm() {
 
   return (
     <form action={handleFormAction} className="mt-6 space-y-4">
-      <Field htmlFor="contact-name" label="Name" required>
+      <Field
+        error={state.fieldErrors?.name?.[0]}
+        htmlFor="contact-name"
+        label="Name"
+        required
+      >
         <Input
           autoComplete="name"
           id="contact-name"
@@ -52,7 +57,12 @@ export function ContactInquiryForm() {
         />
       </Field>
 
-      <Field htmlFor="contact-email" label="Email" required>
+      <Field
+        error={state.fieldErrors?.email?.[0]}
+        htmlFor="contact-email"
+        label="Email"
+        required
+      >
         <Input
           autoComplete="email"
           id="contact-email"
@@ -65,7 +75,12 @@ export function ContactInquiryForm() {
         />
       </Field>
 
-      <Field htmlFor="contact-subject" label="Subject" required>
+      <Field
+        error={state.fieldErrors?.subject?.[0]}
+        htmlFor="contact-subject"
+        label="Subject"
+        required
+      >
         <Input
           id="contact-subject"
           maxLength={150}
@@ -77,7 +92,12 @@ export function ContactInquiryForm() {
         />
       </Field>
 
-      <Field htmlFor="contact-message" label="Message" required>
+      <Field
+        error={state.fieldErrors?.message?.[0]}
+        htmlFor="contact-message"
+        label="Message"
+        required
+      >
         <Textarea
           className="min-h-36"
           id="contact-message"

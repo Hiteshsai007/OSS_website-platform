@@ -524,6 +524,19 @@ jobs:
           configPath: .github/lighthouse/config.json
           uploadArtifacts: true
           temporaryPublicStorage: false
+          artifactName: lighthouse-results-mobile
+
+      # PRD §31.1: "Measure on representative desktop and mobile
+      # configurations." The mobile-emulated profile above and this desktop
+      # profile run the same key public pages against the same budgets.
+      - name: Run Lighthouse CI (desktop)
+        if: steps.detect.outputs.app == 'true'
+        uses: treosh/lighthouse-ci-action@f7e634c1119b73c70851271c2182a2be93d762a1 # 13.8.0
+        with:
+          configPath: .github/lighthouse/config-desktop.json
+          uploadArtifacts: true
+          temporaryPublicStorage: false
+          artifactName: lighthouse-results-desktop
 
       - name: Stop local Supabase stack
         if: always() && steps.supabase-cli.outcome == 'success' && steps.detect.outputs.app == 'true'
