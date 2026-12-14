@@ -524,6 +524,114 @@ jobs:
           configPath: .github/lighthouse/config.json
           uploadArtifacts: true
           temporaryPublicStorage: false
+          artifactName: lighthouse-results-mobile
+
+      - name: Stop local Supabase stack
+        if: always() && steps.supabase-cli.outcome == 'success' && steps.detect.outputs.app == 'true'
+        run: supabase stop
+
+  # ---------------------------------------------------------------------------
+  # PRD §31.1: "Measure on representative desktop and mobile configurations."
+  # The desktop profile runs in its own job so it gets a dedicated runner and
+  # server instance, mirroring the mobile job above with identical budgets.
+  # ---------------------------------------------------------------------------
+  accessibility-desktop:
+    name: Accessibility (Lighthouse Desktop)
+    runs-on: ubuntu-latest
+    needs: verify
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Detect application toolchain
+        id: detect
+        run: |
+          if [ -f package.json ] && [ -f pnpm-lock.yaml ]; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "app=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Lighthouse CI will activate once the Next.js application exists."
+          fi
+
+      - name: Setup Node.js
+        if: steps.detect.outputs.app == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install pnpm
+        if: steps.detect.outputs.app == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install dependencies
+        if: steps.detect.outputs.app == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup Supabase CLI
+        if: steps.detect.outputs.app == 'true'
+        id: supabase-cli
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+
+      - name: Start local Supabase stack
+        if: steps.detect.outputs.app == 'true'
+        run: |
+          log_file="$RUNNER_TEMP/supabase-start.log"
+          started=false
+          for attempt in 1 2; do
+            if supabase start > "$log_file" 2>&1; then
+              started=true
+              break
+            fi
+            if [ "$attempt" -lt 2 ]; then
+              echo "::warning::Local Supabase stack failed to start on attempt $attempt; stopping partial services and retrying once."
+              supabase stop > /dev/null 2>&1 || true
+              sleep 10
+            fi
+          done
+          if [ "$started" != "true" ]; then
+            echo "::error::Unable to start the local Supabase stack after 2 attempts."
+            tail -n 50 "$log_file" || true
+            exit 1
+          fi
+
+      - name: Apply migrations to the local database
+        if: steps.detect.outputs.app == 'true'
+        run: supabase db reset
+
+      - name: Configure runtime environment for Lighthouse
+        if: steps.detect.outputs.app == 'true'
+        run: |
+          set -euo pipefail
+          status="$(supabase status --output env)"
+          anon_key="$(printf '%s\n' "$status" | sed -n 's/^ANON_KEY=//p' | tr -d '"')"
+          if [ -z "$anon_key" ]; then
+            echo "::error::Supabase did not provide a local anonymous key."
+            exit 1
+          fi
+          {
+            echo "NEXT_PUBLIC_SITE_URL=http://localhost:3000"
+            echo "NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321"
+            echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$anon_key"
+            echo "SKIP_ENV_VALIDATION=1"
+          } >> "$GITHUB_ENV"
+
+      - name: Build app against local Supabase
+        if: steps.detect.outputs.app == 'true'
+        run: pnpm build
+
+      - name: Run Lighthouse CI (desktop)
+        if: steps.detect.outputs.app == 'true'
+        uses: treosh/lighthouse-ci-action@f7e634c1119b73c70851271c2182a2be93d762a1 # 13.8.0
+        with:
+          configPath: .github/lighthouse/config-desktop.json
+          uploadArtifacts: true
+          temporaryPublicStorage: false
+          artifactName: lighthouse-results-desktop
 
       - name: Stop local Supabase stack
         if: always() && steps.supabase-cli.outcome == 'success' && steps.detect.outputs.app == 'true'

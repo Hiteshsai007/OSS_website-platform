@@ -1,9 +1,11 @@
 import type {
   InputHTMLAttributes,
+  ReactElement,
   ReactNode,
   SelectHTMLAttributes,
   TextareaHTMLAttributes,
 } from "react";
+import { Children, cloneElement, isValidElement } from "react";
 import { cn } from "@/components/ui/cn";
 
 const baseControlClasses =
@@ -84,13 +86,38 @@ export function Field({
   const hintId = hint ? `${htmlFor}-hint` : undefined;
   const errorId = error ? `${htmlFor}-error` : undefined;
 
+  // WCAG 2.2 AA (1.3.1, 3.3.1, 4.1.3): keep the control programmatically
+  // associated with its hint and error text without every caller re-wiring
+  // ARIA. Caller-provided aria-describedby values are preserved.
+  const childArray = Children.toArray(children);
+  const onlyChild =
+    childArray.length === 1 && isValidElement(childArray[0])
+      ? (childArray[0] as ReactElement<Record<string, unknown>>)
+      : null;
+  const describedBy = [
+    (onlyChild?.props as { "aria-describedby"?: string } | undefined)?.[
+      "aria-describedby"
+    ],
+    hintId,
+    errorId,
+  ]
+    .filter(Boolean)
+    .filter((value, index, all) => all.indexOf(value) === index)
+    .join(" ");
+  const control = onlyChild
+    ? cloneElement(onlyChild, {
+        ...(error ? { "aria-invalid": true } : {}),
+        ...(describedBy ? { "aria-describedby": describedBy } : {}),
+      })
+    : children;
+
   return (
     <div className={cn("space-y-1.5", className)}>
       <label className="block text-sm font-medium text-foreground" htmlFor={htmlFor}>
         {label}
         {required ? <span className="ml-1 text-accent-fg" aria-hidden="true">*</span> : null}
       </label>
-      {children}
+      {control}
       {hint ? (
         <p className="text-xs leading-5 text-muted" id={hintId}>
           {hint}

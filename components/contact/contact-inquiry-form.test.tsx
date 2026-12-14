@@ -52,6 +52,24 @@ describe("ContactInquiryForm", () => {
     );
   });
 
+  it("announces per-field validation errors and marks the control invalid (WCAG 3.3.1)", async () => {
+    submitContactInquiryAction.mockResolvedValue({
+      error: "Check the highlighted fields and try again.",
+      fieldErrors: { email: ["Enter a valid email address."] },
+    });
+    const { container } = render(<ContactInquiryForm />);
+
+    fireEvent.submit(container.querySelector("form")!);
+    await settleAction();
+
+    const alert = screen.getByText("Enter a valid email address.");
+    expect(alert).toHaveAttribute("role", "alert");
+    expect(alert).toHaveAttribute("id", "contact-email-error");
+    const email = screen.getByLabelText(/Email/) as HTMLInputElement;
+    expect(email).toHaveAttribute("aria-invalid", "true");
+    expect(email).toHaveAttribute("aria-describedby", "contact-email-error");
+  });
+
   it("clears the form after a successful submission when asked", async () => {
     submitContactInquiryAction.mockResolvedValue({
       success: "Thanks! Your message has been sent.",

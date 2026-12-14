@@ -65,6 +65,43 @@ describe("GridScanIsland", () => {
     expect(container.querySelector("[aria-hidden='true'].pointer-events-none")).not.toBeNull();
   });
 
+  it("falls back to the 2D hero grid when WebGL2 is software-rasterized", async () => {
+    mockViewport(true);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const glStub = new Proxy(
+      {},
+      {
+        get: (_, prop) => {
+          if (prop === "getExtension") return () => ({ UNMASKED_RENDERER_WEBGL: 37446 });
+          if (prop === "getParameter") return () => "Google SwiftShader";
+          if (prop === "getActiveUniform") return () => null;
+          return () => 1;
+        },
+      },
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation((contextId: string) =>
+      contextId === "webgl2" ? (glStub as unknown as RenderingContext) : null,
+    );
+    const { container } = render(<GridScanIsland />);
+    await waitFor(() =>
+      expect(container.querySelector("[data-testid='hero-grid-fallback']")).not.toBeNull(),
+    );
+    expect(container.querySelector(".grid-scan")).toBeNull();
+  });
+
   it("falls back to the lightweight 2D hero grid on narrow screens", async () => {
     mockViewport(false);
     const { container, getByTestId } = render(<GridScanIsland />);
