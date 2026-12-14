@@ -291,6 +291,14 @@ begin
       using errcode = '42501';
   end if;
 
+  -- Anonymized and deletion-pending accounts must not create new registration
+  -- records. Serialize with deletion and recheck the status after any wait.
+  perform 1 from public.profiles p where p.id = (select auth.uid())
+    and p.account_status not in ('deletion_pending', 'deleted') for share;
+  if not found then
+    raise exception 'Account is not available for registration' using errcode = '42501';
+  end if;
+
   select *
   into target_event
   from public.events e
