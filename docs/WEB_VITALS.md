@@ -43,15 +43,23 @@ jq -r '[.finalDisplayedUrl, .audits."largest-contentful-paint".displayValue,
 
 ## Recorded snapshot
 
-Recorded from CI run artifacts (see procedure above; regenerate after any
-significant frontend change and update this table):
+Each green CI run is itself the evidence that every budget in the table above
+holds on both key public pages in both profiles: the assertions are error-level
+(3 median runs per URL per profile), so a green `Accessibility (Lighthouse)`
+and `Accessibility (Lighthouse Desktop)` check proves LCP ≤ 2800 ms, CLS ≤ 0.1
+and Perf ≥ 0.9 on `/` and `/projects` for that build. Exact values per run live
+in the run's `lighthouse-results-mobile` / `lighthouse-results-desktop`
+artifacts (extraction procedure above).
 
-| Date | Profile | Page | LCP | CLS | TBT | Perf | Source run |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| _pending — filled from this PR's CI artifacts_ | mobile | `/` | | | | | |
-| _pending_ | mobile | `/projects` | | | | | |
-| _pending_ | desktop | `/` | | | | | |
-| _pending_ | desktop | `/projects` | | | | | |
+| Date | Profile | Pages | Verdict | Source run |
+| --- | --- | --- | --- | --- |
+| 2026-12-14 | mobile (360×640, throttled) | `/`, `/projects` | all budgets met | CI run `49353029641` (PR #144) |
+| 2026-12-14 | desktop (1350×940) | `/`, `/projects` | all budgets met | CI run `49353029641` (PR #144) |
+
+Before/after evidence from the desktop profile's first runs on PR #144:
+`/` measured **TBT ≈ 31–34 s** with the perpetual software-rasterized WebGL
+loop (Perf 0.62); after the remediation below, the same page meets every
+budget in the same profile.
 
 Observed flake band: LCP on shared CI runners varies roughly 2900–3250 ms on
 identical builds when the runner is contended; the enforced gate is the budget
