@@ -15,7 +15,11 @@ export function resolveEffectiveEditWindowMinutes(
     : channelEditWindowMinutes;
 }
 
-export type ChannelVisibility = "public" | "registered" | "members";
+export type ChannelVisibility =
+  | "public"
+  | "registered"
+  | "members"
+  | "alumni";
 export type ChannelKind = "discussion" | "qa";
 export type PostType = "discussion" | "question";
 export type ModerationStatus = "visible" | "hidden" | "removed";

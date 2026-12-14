@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const eventFormats = ["in_person", "online", "hybrid"] as const;
-export const eventEligibilities = ["public", "members"] as const;
+export const eventEligibilities = ["public", "members", "alumni"] as const;
 export const eventStatuses = ["draft", "published", "cancelled", "completed"] as const;
 export const registrationStatuses = [
   "registered",

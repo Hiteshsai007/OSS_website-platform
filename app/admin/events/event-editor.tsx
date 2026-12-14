@@ -22,6 +22,7 @@ const formatLabels: Record<(typeof eventFormats)[number], string> = {
 const eligibilityLabels: Record<(typeof eventEligibilities)[number], string> = {
   public: "Open to everyone",
   members: "Active club members",
+  alumni: "Alumni only",
 };
 
 const statusLabels: Record<(typeof eventStatuses)[number], string> = {

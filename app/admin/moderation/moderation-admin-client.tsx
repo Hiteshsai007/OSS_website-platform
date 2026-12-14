@@ -920,6 +920,7 @@ export function ModerationAdminClient({
                     <option value="public">Public</option>
                     <option value="registered">Registered Users</option>
                     <option value="members">Members Only</option>
+                    <option value="alumni">Alumni Only</option>
                   </select>
                 </label>
                 <label className="space-y-1 text-xs">
