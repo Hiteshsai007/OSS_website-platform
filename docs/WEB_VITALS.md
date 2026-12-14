@@ -87,6 +87,20 @@ above, re-run on flake rather than loosened.
 - Expensive query work is measured before optimising: `scripts/db/measure-search-performance.sql`
   for plans, k6 profiles for endpoint latency budgets.
 
+### Decorative motion budgets
+The desktop Lighthouse profile exposed a real defect: the hero's WebGL
+`GridScan` background ran a full-screen shader every frame, forever
+(`autoScan` + `parallax` both kept the loop permanently busy) — on software
+rasterizers (headless CI, VMs, remote desktops) that cost tens of seconds of
+main-thread time (TBT ~34 s measured), and on real GPUs it burned battery for
+a decorative background. Remediation (`components/motion/grid-scan*.tsx`):
+- software rasterizers (`SwiftShader`/`llvmpipe`/…) are detected and fall
+  back to the lightweight 2D hero grid,
+- auto-scan is capped (`maxSweeps={3}`) so the animation loop **idles** after
+  the intro sweeps,
+- the parallax term no longer keeps the frame loop alive (the settle check
+  already covers spring motion), making the effect fully event-driven.
+
 ### When a budget fails
 1. Read the Lighthouse trace/audit from the run artifact — find the LCP
    element and the long tasks.

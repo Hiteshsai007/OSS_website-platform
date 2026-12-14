@@ -51,6 +51,7 @@ export function GridScanIsland() {
         clickEffect="ping"
         depth={3}
         linesColor="#4d4757"
+        maxSweeps={3}
         onUnsupported={() => setWebglFailed(true)}
         scanColor="#10b981"
         scanDelay={1.6}

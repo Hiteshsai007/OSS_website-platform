@@ -438,6 +438,8 @@ const STATUS_LABELS = {
  * @property {boolean} [points]
  * @property {number} [reflection]
  * @property {number} [shading]
+ * @property {boolean} [autoScan]
+ * @property {number} [maxSweeps] 0 = unlimited; N = stop auto-scan after N sweeps
  * @property {'forward' | 'backward' | 'pingpong'} [scanDirection]
  * @property {number} [scanDuration]
  * @property {number} [scanDelay]
@@ -481,6 +483,7 @@ export const GridScan = ({
   trail = 0.5,
   glow = 0.6,
   autoScan = true,
+  maxSweeps = 0,
   interactive = true,
   clickEffect = 'ping',
   enableWebcam = false,
@@ -521,6 +524,7 @@ export const GridScan = ({
     trail: clamp(trail, 0, 1),
     glow: clamp(glow, 0, 1.5),
     autoScan,
+    maxSweeps: clamp(maxSweeps, 0, 20),
     interactive,
     clickEffect,
     enableGyro,
@@ -548,6 +552,26 @@ export const GridScan = ({
     if (!container || !canvas || !gl) {
       onUnsupportedRef.current?.();
       return undefined;
+    }
+
+    // SwiftShader/llvmpipe (headless CI, VMs, remote desktops) rasterize this
+    // full-screen shader on the CPU, where each frame costs tens of
+    // milliseconds of main-thread time and the animation blows the
+    // performance budget. Treat software rasterizers as unsupported so
+    // callers fall back to the lightweight 2D hero grid.
+    try {
+      const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+      const renderer = String(
+        debugInfo
+          ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)
+          : gl.getParameter(gl.RENDERER),
+      );
+      if (/swiftshader|llvmpipe|software rasterizer|mesa offscreen|basic render/i.test(renderer)) {
+        onUnsupportedRef.current?.();
+        return undefined;
+      }
+    } catch {
+      // Renderer introspection is best-effort only.
     }
 
     const room = link(gl, ROOM);
@@ -651,7 +675,14 @@ export const GridScan = ({
       }
       if (scan.waiting) {
         scan.alpha = 0;
-        if (s.autoScan && !reduce && time - scan.start >= s.delay) startSweep(s);
+        if (
+          s.autoScan &&
+          !reduce &&
+          (s.maxSweeps === 0 || scan.sweeps < s.maxSweeps) &&
+          time - scan.start >= s.delay
+        ) {
+          startSweep(s);
+        }
         return;
       }
       const k = (time - scan.start) / s.duration;
@@ -846,12 +877,11 @@ export const GridScan = ({
         Math.abs(eye.vx) + Math.abs(eye.vy) + Math.abs(eye.vf) > 1e-4;
       const busy =
         introClock < 1 ||
-        (!reduce && s.autoScan) ||
+        (!reduce && s.autoScan && (s.maxSweeps === 0 || scan.sweeps < s.maxSweeps)) ||
         !scan.waiting ||
         pings.length > 0 ||
         settling ||
         hover.strength > 0.002 ||
-        (!reduce && s.parallax > 0 && !look.held) ||
         (s.points && !reduce && scan.alpha > 0);
       if (busy) raf = requestAnimationFrame(frame);
       else last = 0;
