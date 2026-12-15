@@ -36,6 +36,25 @@ Examples:
 - No force-push to `main`, no branch deletion
 - PR title is a Conventional Commit, because squash-merge uses it as the commit on `main`
 
+### Approval policy (issue #41)
+
+- **No self-approval.** An author may never approve their own pull request or
+  their own release; the approving reviewer must be someone else with write
+  access, and code-owner review is required for governed paths.
+- **Authorized maintainers** (merge rights and release approval): repository
+  administrators listed in `docs/GITHUB_WORKFLOW.md` history and the
+  `CODEOWNERS` owners. Rotate this list through a PR to this file; never in
+  chat.
+- **Ruleset verification.** `.github/branch-protection/rulesets/` describes
+  the intended rules; applying them requires repository admin
+  (`bash .github/branch-protection/apply.sh`). CI cannot read repository
+  settings (the Actions token gets 403 on the branch-protection API), so an
+  administrator must confirm after each settings change that: `main` requires
+  1 code-owner approval, dismisses stale reviews, requires signed commits,
+  blocks force-pushes, and that `v*` tags and `release/*` branches are
+  protected. Record the verification date in the release notes
+  (`docs/RELEASE_PROCESS.md`).
+
 Applied by `.github/branch-protection/apply.sh`, which pushes every file in
 `.github/branch-protection/rulesets/`:
 
