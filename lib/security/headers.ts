@@ -12,6 +12,36 @@ export type SecurityHeader = {
   value: string;
 };
 
+/**
+ * Content-Security-Policy (issue #37). Production-only, matching the framing
+ * policy above: local development and embedded previews must keep rendering.
+ *
+ * The policy is Next.js-compatible (`'unsafe-inline'` for scripts/styles —
+ * Next injects inline bootstrap scripts) but pins every other directive:
+ * scripts and styles only from our origin plus the Turnstile challenge frame,
+ * data/`https:` images, Supabase data/websocket connections, no plugins, no
+ * framing, no form posts to foreign origins. Reviewed in
+ * `docs/SECURITY_REVIEW.md`.
+ */
+export function buildContentSecurityPolicy(): string {
+  return [
+    "default-src 'self'",
+    // Next.js inline bootstrap scripts require 'unsafe-inline' here; the
+    // remaining directives close the classic exfiltration vectors.
+    "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://challenges.cloudflare.com",
+    "frame-src https://challenges.cloudflare.com",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    "upgrade-insecure-requests",
+  ].join("; ");
+}
+
 export function buildSecurityHeaders({
   isProduction,
 }: {
@@ -28,6 +58,7 @@ export function buildSecurityHeaders({
 
   if (isProduction) {
     headers.push(
+      { key: "Content-Security-Policy", value: buildContentSecurityPolicy() },
       { key: "X-Frame-Options", value: "DENY" },
       {
         key: "Strict-Transport-Security",
