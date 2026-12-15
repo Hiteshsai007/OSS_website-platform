@@ -23,11 +23,10 @@ const availableTools = [
   ["Homepage content", "/admin/homepage", ["content.manage"]],
   ["FAQs & social links", "/admin/content", ["content.manage"]],
   ["Platform settings", "/admin/settings", ["settings.manage"]],
+  ["Analytics", "/admin/analytics", ["analytics.view"]],
 ] as const;
 
-const upcomingTools = [
-  "Analytics",
-] as const;
+const upcomingTools = [] as const;
 
 export const instant = false;
 

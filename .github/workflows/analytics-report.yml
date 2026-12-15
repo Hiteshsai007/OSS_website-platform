@@ -1,0 +1,37 @@
+name: Analytics report
+
+on:
+  schedule:
+    - cron: "30 0 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  process:
+    name: Generate the weekly platform report
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ vars.ANALYTICS_REPORTS_ENABLED == 'true' || github.event_name == 'workflow_dispatch' }}
+    env:
+      SITE_URL: ${{ vars.SITE_URL || vars.NEXT_PUBLIC_SITE_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+    steps:
+      - name: Check deployment configuration
+        id: config
+        run: |
+          if [ -z "$SITE_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::SITE_URL or CRON_SECRET is not configured; analytics reporting is idle."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Generate the weekly platform report
+        if: steps.config.outputs.enabled == 'true'
+        run: |
+          curl --silent --show-error --fail-with-body \
+            --retry 3 --retry-delay 5 --retry-all-errors --max-time 60 \
+            --header "Authorization: Bearer $CRON_SECRET" \
+            "$SITE_URL/api/cron/analytics-report"

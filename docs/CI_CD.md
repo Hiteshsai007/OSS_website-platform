@@ -578,6 +578,7 @@ the team wants to read the rule insights before anything is rejected.
 | `membership-lifecycle.yml` | daily schedule once `MEMBERSHIP_LIFECYCLE_ENABLED` is `true`, manual | Process membership expiry |
 | `event-reminders.yml` | hourly once `EVENT_REMINDERS_ENABLED` is `true`, manual | Deliver day-before event reminders |
 | `scheduled-content.yml` | every 15 minutes once `SCHEDULED_CONTENT_ENABLED` is `true`, manual | Publish due scheduled announcements |
+| `analytics-report.yml` | weekly (Monday 06:00 IST) once `ANALYTICS_REPORTS_ENABLED` is `true`, manual | Generate the weekly platform report |
 | `maintenance-lifecycle.yml` | schedule once `MAINTENANCE_LIFECYCLE_ENABLED` is `true`, manual | Security baseline maintenance sweep |
 
 ### Why `paths:` filters only appear on the non-required workflows
@@ -680,6 +681,7 @@ None of these are required for the gate to work; they upgrade specific checks.
 | Repository variable | `MEMBERSHIP_LIFECYCLE_ENABLED` | set to `true` after configuring membership lifecycle policy to enable its daily scheduler |
 | Repository variable | `EVENT_REMINDERS_ENABLED` | set to `true` to enable the hourly day-before event reminder sweep |
 | Repository variable | `SCHEDULED_CONTENT_ENABLED` | set to `true` to enable the 15-minute scheduled announcement publish sweep |
+| Repository variable | `ANALYTICS_REPORTS_ENABLED` | set to `true` to enable the weekly analytics report snapshot |
 | Vercel environment variable | `SUPABASE_SECRET_KEY` | server-only Supabase key required by both cron endpoints |
 | Repository secret | `GITLEAKS_LICENSE` | enables the full-history Gitleaks sweep in `security.yml` |
 | Repository secret | `SUPABASE_ACCESS_TOKEN` | production migrations |
