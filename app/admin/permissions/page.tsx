@@ -34,7 +34,7 @@ export default async function AdminPermissionsPage() {
           </Link>
           <h1 className="mt-3 text-3xl font-semibold">Permission overrides</h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">
-            Historical individual permission overrides are retained for audit only. Access is determined by the highest supported role; overrides no longer affect permissions.
+            Individual permission grants and denials apply on top of the role matrix: an active deny revokes access, an active grant adds it, and everything else follows the role. Nobody can change their own overrides, and every change is audited.
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
@@ -48,7 +48,7 @@ export default async function AdminPermissionsPage() {
       </div>
 
       <section className="mt-8 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
-        <h2 className="text-xl font-semibold">Historical overrides ({history.length})</h2>
+        <h2 className="text-xl font-semibold">Permission overrides ({history.length})</h2>
         {history.length === 0 ? (
           <p className="mt-4 text-sm text-[var(--muted)]">No individual permission override records were found.</p>
         ) : (

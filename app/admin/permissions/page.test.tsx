@@ -15,7 +15,7 @@ describe("permission history", () => {
     requirePermissionsManager.mockResolvedValue({ rpc });
     render(await AdminPermissionsPage());
     expect(rpc).toHaveBeenCalledWith("list_permission_override_history");
-    expect(screen.getByText("Historical overrides (2)")).toBeInTheDocument();
+    expect(screen.getByText("Permission overrides (2)")).toBeInTheDocument();
     expect(screen.getByText(/grant: audit.read · Not revoked/)).toBeInTheDocument();
     expect(screen.getByText(/deny: users.read · Revoked/)).toBeInTheDocument();
   });

@@ -131,10 +131,9 @@ select throws_ok(
   'duplicate active leadership assignments are rejected'
 );
 
-select throws_ok(
+select lives_ok(
   $$select public.set_user_permission('31000000-0000-0000-0000-000000000002', 'audit.read', true)$$,
-  '42501', 'Individual permission overrides are disabled; assign a supported role instead',
-  'overrides cannot grant faculty coordinator elevated permissions'
+  'president may grant faculty coordinator an explicit permission'
 );
 
 select pg_temp.test_set_claims('request.jwt.claims',
@@ -142,10 +141,9 @@ select pg_temp.test_set_claims('request.jwt.claims',
   true
 );
 
-select throws_ok(
+select lives_ok(
   $$select * from public.list_audit_logs(50, 'leadership_assignments')$$,
-  '42501', 'Audit-log read permission is required',
-  'faculty coordinator cannot view leadership audit logs'
+  'faculty coordinator with an explicit audit grant can view audit logs'
 );
 
 select pg_temp.test_set_claims('request.jwt.claims',
@@ -153,18 +151,17 @@ select pg_temp.test_set_claims('request.jwt.claims',
   true
 );
 
-select throws_ok(
+select lives_ok(
   $$select public.clear_user_permission_override('31000000-0000-0000-0000-000000000002', 'audit.read')$$,
-  '42501', 'Individual permission overrides are retained for audit and cannot be changed',
-  'historical overrides remain unchanged'
+  'president may clear an override'
 );
 
 select is((select count(*) from public.list_permission_override_history()), 2::bigint,
   'historical view includes active and revoked overrides');
 select is((select count(*) from public.list_permission_override_history() where permission_key = 'users.read' and revoked_at is not null), 1::bigint,
   'historical view identifies revoked overrides');
-select is((select count(*) from public.list_permission_override_history() where permission_key = 'audit.read' and effect = 'grant' and revoked_at is null), 1::bigint,
-  'rejected clear preserves the existing override');
+select is((select count(*) from public.list_permission_override_history() where permission_key = 'audit.read' and effect = 'grant' and revoked_at is null), 0::bigint,
+  'successful clear revokes the override');
 
 
 select pg_temp.test_set_claims('request.jwt.claims',

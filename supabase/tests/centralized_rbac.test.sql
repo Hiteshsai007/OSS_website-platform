@@ -18,7 +18,7 @@ values ('aa100000-0000-0000-0000-000000000001', 'active', now());
 insert into public.projects (id, slug, title, summary, source, visibility)
 values ('aa200000-0000-0000-0000-000000000001', 'rbac-project-a', 'Project A', 'Project A', 'approved_external', 'members'),
        ('aa200000-0000-0000-0000-000000000002', 'rbac-project-b', 'Project B', 'Project B', 'approved_external', 'members');
--- A historical override must not elevate an otherwise unprivileged user.
+-- An individual override elevates a member for the granted permission only.
 insert into public.user_permissions (user_id, permission_id, effect)
 select 'aa100000-0000-0000-0000-000000000007', id, 'grant' from public.permissions where key = 'users.manage';
 
@@ -32,7 +32,7 @@ select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"aa100000-0000-0000
 select is(public.current_platform_role(), 'president', 'president role is preserved');
 select ok(public.has_permission('roles.manage') and public.has_permission('settings.manage') and public.has_permission('projects.manage'), 'president has role, settings and project permissions');
 select throws_ok($$select public.assign_leadership_role('aa100000-0000-0000-0000-000000000001','tech_lead')$$, '42501', 'You cannot assign a leadership role to yourself', 'president cannot self assign');
-select throws_ok($$select public.set_user_permission('aa100000-0000-0000-0000-000000000007','users.manage',true)$$, '42501', 'Individual permission overrides are disabled; assign a supported role instead', 'overrides cannot bypass roles');
+select lives_ok($$select public.set_user_permission('aa100000-0000-0000-0000-000000000007','users.manage',true)$$, 'president may grant an individual permission override');
 select lives_ok($$select public.assign_leadership_role('aa100000-0000-0000-0000-000000000009','tech_lead')$$, 'president can appoint another tech lead');
 
 select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"aa100000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}', true);
@@ -69,7 +69,7 @@ select ok(not public.has_permission('projects.manage') and public.has_permission
 
 select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"aa100000-0000-0000-0000-000000000007","role":"authenticated","aal":"aal2"}', true);
 select is(public.current_platform_role(), 'member', 'unsupported role falls back to member');
-select ok(not public.has_permission('users.manage') and not public.has_permission('admin.access'), 'legacy grant cannot elevate unsupported role');
+select ok(public.has_permission('users.manage') and not public.has_permission('admin.access'), 'explicit grant applies without a supported role');
 select throws_ok($$insert into public.user_permissions (user_id, permission_id) select auth.uid(), id from public.permissions where key = 'roles.manage'$$, '42501', null, 'member cannot modify permissions directly');
 select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"aa100000-0000-0000-0000-000000000009","role":"authenticated","aal":"aal2"}', true);
 select is(public.current_platform_role(), 'tech_lead', 'role assignment applies without a new token');
