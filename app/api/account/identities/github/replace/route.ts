@@ -66,6 +66,36 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  let replacementId: string | null = null;
+  let oldGithubUserId: string | null = null;
+  let oldGithubLogin: string | null = null;
+  if (githubIdentity) {
+    // Record the replacement intent with the old identity identifiers before
+    // touching the account, so the mapping is never lost mid-flight (issue #42).
+    const oldIdentityData = (githubIdentity.identity_data ?? null) as {
+      sub?: string;
+      user_name?: string;
+      login?: string;
+    } | null;
+    oldGithubUserId = oldIdentityData?.sub ?? null;
+    oldGithubLogin = oldIdentityData?.user_name ?? oldIdentityData?.login ?? null;
+    const { data: recordedId, error: recordError } = await guard.supabase.rpc(
+      "record_github_account_replacement",
+      {
+        p_old_provider_id: oldGithubUserId,
+        p_old_login: oldGithubLogin,
+      },
+    );
+    if (recordError) {
+      return apiError(
+        "GITHUB_REPLACE_HISTORY_FAILED",
+        "Could not record the account replacement history. Nothing was changed.",
+        502,
+      );
+    }
+    replacementId = typeof recordedId === "string" ? recordedId : null;
+  }
+
   let unlinkedPrevious = false;
   if (githubIdentity) {
     const { error: unlinkError } = await guard.supabase.auth.unlinkIdentity(githubIdentity);
@@ -118,6 +148,11 @@ export async function POST(request: NextRequest) {
     actorId: guard.user.id,
     action: "identity.github_replaced",
     targetType: "github_account",
+    metadata: {
+      replacement_id: replacementId,
+      old_github_user_id: oldGithubUserId,
+      old_github_login: oldGithubLogin,
+    },
     targetId: guard.user.id,
   });
 
