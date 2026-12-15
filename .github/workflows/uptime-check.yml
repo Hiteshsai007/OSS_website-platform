@@ -1,0 +1,42 @@
+name: Uptime checks
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Probe platform health
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ vars.UPTIME_CHECKS_ENABLED == 'true' || github.event_name == 'workflow_dispatch' }}
+    env:
+      SITE_URL: ${{ vars.SITE_URL || vars.NEXT_PUBLIC_SITE_URL }}
+    steps:
+      - name: Check deployment configuration
+        id: config
+        run: |
+          if [ -z "$SITE_URL" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::SITE_URL is not configured; uptime checks are idle."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Probe the aggregated health endpoint
+        if: steps.config.outputs.enabled == 'true'
+        run: |
+          curl --silent --show-error --fail-with-body \
+            --retry 3 --retry-delay 5 --retry-all-errors --max-time 30 \
+            "$SITE_URL/api/health"
+
+      - name: Probe GitHub sync health
+        if: steps.config.outputs.enabled == 'true'
+        run: |
+          curl --silent --show-error --fail-with-body \
+            --retry 3 --retry-delay 5 --retry-all-errors --max-time 30 \
+            "$SITE_URL/api/health/sync"
