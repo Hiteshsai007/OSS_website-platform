@@ -1,3 +1,5 @@
+"use server";
+
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireVerifiedUser } from "@/lib/auth/require-verified-user";

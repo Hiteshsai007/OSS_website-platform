@@ -5,7 +5,6 @@ import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
 import { RetryJobButton } from "@/app/admin/health/retry-button";
 
 export const metadata = { title: "Platform health" };
-export const dynamic = "force-dynamic";
 
 type JobHealth = {
   job_type: string;

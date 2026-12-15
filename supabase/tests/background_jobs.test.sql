@@ -63,7 +63,14 @@ from public.roles
 where key = 'president';
 
 insert into public.notification_preferences (user_id, category, in_app_enabled)
-values ('88000000-0000-0000-0000-000000000004', 'events', false);
+values ('88000000-0000-0000-0000-000000000004', 'events', false)
+on conflict (user_id, category)
+do update set in_app_enabled = excluded.in_app_enabled;
+
+insert into public.notification_preferences (user_id, category, in_app_enabled)
+values ('88000000-0000-0000-0000-000000000005', 'events', true)
+on conflict (user_id, category)
+do update set in_app_enabled = excluded.in_app_enabled;
 
 -- =====================================================================
 -- 1. Queue semantics
