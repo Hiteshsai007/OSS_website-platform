@@ -39,8 +39,11 @@ select is(
   'profile images carry a 2 MB size cap at the storage layer'
 );
 select ok(
-  'application/pdf' = any (
-    select b.allowed_mime_types from storage.buckets b where b.id = 'admin-documents'
+  exists (
+    select 1
+    from storage.buckets b,
+    unnest(b.allowed_mime_types) as mime_type
+    where b.id = 'admin-documents' and mime_type = 'application/pdf'
   ),
   'admin documents restrict uploads to a MIME allowlist'
 );
