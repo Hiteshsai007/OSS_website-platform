@@ -67,14 +67,73 @@ describe("revokeLeadershipRoleAction", () => {
 });
 
 describe("setUserPermissionOverrideAction", () => {
-  it("does not allow overrides to bypass the role matrix", async () => {
+  it("grants an individual permission and revalidates governance pages", async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
     const form = new FormData();
     form.set("user_id", userId);
     form.set("permission_key", "audit.read");
     form.set("mode", "grant");
     await expect(setUserPermissionOverrideAction({}, form)).resolves.toEqual({
-      error: "Individual permission overrides are disabled; assign a supported role instead.",
+      success: "Individual permission granted.",
     });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("set_user_permission", {
+      target_user_id: userId,
+      permission_key: "audit.read",
+      granted: true,
+    });
+    expect(revalidatePath).toHaveBeenCalledWith("/admin/permissions");
+  });
+
+  it("denies an individual permission", async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    const form = new FormData();
+    form.set("user_id", userId);
+    form.set("permission_key", "events.manage");
+    form.set("mode", "deny");
+    await expect(setUserPermissionOverrideAction({}, form)).resolves.toEqual({
+      success: "Individual permission denied.",
+    });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("set_user_permission", {
+      target_user_id: userId,
+      permission_key: "events.manage",
+      granted: false,
+    });
+  });
+
+  it("clears an override through the dedicated RPC", async () => {
+    rpc.mockResolvedValue({ data: true, error: null });
+    const form = new FormData();
+    form.set("user_id", userId);
+    form.set("permission_key", "audit.read");
+    form.set("mode", "clear");
+    await expect(setUserPermissionOverrideAction({}, form)).resolves.toEqual({
+      success: "Permission override cleared.",
+    });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("clear_user_permission_override", {
+      target_user_id: userId,
+      permission_key: "audit.read",
+    });
+  });
+
+  it("surfaces expected database guard errors", async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: "42501", message: "Permission change is not authorized" } });
+    const form = new FormData();
+    form.set("user_id", userId);
+    form.set("permission_key", "audit.read");
+    form.set("mode", "grant");
+    await expect(setUserPermissionOverrideAction({}, form)).resolves.toEqual({
+      error: "Permission change is not authorized",
+    });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid modes before calling RPC", async () => {
+    const form = new FormData();
+    form.set("user_id", userId);
+    form.set("permission_key", "audit.read");
+    form.set("mode", "elevate");
+    const result = await setUserPermissionOverrideAction({}, form);
+    expect(result.error).toBeTruthy();
     expect(rpc).not.toHaveBeenCalled();
   });
 });

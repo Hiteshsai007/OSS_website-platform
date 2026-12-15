@@ -280,13 +280,13 @@ select pg_temp.test_set_claims('request.jwt.claims',
   true
 );
 
-select throws_ok(
+select lives_ok(
   $$select public.set_user_permission(
     '10000000-0000-0000-0000-000000000002',
     'users.read',
     true
-  )$$, '42501', 'Individual permission overrides are disabled; assign a supported role instead',
-  'individual grants cannot bypass role permissions'
+  )$$,
+  'president may grant an individual permission'
 );
 
 select pg_temp.test_set_claims('request.jwt.claims',
@@ -296,8 +296,8 @@ select pg_temp.test_set_claims('request.jwt.claims',
 
 select is(
   public.has_permission('users.read'),
-  false,
-  'individual permission grant does not elevate a member'
+  true,
+  'individual permission grant elevates the target member'
 );
 
 select pg_temp.test_set_claims('request.jwt.claims',
@@ -305,13 +305,13 @@ select pg_temp.test_set_claims('request.jwt.claims',
   true
 );
 
-select throws_ok(
+select lives_ok(
   $$select public.set_user_permission(
     '10000000-0000-0000-0000-000000000002',
     'users.read',
     false
-  )$$, '42501', 'Individual permission overrides are disabled; assign a supported role instead',
-  'individual denies cannot override role permissions'
+  )$$,
+  'president may deny an individual permission'
 );
 
 select pg_temp.test_set_claims('request.jwt.claims',
@@ -322,7 +322,7 @@ select pg_temp.test_set_claims('request.jwt.claims',
 select is(
   public.has_permission('users.read'),
   false,
-  'individual permission revocation takes effect'
+  'individual permission denial revokes access'
 );
 
 select pg_temp.test_set_claims('request.jwt.claims',
@@ -337,7 +337,7 @@ select throws_ok(
     true
   )$$,
   '42501',
-  'Individual permission overrides are disabled; assign a supported role instead',
+  'Permission change is not authorized',
   'administrator cannot grant a permission to themselves'
 );
 

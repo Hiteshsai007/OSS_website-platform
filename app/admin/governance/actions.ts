@@ -8,6 +8,7 @@ import {
 } from "@/lib/auth/require-governance";
 import {
   assignLeadershipInputSchema,
+  userPermissionInputSchema,
 } from "@/lib/governance-schema";
 
 export type GovernanceActionState = {
@@ -96,10 +97,46 @@ export async function revokeLeadershipRoleAction(
 
 export async function setUserPermissionOverrideAction(
   _previousState: GovernanceActionState,
-  _formData: FormData,
+  formData: FormData,
 ): Promise<GovernanceActionState> {
   void _previousState;
-  void _formData;
-  await requirePermissionsManager();
-  return { error: "Individual permission overrides are disabled; assign a supported role instead." };
+  const supabase = await requirePermissionsManager();
+  const parsed = userPermissionInputSchema.safeParse({
+    user_id: formString(formData, "user_id"),
+    permission_key: formString(formData, "permission_key"),
+    mode: formString(formData, "mode"),
+  });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the permission override details." };
+  }
+
+  const { user_id, permission_key, mode } = parsed.data;
+  if (mode === "clear") {
+    const { error } = await supabase.rpc("clear_user_permission_override", {
+      target_user_id: user_id,
+      permission_key,
+    });
+    if (error) {
+      const message = expectedRpcError(error);
+      if (message) return { error: message };
+      throw new Error(`Unable to clear permission override: ${error.message}`);
+    }
+    revalidateGovernancePaths();
+    return { success: "Permission override cleared." };
+  }
+
+  const { error } = await supabase.rpc("set_user_permission", {
+    target_user_id: user_id,
+    permission_key,
+    granted: mode === "grant",
+  });
+  if (error) {
+    const message = expectedRpcError(error);
+    if (message) return { error: message };
+    throw new Error(`Unable to save permission override: ${error.message}`);
+  }
+  revalidateGovernancePaths();
+  return {
+    success: mode === "grant" ? "Individual permission granted." : "Individual permission denied.",
+  };
 }
