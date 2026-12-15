@@ -35,7 +35,7 @@ select is(
 );
 select is(
   (select b.file_size_limit from storage.buckets b where b.id = 'profile-images'),
-  2097152,
+  2097152::bigint,
   'profile images carry a 2 MB size cap at the storage layer'
 );
 select ok(
