@@ -143,6 +143,29 @@ export async function GET(request: NextRequest) {
       response.headers.set("Location", new URL("/dashboard/profile?github_link=error", request.url).toString());
       return response;
     }
+
+    if (isGitHubLink) {
+      // Complete any pending account replacement with the new identity
+      // identifiers (issue #42). No-op (false) for ordinary links; best-effort
+      // so a history hiccup never blocks the OAuth link itself.
+      const githubIdentity = identities.find((identity) => identity.provider === "github");
+      const newIdentityData = (githubIdentity?.identity_data ?? null) as {
+        sub?: string;
+        user_name?: string;
+        login?: string;
+      } | null;
+      const newProviderId = newIdentityData?.sub ?? null;
+      const newLogin = newIdentityData?.user_name ?? newIdentityData?.login ?? null;
+      if (newProviderId && newLogin) {
+        const { error: completeError } = await supabase.rpc("complete_github_account_replacement", {
+          p_new_provider_id: newProviderId,
+          p_new_login: newLogin,
+        });
+        if (completeError) {
+          console.error("Could not record the GitHub replacement completion:", completeError.message);
+        }
+      }
+    }
   }
 
   // Only an actual GitHub OAuth sign-in can confer leadership in this session.
