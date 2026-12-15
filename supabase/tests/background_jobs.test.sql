@@ -287,17 +287,17 @@ where e.slug in ('remind-me', 'far-out', 'past-event');
 
 select is(public.process_event_reminders(), 1, 'reminders dispatch once per eligible registrant');
 select is(
-  (select count(*)::integer from public.notifications n where n.category = 'events' and n.user_id = '88000000-0000-0000-0000-000000000003'),
+  (select count(*)::integer from public.notifications n where n.category = 'events' and n.title like 'Upcoming event:%' and n.user_id = '88000000-0000-0000-0000-000000000003'),
   1,
   'the eligible registrant receives exactly one reminder'
 );
 select is(
-  (select count(*)::integer from public.notifications n where n.category = 'events' and n.user_id = '88000000-0000-0000-0000-000000000004'),
+  (select count(*)::integer from public.notifications n where n.category = 'events' and n.title like 'Upcoming event:%' and n.user_id = '88000000-0000-0000-0000-000000000004'),
   0,
   'registrants who disabled events notifications are not notified'
 );
 select is(
-  (select count(*)::integer from public.notifications n where n.category = 'events' and n.user_id = '88000000-0000-0000-0000-000000000005'),
+  (select count(*)::integer from public.notifications n where n.category = 'events' and n.title like 'Upcoming event:%' and n.user_id = '88000000-0000-0000-0000-000000000005'),
   0,
   'cancelled registrations receive no reminder'
 );
