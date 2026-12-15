@@ -75,8 +75,8 @@ export async function runExclusiveCronJob(
     );
   }
 
-  const claimed = claim.data as { id?: number } | null;
-  if (!claimed || typeof claimed.id !== "number") {
+  const claimed = claim.data as { id?: string | number } | null;
+  if (!claimed || !claimed.id) {
     return { status: "skipped", reason: "claimed_elsewhere" };
   }
 

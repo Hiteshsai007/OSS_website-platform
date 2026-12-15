@@ -8,16 +8,18 @@ export const metadata = { title: "Platform health" };
 
 type JobHealth = {
   job_type: string;
-  status: string;
-  job_count: number;
-  oldest_pending_at: string | null;
-  newest_attempt_at: string | null;
-  last_success_at: string | null;
-  stale_locks: number;
+  pending_count: number;
+  running_count: number;
+  succeeded_count: number;
+  failed_count: number;
+  dead_count: number;
+  last_succeeded_at: string | null;
+  last_failed_at: string | null;
+  oldest_pending_run_after: string | null;
 };
 
 type JobRow = {
-  id: number;
+  id: string;
   job_type: string;
   dedupe_key: string | null;
   status: string;
@@ -59,9 +61,10 @@ export default async function PlatformHealthPage() {
 
   const health = (healthResult.data ?? []) as JobHealth[];
   const jobs = (jobsResult.data ?? []) as JobRow[];
-  const failedCount = health
-    .filter((row) => row.status === "failed" || row.status === "dead")
-    .reduce((sum, row) => sum + row.job_count, 0);
+  const failedCount = health.reduce(
+    (sum, row) => sum + Number(row.failed_count) + Number(row.dead_count),
+    0,
+  );
 
   return (
     <main className="mx-auto max-w-6xl px-5 py-12 sm:px-8">
@@ -92,37 +95,60 @@ export default async function PlatformHealthPage() {
           health.map((row) => (
             <article
               className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5"
-              key={`${row.job_type}:${row.status}`}
+              key={row.job_type}
             >
               <div className="flex items-center justify-between gap-3">
                 <h2 className="font-semibold">{row.job_type}</h2>
-                <span
-                  className={`shrink-0 rounded-full px-2.5 py-1 text-xs ${STATUS_STYLES[row.status] ?? ""}`}
-                >
-                  {row.status}
-                </span>
+                {Number(row.failed_count) + Number(row.dead_count) > 0 ? (
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-1 text-xs ${STATUS_STYLES.dead}`}
+                  >
+                    {Number(row.failed_count) + Number(row.dead_count)} need
+                    attention
+                  </span>
+                ) : (
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-1 text-xs ${STATUS_STYLES.succeeded}`}
+                  >
+                    healthy
+                  </span>
+                )}
               </div>
               <dl className="mt-3 space-y-1 text-sm text-[var(--muted)]">
                 <div className="flex justify-between gap-3">
-                  <dt>Jobs</dt>
-                  <dd className="text-[var(--foreground)]">{row.job_count}</dd>
+                  <dt>Pending / running</dt>
+                  <dd className="text-[var(--foreground)]">
+                    {Number(row.pending_count)} / {Number(row.running_count)}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt>Succeeded</dt>
+                  <dd className="text-[var(--foreground)]">
+                    {Number(row.succeeded_count)}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt>Failed / dead</dt>
+                  <dd className="text-[var(--foreground)]">
+                    {Number(row.failed_count)} / {Number(row.dead_count)}
+                  </dd>
                 </div>
                 <div className="flex justify-between gap-3">
                   <dt>Oldest pending</dt>
                   <dd className="text-[var(--foreground)]">
-                    {formatTimestamp(row.oldest_pending_at)}
+                    {formatTimestamp(row.oldest_pending_run_after)}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3">
                   <dt>Last success</dt>
                   <dd className="text-[var(--foreground)]">
-                    {formatTimestamp(row.last_success_at)}
+                    {formatTimestamp(row.last_succeeded_at)}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <dt>Stale locks</dt>
+                  <dt>Last failure</dt>
                   <dd className="text-[var(--foreground)]">
-                    {row.stale_locks}
+                    {formatTimestamp(row.last_failed_at)}
                   </dd>
                 </div>
               </dl>

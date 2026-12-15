@@ -8,7 +8,7 @@ import {
 
 const initialState: RetryJobState = { status: "idle" };
 
-export function RetryJobButton({ jobId }: { jobId: number }) {
+export function RetryJobButton({ jobId }: { jobId: string }) {
   const [state, formAction, pending] = useActionState(
     retryBackgroundJobAction,
     initialState,

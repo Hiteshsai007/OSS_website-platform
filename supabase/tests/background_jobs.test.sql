@@ -154,6 +154,10 @@ select ok(
   (select j.run_after > now() from public.background_jobs j where j.job_type = 'unit_test_retry'),
   'a failed job is backed off into the future'
 );
+-- Simulate the backoff window elapsing before the retried attempt.
+update public.background_jobs
+set run_after = now()
+where job_type = 'unit_test_retry';
 select is(
   public.fail_background_job(
     (select id from public.claim_background_job('unit_test_retry')),

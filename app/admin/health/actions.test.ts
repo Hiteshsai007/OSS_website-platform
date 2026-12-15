@@ -21,21 +21,23 @@ function retryForm(jobId: string): FormData {
   return form;
 }
 
+const jobUuid = "88000000-0000-4000-8000-0000000000aa";
+
 describe("retryBackgroundJobAction", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.verifiedUser.mockResolvedValue({ rpc: mocks.rpc });
-    mocks.rpc.mockResolvedValue({ data: { id: 5, status: "pending" }, error: null });
+    mocks.rpc.mockResolvedValue({ data: true, error: null });
   });
 
   it("retries a job when jobs.manage is granted", async () => {
     mocks.permissions.mockResolvedValue({ "jobs.manage": true });
 
     await expect(
-      retryBackgroundJobAction({ status: "idle" }, retryForm("5")),
+      retryBackgroundJobAction({ status: "idle" }, retryForm(jobUuid)),
     ).resolves.toEqual({ status: "success", message: "Job queued for retry." });
     expect(mocks.rpc).toHaveBeenCalledWith("retry_background_job", {
-      p_job_id: 5,
+      p_job_id: jobUuid,
     });
     expect(mocks.revalidate).toHaveBeenCalledWith("/admin/health");
   });
@@ -45,7 +47,7 @@ describe("retryBackgroundJobAction", () => {
 
     const state = await retryBackgroundJobAction(
       { status: "idle" },
-      retryForm("5"),
+      retryForm(jobUuid),
     );
     expect(state.status).toBe("error");
     expect(state.message).toMatch(/permission/i);
@@ -55,7 +57,7 @@ describe("retryBackgroundJobAction", () => {
   it("rejects invalid job references", async () => {
     const state = await retryBackgroundJobAction(
       { status: "idle" },
-      retryForm("not-a-number"),
+      retryForm("not-a-uuid"),
     );
     expect(state.status).toBe("error");
     expect(mocks.rpc).not.toHaveBeenCalled();
@@ -63,7 +65,7 @@ describe("retryBackgroundJobAction", () => {
 
   it("surfaces queue failures as errors", async () => {
     mocks.permissions.mockResolvedValue({ "jobs.manage": true });
-    mocks.rpc.mockResolvedValue({ data: null, error: { message: "denied" } });
+    mocks.rpc.mockResolvedValue({ data: false, error: null });
 
     const state = await retryBackgroundJobAction(
       { status: "idle" },

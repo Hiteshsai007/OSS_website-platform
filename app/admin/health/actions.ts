@@ -6,7 +6,7 @@ import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
 import { getPermissionDecisions } from "@/lib/auth/permissions";
 
 const retryInputSchema = z.object({
-  job_id: z.coerce.number().int().positive(),
+  job_id: z.string().uuid(),
 });
 
 export type RetryJobState = {
@@ -41,11 +41,11 @@ export async function retryBackgroundJobAction(
     };
   }
 
-  const { error } = await supabase.rpc("retry_background_job", {
+  const { data, error } = await supabase.rpc("retry_background_job", {
     p_job_id: parsed.data.job_id,
   });
 
-  if (error) {
+  if (error || data !== true) {
     return {
       status: "error",
       message: "The job could not be retried. Refresh and try again.",
