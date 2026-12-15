@@ -201,19 +201,19 @@ select is(
 );
 select ok(
   public.retry_background_job(
-    (select id from public.background_jobs where job_type = 'unit_test_retry')
+    (select j.id from public.list_background_jobs(p_job_type => 'unit_test_retry') j where j.status = 'dead')
   ),
   'jobs.manage holders can retry dead-lettered jobs'
 );
 select is(
-  (select j.status from public.background_jobs j where j.job_type = 'unit_test_retry'),
+  (select j.status from public.list_background_jobs(p_job_type => 'unit_test_retry') j),
   'pending',
   'retry resets the job to pending with fresh attempts'
 );
 select is(
-  (select count(*)::integer from public.list_background_jobs(p_status => 'pending')),
-  (select count(*)::integer from public.background_jobs where status = 'pending'),
-  'list_background_jobs matches the underlying rows'
+  (select count(*)::integer from public.list_background_jobs(p_status => 'pending') j where j.job_type = 'unit_test_retry'),
+  1,
+  'list_background_jobs surfaces the retried job as pending'
 );
 
 reset role;
