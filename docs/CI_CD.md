@@ -113,6 +113,13 @@ request can be merged. They are applied by
 | `Repository Hygiene` | `ci.yml` | no forbidden files, no oversized files, valid YAML, valid CODEOWNERS, valid ruleset payloads, clean whitespace (credentials are `Secret Scan`'s job) |
 | `PR Conventions` | `pr-conventions.yml` | Conventional Commit title, valid branch name, reviewable size, linear history (a linked issue is a warning, not a requirement). Re-runs when the title, description or labels change, so fixing a title needs no new commit |
 | `Verify (Lint · Types · Tests · Build)` | `ci.yml` | ESLint, TypeScript, Prettier, Vitest and `next build` all pass |
+
+> **TypeScript toolchain (side-by-side):** `type-check` runs the **TypeScript 7
+> compiler** (`typescript7` alias — the fast native `tsc`), while ESLint and
+> `next build` stay on the **TypeScript 6 API** (`typescript`), because
+> `typescript-eslint` does not support TS 7.0 yet (tracking:
+> typescript-eslint issue #10940). When typescript-eslint ships TS ≥ 7.1
+> support, drop the alias and point everything at `typescript`.
 | `Secret Scan` | `security.yml` | no credential material in any tracked file, no private keys by filename |
 | `Dependency Review` | `security.yml` | no new moderate-or-higher vulnerability, no disallowed licence |
 
