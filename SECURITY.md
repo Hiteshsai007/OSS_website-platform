@@ -80,3 +80,26 @@ We deeply value the time and expertise of security researchers and open-source c
 - Credit you in our [CHANGELOG.md](CHANGELOG.md) and official GitHub Security Advisory.
 - List your name, handle, and contribution in the **Security Hall of Fame** section on the OSS Club Website.
 - Provide a letter of appreciation from the OSS Club and Sai Vidya Institute of Technology faculty mentor upon request.
+
+---
+
+## 🧭 Security ownership matrix
+
+Who owns which security responsibility (issue #37). Roles, not individuals —
+named contacts are appointed by the club and recorded in the private
+operations register (blocked on #40 for public contact points).
+
+| Area | Owns (role) | Escalates to | Response deadline (Critical/High) |
+| --- | --- | --- | --- |
+| Vulnerability triage & advisories | Repository administrators (GitHub Security Advisories) | Faculty advisor | 7 days |
+| Secret exposure (rotate + purge history) | Repository administrators | Faculty advisor | Immediate (rotate within 24 h) |
+| Database & RLS changes | Database administrators (migration owners) | Repository administrators | 14 days |
+| Auth/session/permission changes | Platform administrators (`permissions.grant` holders) | Repository administrators | 7 days |
+| Abuse reports & account actions | Platform administrators (community moderation roles) | Faculty advisor | 14 days |
+| Dependency vulnerabilities (CodeQL, Dependabot, audit) | Repository administrators | — | per severity, 7–30 days |
+| Incident records & postmortems | Platform administrators | Faculty advisor | per incident |
+
+**Severity → remediation deadline** (from the policy above): Critical/High
+7–14 days, Medium/Low 30 days. Every incident gets a record
+(`docs/security/INCIDENT_RECORD_TEMPLATE.md`) and, for Critical/High, a
+postmortem (`docs/BACKUP_RESTORE.md` §8 format).
