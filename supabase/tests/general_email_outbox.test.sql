@@ -1,6 +1,6 @@
 begin;
 \ir helpers/rbac-fixtures.inc
-select plan(14);
+select plan(16);
 
 insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
 values
@@ -78,6 +78,13 @@ select ok(
 select pg_temp.test_set_claims('request.jwt.claims', '{"sub":"ed100000-0000-0000-0000-000000000002","role":"authenticated","aal":"aal2"}', true);
 select throws_ok($$insert into public.email_deliveries (category, template, recipient) values ('contact', 'x', 'a@b.co')$$, '42501', 'permission denied for table email_deliveries', 'members cannot write the delivery table directly');
 select throws_ok($$select * from public.list_email_deliveries()$$, '42501', 'Delivery log permission is required', 'delivery log requires audit or settings permission');
+
+-- Health counters for monitoring are service-role only (issue #36).
+select throws_ok($$select * from public.email_delivery_health()$$, '42501', 'permission denied for function email_delivery_health', 'delivery health is service-role only');
+reset role;
+select pg_temp.test_set_claims('request.jwt.claims', '{"role":"service_role"}', true);
+select lives_ok($$select count(*) from public.email_delivery_health()$$, 'service role may read delivery health counters');
+set local role authenticated;
 
 select * from finish();
 rollback;
