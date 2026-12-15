@@ -579,6 +579,7 @@ the team wants to read the rule insights before anything is rejected.
 | `event-reminders.yml` | hourly once `EVENT_REMINDERS_ENABLED` is `true`, manual | Deliver day-before event reminders |
 | `scheduled-content.yml` | every 15 minutes once `SCHEDULED_CONTENT_ENABLED` is `true`, manual | Publish due scheduled announcements |
 | `analytics-report.yml` | weekly (Monday 06:00 IST) once `ANALYTICS_REPORTS_ENABLED` is `true`, manual | Generate the weekly platform report |
+| `process-email-outbox.yml` | hourly once `EMAIL_OUTBOX_ENABLED` is `true`, manual | Retry queued transactional email (delivery log: `email_deliveries`) |
 | `maintenance-lifecycle.yml` | schedule once `MAINTENANCE_LIFECYCLE_ENABLED` is `true`, manual | Security baseline maintenance sweep |
 
 ### Why `paths:` filters only appear on the non-required workflows

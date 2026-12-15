@@ -39,6 +39,19 @@ const STATUS_STYLES: Record<string, string> = {
   dead: "bg-red-500/15 text-red-400",
 };
 
+type DeliveryRow = {
+  id: string;
+  created_at: string;
+  sent_at: string | null;
+  category: string;
+  template: string;
+  recipient: string;
+  state: string;
+  attempts: number;
+  max_attempts: number;
+  last_error: string | null;
+};
+
 function formatTimestamp(value: string | null) {
   if (!value) return "—";
   return new Date(value).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
@@ -54,9 +67,10 @@ export default async function PlatformHealthPage() {
     redirect("/admin");
   }
 
-  const [healthResult, jobsResult] = await Promise.all([
+  const [healthResult, jobsResult, deliveriesResult] = await Promise.all([
     supabase.rpc("get_background_jobs_health"),
     supabase.rpc("list_background_jobs", { p_limit: 25 }),
+    supabase.rpc("list_email_deliveries", { p_limit: 15 }),
   ]);
 
   const health = (healthResult.data ?? []) as JobHealth[];
@@ -242,6 +256,67 @@ export default async function PlatformHealthPage() {
           </table>
         </div>
       </section>
-    </main>
+
+      <section className="mt-10">
+        <h2 className="text-xl font-semibold">Email deliveries</h2>
+        {deliveriesResult.error ? (
+          <p className="mt-4 rounded-xl border border-[var(--border)] px-4 py-3 text-sm text-[var(--muted)]">
+            Delivery log permission is required to review transactional email deliveries.
+          </p>
+        ) : (
+          <div className="mt-4 overflow-x-auto rounded-xl border border-[var(--border)]">
+            <table className="min-w-full text-left text-sm">
+              <thead className="bg-[var(--surface)] text-[var(--muted)]">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Template</th>
+                  <th className="px-4 py-3 font-medium">Recipient</th>
+                  <th className="px-4 py-3 font-medium">State</th>
+                  <th className="px-4 py-3 font-medium">Attempts</th>
+                  <th className="px-4 py-3 font-medium">Updated</th>
+                  <th className="px-4 py-3 font-medium">Last error</th>
+                </tr>
+              </thead>
+              <tbody>
+                {((deliveriesResult.data ?? []) as DeliveryRow[]).length === 0 ? (
+                  <tr>
+                    <td className="px-4 py-4 text-[var(--muted)]" colSpan={6}>
+                      No transactional email has been logged yet.
+                    </td>
+                  </tr>
+                ) : (
+                  ((deliveriesResult.data ?? []) as DeliveryRow[]).map((row) => (
+                    <tr className="border-t border-[var(--border)]" key={row.id}>
+                      <td className="px-4 py-3">
+                        {row.template}
+                        <span className="block text-xs text-[var(--muted)]">{row.category}</span>
+                      </td>
+                      <td className="px-4 py-3">{row.recipient}</td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`rounded-full px-2.5 py-1 text-xs ${
+                            row.state === "sent"
+                              ? "bg-[#12351f] text-[#56d364]"
+                              : row.state === "dead"
+                                ? "bg-[#3d1414] text-[#ff7b72]"
+                                : "bg-[var(--surface)] text-[var(--muted)]"
+                          }`}
+                        >
+                          {row.state}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        {row.attempts}/{row.max_attempts}
+                      </td>
+                      <td className="px-4 py-3">{formatTimestamp(row.sent_at ?? row.created_at)}</td>
+                      <td className="px-4 py-3 text-xs text-[var(--muted)]">{row.last_error ?? "—"}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+</main>
   );
 }
