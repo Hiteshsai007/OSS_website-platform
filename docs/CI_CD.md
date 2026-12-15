@@ -575,6 +575,10 @@ the team wants to read the rule insights before anything is rejected.
 | `scorecard.yml` | push to `main`, weekly, branch-protection change, manual | Scorecard Analysis |
 | `release-drafter.yml` | push to `main`, manual | Draft release notes |
 | `smoke.yml` | `deployment_status`, manual | Deployment Smoke Test |
+| `membership-lifecycle.yml` | daily schedule once `MEMBERSHIP_LIFECYCLE_ENABLED` is `true`, manual | Process membership expiry |
+| `event-reminders.yml` | hourly once `EVENT_REMINDERS_ENABLED` is `true`, manual | Deliver day-before event reminders |
+| `scheduled-content.yml` | every 15 minutes once `SCHEDULED_CONTENT_ENABLED` is `true`, manual | Publish due scheduled announcements |
+| `maintenance-lifecycle.yml` | schedule once `MAINTENANCE_LIFECYCLE_ENABLED` is `true`, manual | Security baseline maintenance sweep |
 
 ### Why `paths:` filters only appear on the non-required workflows
 
@@ -672,8 +676,10 @@ None of these are required for the gate to work; they upgrade specific checks.
 | Where | Name | Effect |
 |---|---|---|
 | Repository variable | `SITE_URL` | target for the reconciliation and membership lifecycle schedulers and the post-migration reconcile |
-| Repository secret | `CRON_SECRET` | bearer token for `/api/cron/reconcile` and `/api/cron/membership-lifecycle` |
+| Repository secret | `CRON_SECRET` | bearer token for `/api/cron/reconcile`, `/api/cron/membership-lifecycle`, `/api/cron/event-reminders`, and `/api/cron/scheduled-content` |
 | Repository variable | `MEMBERSHIP_LIFECYCLE_ENABLED` | set to `true` after configuring membership lifecycle policy to enable its daily scheduler |
+| Repository variable | `EVENT_REMINDERS_ENABLED` | set to `true` to enable the hourly day-before event reminder sweep |
+| Repository variable | `SCHEDULED_CONTENT_ENABLED` | set to `true` to enable the 15-minute scheduled announcement publish sweep |
 | Vercel environment variable | `SUPABASE_SECRET_KEY` | server-only Supabase key required by both cron endpoints |
 | Repository secret | `GITLEAKS_LICENSE` | enables the full-history Gitleaks sweep in `security.yml` |
 | Repository secret | `SUPABASE_ACCESS_TOKEN` | production migrations |

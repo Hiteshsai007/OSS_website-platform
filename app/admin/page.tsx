@@ -9,6 +9,7 @@ const availableTools = [
   ["Permission history", "/admin/permissions", ["permissions.grant"]],
   ["Audit logs", "/admin/audit-logs", ["audit.read"]],
   ["Memberships", "/admin/memberships", ["memberships.manage"]],
+  ["Platform health", "/admin/health", ["jobs.view"]],
   ["Contact inquiries", "/admin/contact", ["contact.manage"]],
   ["Projects", "/admin/projects", ["projects.manage"]],
   ["Project proposals", "/admin/projects/proposals", ["projects.manage"]],
