@@ -7,6 +7,7 @@ import { z } from "zod";
 import { recruitmentApplicationSchema, recruitmentCustomAnswersSchema } from "@/lib/recruitment-schema";
 import { requireVerifiedUser } from "@/lib/auth/require-verified-user";
 import { issueFormSubmissionGrant, verifyFormCaptcha } from "@/lib/security/form-protection";
+import { processUpload } from "@/lib/storage/upload-pipeline";
 
 export type RecruitmentActionState = {
   error?: string;
@@ -93,25 +94,24 @@ export async function submitRecruitmentApplicationAction(
     return { error: "Choose a PDF resume file." };
   }
   const resumeFile = resumeValue instanceof File && resumeValue.size > 0 ? resumeValue : null;
-  if (resumeFile && (
-    resumeFile.type !== "application/pdf"
-    || resumeFile.size > maxResumeSize
-  )) {
-    return { error: "Resume must be a PDF no larger than 5 MB." };
-  }
 
   let resumePath: string | null = null;
   if (resumeFile) {
-    resumePath = `${userResult.user.id}/${cycleId}/${randomUUID()}.pdf`;
-    const { error: uploadError } = await supabase.storage
-      .from(resumeBucket)
-      .upload(resumePath, resumeFile, {
-        contentType: "application/pdf",
-        upsert: false,
-      });
-    if (uploadError) {
-      throw new Error(`Unable to upload the private recruitment resume: ${uploadError.message}`);
+    const resumeBytes = new Uint8Array(await resumeFile.arrayBuffer());
+    const processed = await processUpload(supabase, {
+      bytes: resumeBytes,
+      filename: resumeFile.name || "resume.pdf",
+      declaredMime: resumeFile.type || "application/pdf",
+      allowedKinds: ["pdf"],
+      maxBytes: maxResumeSize,
+      destinationBucket: resumeBucket,
+      buildDestinationPath: ({ extension }) =>
+        `${userResult.user.id}/${cycleId}/${randomUUID()}.${extension}`,
+    });
+    if (!processed.ok) {
+      return { error: processed.message };
     }
+    resumePath = processed.destinationPath;
   }
 
   const grantIssued = await issueFormSubmissionGrant("recruitment", userResult.user.id);
