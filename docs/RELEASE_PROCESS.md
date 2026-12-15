@@ -1,81 +1,63 @@
-# Release process (staging, approval, rollback)
+# Release process — environments, approvals, secrets, rollback
 
-Issue #41 requires the release process itself to be gated: staging
-validation, production approval, tagged releases with changelog, health
-checks, and rollback. CI enforces what it can; the human gates below are
-mandatory and recorded on the release.
+The deployment approval model for staging and production (issue #35, PRD 24 /
+38.3). Provisioning the actual club-owned accounts is organizational; this
+document is the configuration contract those environments must satisfy.
 
-## 1. Pre-release validation
+## Environments
 
-1. `main` is green: Verify, Database (migration linearity + pgTAP), E2E
-   (Playwright), Security (secret scan, dependency review, audit), CodeQL,
-   Scorecard, workflow-security, smoke and PR-conventions checks all pass.
-2. Staging deploy happens via the protected `staging` environment
-   (`db-migrate.yml` gates production migrations behind GitHub Environments).
-3. Staging validation checklist (run against the staging URL):
-   - Smoke suite passes against staging (`smoke.yml` supports `SITE_URL`).
-   - The critical-journey E2E suite passes against staging
-     (see `docs/E2E_TESTING.md`).
-   - Background jobs: `/api/jobs/process` processes and acknowledges
-     heartbeat jobs (`background_jobs` rows complete).
-   - Email: Resend webhook receives test events; digest messages send from
-     staging (sandboxed sender domain only).
-   - Storage: upload → scan → promote works; quarantine rejects
-     disallowed types.
+| Environment | Purpose | Data | URL |
+| --- | --- | --- | --- |
+| Development | Local + PR previews | seed/synthetic | localhost / preview URLs |
+| Staging | Pre-release verification | **sanitized clone only** (see below) | staging URL (after #35 provisioning) |
+| Production | Live service | real member data | production domain |
 
-## 2. Production release approval
+## Deployment approval gates
 
-- Releases are cut from a green `main` commit only.
-- **No self-approval.** The approving reviewer must differ from the author of
-  the change set (required code-owner review on `main` already enforces one
-  approval; the release approver must not be the release author).
-- Required approvers: one code owner (per `CODEOWNERS`) **plus** the release
-  maintainer listed in `docs/GITHUB_WORKFLOW.md` (Authorized maintainers).
-- The approval is recorded as a comment on the release PR or the release
-  discussion, stating the staging validation result.
+1. **PR → staging:** automatic. Required checks (Verify, Database, E2E,
+   Lighthouse, security suites) must pass; branch protection enforces it.
+   Staging deploys on every merge to `main`.
+2. **Staging → production:** manual approval. In Vercel: create a
+   `production` Environment with *Required Reviewers* = repository
+   administrators (2 reviewers recommended), promote a release from staging
+   after smoke verification (`smoke.yml` + `/api/health`).
+3. **Hotfix path:** the same promotion flow, with the incident record
+   (`docs/security/INCIDENT_RECORD_TEMPLATE.md`) linked in the promotion notes.
 
-## 3. Tagging and changelog
+Configure the Vercel project with two Projects or one project + two
+Environments; GitHub Environment `production` (with required reviewers) gates
+the deploy workflow. Secrets are scoped per environment — never shared.
 
-- `release-drafter.yml` maintains the draft release notes from merged PR
-  labels; the release maintainer edits and publishes the release, which
-  creates the protected version tag (`v*` tags are protected by
-  `.github/branch-protection/rulesets/`).
-- `CHANGELOG.md` is updated in the same release commit or PR.
+## Secret sets (names only — never commit values)
 
-## 4. Production rollout and health checks
+| Secret | Development | Staging | Production |
+| --- | --- | --- | --- |
+| `SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_URL` | local stack | staging project | production project |
+| `SUPABASE_SECRET_KEY` | local service key | staging service key | production service key |
+| `CRON_SECRET` | dev value | staging value | production value |
+| `RESEND_API_KEY` / `RESEND_FROM_EMAIL` | placeholder | staging sender | **verified club sender** (#40) |
+| `GITHUB_APP_ID` / `GITHUB_APP_PRIVATE_KEY` / `GITHUB_WEBHOOK_SECRET` | test app | staging app | club App (#42) |
+| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | skipped w/o keys | staging keys | production keys |
+| `SENTRY_DSN` | unset (log-only) | staging DSN | production DSN |
 
-1. Database migrations run through `db-migrate.yml` with the `production`
-   environment approval (environment protection rules gate the job).
-2. Deploy the application.
-3. Post-deploy: `smoke.yml` (`workflow_dispatch` with the production
-   `SITE_URL`) must pass; check the Admin → Platform health screen
-   (job retries/dead jobs, webhook lag) and `/api/cron/*` health routes.
+Rotation: rotate immediately on any exposure (`docs/SECURITY.md` ownership
+matrix); each environment's keys are independent so rotation is scoped.
 
-## 5. Rollback
+## Rollback steps
 
-### Database (migrations)
+1. **Application:** Vercel → Deployments → promote the previous known-good
+   deployment to production (one click; no rebuild).
+2. **Database:** migrations are expand-only and reversible per
+   `docs/MIGRATION_ROLLBACK.md`; roll back a bad migration by deploying the
+   forward fix, or restore from the documented backup path
+   (`docs/BACKUP_RESTORE.md`) only for catastrophic cases.
+3. **Verify:** `/api/health` returns `ok`; `smoke.yml` passes on the rolled-back
+   deployment; record the rollback in the incident record if one is open.
 
-Follow `docs/MIGRATION_ROLLBACK.md`. Never edit an applied migration —
-forward-fix with a new migration. `scripts/db/check-migration-rollback-safety.mjs`
-guards destructive patterns in CI.
+## Sanitized staging data
 
-### Application
-
-1. Re-deploy the previous known-good release tag (the tag protection keeps
-   tags immutable).
-2. If the release added new background job types or webhooks, disable their
-   automation (`*_ENABLED` repository variables) before rolling back so old
-   code does not receive new payloads.
-3. Re-run the smoke suite against the rolled-back deployment.
-4. Record the rollback (release discussion + `docs/OPERATIONS_MANUAL.md`
-   incident log) with cause, impact, and follow-up.
-
-## Related automation
-
-| Concern | Automation |
-| --- | --- |
-| CI gates | `ci.yml`, `db-check.yml`, `e2e.yml`, `security.yml`, CodeQL, Scorecard |
-| Migration safety | `scripts/db/check-migration-rollback-safety.mjs`, `docs/MIGRATION_ROLLBACK.md` |
-| Deploy gating | `db-migrate.yml` GitHub Environments |
-| Health checks | `smoke.yml`, `/api/jobs/health`, `/api/cron/status` |
-| Release notes | `release-drafter.yml`, `CHANGELOG.md` |
+Staging must never contain real member PII. Before copying production →
+staging: run the DPDP erasure/anonymisation jobs for `profiles` contact data,
+recruitment resumes, and auth emails (`docs/DATA_RETENTION.md`), replace
+emails with `@staging.invalid` addresses, and clear private buckets. The
+exact scrub script belongs to the provisioning work on this issue.
