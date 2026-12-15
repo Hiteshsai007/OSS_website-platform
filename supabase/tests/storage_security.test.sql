@@ -6,6 +6,38 @@ begin;
 select plan(26);
 
 -- =====================================================================
+-- Fixtures
+--   ...001 admin (president -> audit.read + documents.manage)
+--   ...002 plain registered user (no permissions)
+-- =====================================================================
+insert into auth.users (
+  id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+) values
+  (
+    '88000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000000',
+    'authenticated', 'authenticated', 'storage-admin@example.test',
+    crypt('temporary-test-password', gen_salt('bf')), now(),
+    '{"provider":"email","providers":["email"]}', '{"full_name":"Storage Admin"}', now(), now()
+  ),
+  (
+    '88000000-0000-0000-0000-000000000002',
+    '00000000-0000-0000-0000-000000000000',
+    'authenticated', 'authenticated', 'storage-plain@example.test',
+    crypt('temporary-test-password', gen_salt('bf')), now(),
+    '{"provider":"email","providers":["email"]}', '{"full_name":"Plain User"}', now(), now()
+  );
+
+insert into public.memberships (user_id, status, started_at)
+values ('88000000-0000-0000-0000-000000000001', 'active', now());
+
+insert into public.leadership_assignments (user_id, role_id)
+select '88000000-0000-0000-0000-000000000001', id
+from public.roles
+where key = 'president';
+
+-- =====================================================================
 -- 1. Bucket layout
 -- =====================================================================
 select is(
