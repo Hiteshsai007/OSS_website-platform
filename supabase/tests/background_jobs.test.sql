@@ -215,6 +215,12 @@ select is(
   1,
   'list_background_jobs surfaces the retried job as pending'
 );
+select throws_ok(
+  $$select public.list_background_jobs(p_status => 'bogus')$$,
+  '22023',
+  'Invalid job status filter',
+  'list_background_jobs rejects unknown status filters'
+);
 
 reset role;
 select pg_temp.test_set_claims('request.jwt.claims',
@@ -233,12 +239,6 @@ select throws_ok(
   '42501',
   'Job management permission is required',
   'job retry is closed to users without jobs.manage'
-);
-select throws_ok(
-  $$select public.list_background_jobs(p_status => 'bogus')$$,
-  '22023',
-  'Invalid job status filter',
-  'list_background_jobs rejects unknown status filters'
 );
 
 -- =====================================================================
@@ -276,7 +276,7 @@ values
   ('past-event', 'Past Event', 'Already started', now() - interval '2 days', now() - interval '1 day', 'published', now() - interval '3 days', null);
 
 insert into public.event_registrations (event_id, user_id, status)
-select e.id, u.user_id, u.status
+select e.id, u.user_id::uuid, u.status
 from public.events e
 cross join (values
   ('88000000-0000-0000-0000-000000000003', 'registered'),
