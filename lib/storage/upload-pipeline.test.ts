@@ -7,7 +7,7 @@ vi.mock("@/lib/supabase/secret", () => ({
   createSupabaseSecretClient: mocks.secretClient,
 }));
 
-import { processUpload, QUARANTINE_BUCKET } from "@/lib/storage/upload-pipeline";
+import { processUpload } from "@/lib/storage/upload-pipeline";
 
 const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a]);
 
@@ -15,15 +15,17 @@ type Call = { name: string; args: unknown };
 
 function makeClients() {
   const calls: Call[] = [];
+  const userUploads: Array<[string, Uint8Array, unknown]> = [];
+  const userRemoves: string[][] = [];
   const userStorage = {
-    upload: vi.fn(
-      async (_path: string, _bytes: Uint8Array, _options: unknown) => ({
-        error: null as { message: string } | null,
-      }),
-    ),
-    remove: vi.fn(async (_paths: string[]) => ({
-      error: null as { message: string } | null,
-    })),
+    upload: vi.fn(async (path: string, bytes: Uint8Array, options: unknown) => {
+      userUploads.push([path, bytes, options]);
+      return { error: null as { message: string } | null };
+    }),
+    remove: vi.fn(async (paths: string[]) => {
+      userRemoves.push(paths);
+      return { error: null as { message: string } | null };
+    }),
   };
   const userClient = {
     auth: {
@@ -44,17 +46,27 @@ function makeClients() {
       return { data: true, error: null };
     },
   );
-  const serviceCopy = vi.fn(
-    async (_from: string, _to: string, _options: unknown) => ({
-      error: null as { message: string } | null,
-    }),
-  );
+  const serviceCopies: Array<[string, string, unknown]> = [];
+  const serviceCopy = vi.fn(async (from: string, to: string, options: unknown) => {
+    serviceCopies.push([from, to, options]);
+    return { error: null as { message: string } | null };
+  });
   const serviceClient = {
     rpc: serviceRpc,
     storage: { from: vi.fn(() => ({ copy: serviceCopy })) },
   } as never;
 
-  return { userClient, userStorage, serviceClient, serviceRpc, serviceCopy, calls };
+  return {
+    userClient,
+    userStorage,
+    userUploads,
+    userRemoves,
+    serviceClient,
+    serviceRpc,
+    serviceCopy,
+    serviceCopies,
+    calls,
+  };
 }
 
 function input(overrides: Partial<Parameters<typeof processUpload>[1]> = {}) {

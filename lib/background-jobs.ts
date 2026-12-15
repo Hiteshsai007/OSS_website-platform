@@ -31,7 +31,7 @@ type QueueRpcName =
 
 export interface CronJobRunOptions {
   /** Job type recorded in the ledger — must be one of the enum job types. */
-  jobType: "event_reminders" | "scheduled_content";
+  jobType: "event_reminders" | "scheduled_content" | "analytics_report";
   /** Dedupe slot for this run (e.g. `2026-12-14T05`). */
   runKey: string;
   /** Unit of work returning the JSON result stored on the job. */
