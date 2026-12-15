@@ -217,19 +217,19 @@ select throws_ok(
   'Direct uploads to this bucket are not allowed; stage the file through upload-quarantine',
   'direct uploads to public buckets are rejected'
 );
+with promoted as (
+  select public.register_storage_object_scan('q/unit/b.bin', 'profile-images', 'u/2/y.png') as id
+), scanned as (
+  select public.record_storage_object_scan('q/unit/b.bin', 'clean', 'unit-test', null) as id from promoted
+), authorized as (
+  select public.promote_storage_object('q/unit/b.bin', 'profile-images', 'u/2/y.png') as ok from scanned
+), inserted as (
+  insert into storage.objects (bucket_id, name)
+  values ('profile-images', 'u/2/y.png')
+  returning 1
+)
 select ok(
-  (with promoted as (
-    select public.register_storage_object_scan('q/unit/b.bin', 'profile-images', 'u/2/y.png') as id
-  ), scanned as (
-    select public.record_storage_object_scan('q/unit/b.bin', 'clean', 'unit-test', null) as id from promoted
-  ), authorized as (
-    select public.promote_storage_object('q/unit/b.bin', 'profile-images', 'u/2/y.png') as ok from scanned
-  ), inserted as (
-    insert into storage.objects (bucket_id, name)
-    values ('profile-images', 'u/2/y.png')
-    returning 1
-  )
-  select (select count(*) = 1 from inserted)),
+  (select count(*) = 1 from inserted),
   'promoted clean objects land in the public bucket'
 );
 
